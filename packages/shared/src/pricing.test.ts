@@ -83,6 +83,17 @@ describe('worstCaseUsd', () => {
   });
 });
 
+describe('worstCaseUsd Haiku long-prompt guard', () => {
+  it('throws for Haiku prompts over 100,000 tokens (5x tier not modelled)', () => {
+    expect(() => worstCaseUsd('claude-haiku-5-5', 100_001, 4096)).toThrow(/100/);
+  });
+
+  it('allows Haiku at exactly 100,000 tokens and other models above it', () => {
+    expect(() => worstCaseUsd('claude-haiku-5-5', 100_000, 4096)).not.toThrow();
+    expect(() => worstCaseUsd('claude-sonnet-5-5', 500_000, 4096)).not.toThrow();
+  });
+});
+
 describe('estimateTokens', () => {
   it('is ceil(length / 3)', () => {
     expect(estimateTokens('')).toBe(0);

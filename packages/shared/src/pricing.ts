@@ -17,6 +17,7 @@ export const PRICES: Record<ModelId, { input: number; output: number; cacheRead:
 };
 
 const PER = 1_000_000;
+const HAIKU_LONG_PROMPT_TOKENS = 100_000;
 
 export function costUsd(model: ModelId, usage: Usage): number {
   const p = PRICES[model];
@@ -32,6 +33,10 @@ export function costUsd(model: ModelId, usage: Usage): number {
 // Upper bound for a spend reservation: no cache discount, and input is priced as a cache write
 // (the most expensive way the API can bill input), with the full max_tokens of output.
 export function worstCaseUsd(model: ModelId, estInputTokens: number, maxTokens: number): number {
+  // Haiku 5.5 bills prompts over 100,000 tokens at 5x, which PRICES does not model: refuse rather than under-reserve.
+  if (model === 'claude-haiku-5-5' && estInputTokens > HAIKU_LONG_PROMPT_TOKENS) {
+    throw new Error(`worstCaseUsd: Haiku prompt over ${HAIKU_LONG_PROMPT_TOKENS} tokens is not priced`);
+  }
   const p = PRICES[model];
   return (estInputTokens * Math.max(p.input, p.cacheWrite) + maxTokens * p.output) / PER;
 }

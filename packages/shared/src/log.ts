@@ -24,22 +24,33 @@ export type LogFields = {
   cacheWriteTokens?: number;
 };
 
-// Allowlist (D32): never visitor text, IPs or IP hashes.
-const ALLOWED: ReadonlySet<string> = new Set([
-  'sessionId',
-  'versionId',
-  'notice',
-  'step',
-  'kind',
-  'complete',
-  'costUsd',
-  'ms',
-  'ttftMs',
-  'inputTokens',
-  'outputTokens',
-  'cacheReadTokens',
-  'cacheWriteTokens',
-]);
+// Allowlist (D32): never visitor text, IPs or IP hashes. A Record keeps this in step with LogFields.
+const ALLOWED_FIELDS: Record<keyof LogFields, true> = {
+  sessionId: true,
+  versionId: true,
+  notice: true,
+  step: true,
+  kind: true,
+  complete: true,
+  costUsd: true,
+  ms: true,
+  ttftMs: true,
+  inputTokens: true,
+  outputTokens: true,
+  cacheReadTokens: true,
+  cacheWriteTokens: true,
+};
+const ALLOWED: ReadonlySet<string> = new Set(Object.keys(ALLOWED_FIELDS));
+
+// Strings must look like identifiers (uuids, step names, notice kinds), so free text
+// (visitor messages, error messages, emails) cannot be logged by accident.
+const IDENTIFIER = /^[\w.:-]{1,64}$/;
+
+function isLoggable(value: unknown): boolean {
+  if (typeof value === 'string') return IDENTIFIER.test(value);
+  if (typeof value === 'number') return Number.isFinite(value);
+  return typeof value === 'boolean';
+}
 
 // Runtime-neutral (Node and Deno): read NODE_ENV defensively, no node: imports.
 function isTest(): boolean {
@@ -54,10 +65,11 @@ function isTest(): boolean {
 export function log(event: LogEvent, fields: LogFields): void {
   const entry: Record<string, unknown> = { event };
   for (const [key, value] of Object.entries(fields)) {
-    if (ALLOWED.has(key)) {
+    if (value === undefined) continue;
+    if (ALLOWED.has(key) && isLoggable(value)) {
       entry[key] = value;
     } else if (isTest()) {
-      throw new Error(`log: field "${key}" is not allowed`);
+      throw new Error(`log: field "${key}" is not allowed or its value is not a plain identifier, number or boolean`);
     }
   }
   console.log(JSON.stringify(entry));

@@ -4,6 +4,7 @@ import { log } from './log';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('log', () => {
@@ -62,6 +63,45 @@ describe('log', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     log('chat.done', { sessionId: 's1', question: 'x', ip: '1.2.3.4' } as any);
+    expect(JSON.parse(spy.mock.calls[0]?.[0] as string)).toEqual({ event: 'chat.done', sessionId: 's1' });
+  });
+
+  it('throws under test on string values that look like free text', () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(() => log('chat.db_error', { step: 'connection refused for tan@example.com' })).toThrow(/step/);
+    expect(() => log('chat.db_error', { kind: 'x'.repeat(65) })).toThrow(/kind/);
+    expect(() => log('chat.db_error', { step: '' })).toThrow(/step/);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('accepts identifier-like strings, including uuids', () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    log('chat.db_error', { sessionId: '3f2b8c1e-9d4a-4e6b-8f10-2a7c5d9e1b34', step: 'begin_turn', kind: 'db.timeout:retry' });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws under test on non-primitive or non-finite values', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => log('chat.done', { ms: { nested: 'x' } } as any)).toThrow(/ms/);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => log('chat.done', { sessionId: ['a'] } as any)).toThrow(/sessionId/);
+    expect(() => log('chat.done', { costUsd: Number.NaN })).toThrow(/costUsd/);
+  });
+
+  it('drops invalid values (not the whole line) in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    log('chat.db_error', { sessionId: 's1', step: 'free text with spaces', ms: { a: 1 } } as any);
+    expect(JSON.parse(spy.mock.calls[0]?.[0] as string)).toEqual({ event: 'chat.db_error', sessionId: 's1' });
+  });
+
+  it('drops unknown keys and does not throw when process is unavailable', () => {
+    vi.stubGlobal('process', undefined);
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => log('chat.done', { sessionId: 's1', question: 'x' } as any)).not.toThrow();
     expect(JSON.parse(spy.mock.calls[0]?.[0] as string)).toEqual({ event: 'chat.done', sessionId: 's1' });
   });
 });
