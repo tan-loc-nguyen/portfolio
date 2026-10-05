@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - apps/*
+  - tools/*
+  - evals
+
+# pnpm 11+ replaced onlyBuiltDependencies with allowBuilds.
+allowBuilds:
+  supabase: true
+
+saveExact: true

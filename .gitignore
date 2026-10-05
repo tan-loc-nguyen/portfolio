@@ -1,0 +1,23 @@
+.env.local
+
+docs/*
+.playwright-mcp/*
+.superpowers/*
+
+# dependencies
+node_modules/
+
+# environment files: only the names-only template is committed
+.env*
+!.env.example
+
+# build output
+dist/
+build/
+
+# owner's private corpus markdown (D29)
+corpus.local/
+
+# misc
+.DS_Store
+*.log
