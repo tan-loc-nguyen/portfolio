@@ -3,16 +3,24 @@ begin;
 set local client_min_messages = warning; -- quiet "extension already exists" notice
 create extension if not exists pgtap with schema extensions;
 set local client_min_messages = notice;
-select plan(65);
+select plan(72);
 
 -- Fixed ids so the steps below can run as service_role (which may not set ids).
--- A, B, C, D are drafts; E is used for the delete rules.
+-- A, B, C, D are drafts; E is used for the delete rules; F..M are the hash-collision pairs.
 insert into public.corpus_versions (id, note) values
   ('00000000-0000-0000-0000-00000000000a', 'A'),
   ('00000000-0000-0000-0000-00000000000b', 'B'),
   ('00000000-0000-0000-0000-00000000000c', 'C'),
   ('00000000-0000-0000-0000-00000000000d', 'D'),
-  ('00000000-0000-0000-0000-00000000000e', 'E');
+  ('00000000-0000-0000-0000-00000000000e', 'E'),
+  ('00000000-0000-0000-0000-00000000000f', 'F'),
+  ('00000000-0000-0000-0000-000000000010', 'G'),
+  ('00000000-0000-0000-0000-000000000011', 'H'),
+  ('00000000-0000-0000-0000-000000000012', 'I'),
+  ('00000000-0000-0000-0000-000000000013', 'J'),
+  ('00000000-0000-0000-0000-000000000014', 'K'),
+  ('00000000-0000-0000-0000-000000000015', 'L'),
+  ('00000000-0000-0000-0000-000000000016', 'M');
 
 -- ---------------------------------------------------------------- structure
 select has_table('public', 'corpus_versions', 'corpus_versions exists');
@@ -90,6 +98,8 @@ select throws_ok(
   $$insert into public.corpus_versions (status) values ('active')$$,
   '42501', null, 'service_role cannot insert a version as active'
 );
+select throws_ok('truncate public.corpus_documents', '42501', null, 'service_role cannot truncate corpus_documents');
+select throws_ok('truncate public.corpus_versions', '42501', null, 'service_role cannot truncate corpus_versions');
 select lives_ok(
   $$update public.corpus_versions set note = 'A (renamed)' where id = '00000000-0000-0000-0000-00000000000a'$$,
   'service_role can edit a draft note'
@@ -102,8 +112,8 @@ insert into public.corpus_documents (version_id, slug, type, title, url, frontma
 
 select is(
   (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-00000000000a'),
-  'f94d4e105fdfee79eac01b9da147d24cd66f911a957f0214a950773dcbc6877e',
-  'content_hash matches the spec formula (docs ordered by slug, null url as empty)'
+  '91785003f13fb2b36662b1fa722bc7c3cabe9024983865cc799a5029cd0c0d91',
+  'content_hash is sha256 of the JSON array of [slug, type, title, url, frontmatter, body] rows ordered by slug'
 );
 
 do $$
@@ -155,20 +165,61 @@ select is(
   'removing the last document clears the hash again'
 );
 
+-- The hash input is injective: content that shifts across a field or document boundary,
+-- or null vs empty url, must not keep the same hash.
+-- (a) title 'AB' + url '' vs title 'A' + url 'B'
+insert into public.corpus_documents (version_id, slug, type, title, url, frontmatter, body) values
+  ('00000000-0000-0000-0000-00000000000f', 's', 'skills', 'AB', '', '{}', 'x'),
+  ('00000000-0000-0000-0000-000000000010', 's', 'skills', 'A', 'B', '{}', 'x');
+select isnt(
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-00000000000f'),
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000010'),
+  'moving a character from title to url changes the hash'
+);
+-- (b) url null vs ''
+insert into public.corpus_documents (version_id, slug, type, title, url, frontmatter, body) values
+  ('00000000-0000-0000-0000-000000000011', 's', 'skills', 'T', null, '{}', 'x'),
+  ('00000000-0000-0000-0000-000000000012', 's', 'skills', 'T', '', '{}', 'x');
+select isnt(
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000011'),
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000012'),
+  'a null url and an empty url hash differently'
+);
+-- (c) a slug containing '|' vs a two-document split (J: one doc, K: two docs)
+insert into public.corpus_documents (version_id, slug, type, title, url, frontmatter, body) values
+  ('00000000-0000-0000-0000-000000000013', E'askillsT{}B|b', 'skills', 'T', null, '{}', 'C'),
+  ('00000000-0000-0000-0000-000000000014', 'a', 'skills', 'T', null, '{}', 'B'),
+  ('00000000-0000-0000-0000-000000000014', 'b', 'skills', 'T', null, '{}', 'C');
+select isnt(
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000013'),
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000014'),
+  'a slug containing the document separator cannot collide with a two-document split'
+);
+-- (c) a body containing '|' vs a two-document split (L: one doc, M: two docs)
+insert into public.corpus_documents (version_id, slug, type, title, url, frontmatter, body) values
+  ('00000000-0000-0000-0000-000000000015', 'x', 'skills', 'T', null, '{}', 'B|x2skillsT{}C'),
+  ('00000000-0000-0000-0000-000000000016', 'x', 'skills', 'T', null, '{}', 'B'),
+  ('00000000-0000-0000-0000-000000000016', 'x2', 'skills', 'T', null, '{}', 'C');
+select isnt(
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000015'),
+  (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-000000000016'),
+  'a body containing the document separator cannot collide with a two-document split'
+);
+
 -- ------------------------------------------- the eval gate on a never-evaluated draft
 select throws_like(
   $$select public.activate_corpus_version('00000000-0000-0000-0000-00000000000a')$$,
-  '%passing eval%',
+  '%has no passing eval for its current content%',
   'activate on a never-evaluated draft throws'
 );
 select throws_like(
   $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', 'stale-hash', '{"ok": true}')$$,
-  '%hash%',
+  '%does not match%',
   'record_eval_pass with a stale hash throws'
 );
 select throws_like(
   $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000b', null, '{"ok": true}')$$,
-  '%hash%',
+  '%has no documents%',
   'record_eval_pass cannot pass an empty corpus (null hash)'
 );
 select throws_like(
@@ -195,7 +246,7 @@ select results_eq(
 );
 select throws_like(
   format($$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', %L, '{}')$$, current_setting('t.hash_a1')),
-  '%draft%',
+  '%only a draft can record an eval pass%',
   'record_eval_pass only works on a draft'
 );
 
@@ -246,6 +297,11 @@ select throws_like(
   $$update public.corpus_documents set body = 'tampered'
      where version_id = '00000000-0000-0000-0000-00000000000a' and slug = 'a-doc'$$,
   '%immutable%', 'documents of an active version are immutable'
+);
+select throws_like(
+  $$delete from public.corpus_documents where version_id = '00000000-0000-0000-0000-00000000000a'$$,
+  '%is active and its documents are immutable%',
+  'documents of an active version cannot be deleted'
 );
 select throws_like(
   $$select public.activate_corpus_version('00000000-0000-0000-0000-00000000000a')$$,
@@ -318,7 +374,7 @@ select is(
 );
 select throws_like(
   $$select public.activate_corpus_version((select id from public.corpus_versions where note = 'clone of A'))$$,
-  '%passing eval%',
+  '%has no passing eval for its current content%',
   'the edited clone cannot be activated without its own eval'
 );
 
@@ -329,7 +385,7 @@ update public.corpus_versions set content_hash = 'drifted' where id = '00000000-
 set local role service_role;
 select throws_like(
   $$select public.activate_corpus_version('00000000-0000-0000-0000-00000000000b')$$,
-  '%passing eval%',
+  '%has no passing eval for its current content%',
   'a version whose hash no longer matches its eval cannot be activated'
 );
 
@@ -347,12 +403,12 @@ select is(
 );
 select throws_like(
   $$delete from public.corpus_versions where id = '00000000-0000-0000-0000-00000000000a'$$,
-  '%draft%',
+  '% is active and cannot be deleted%',
   'an active version cannot be deleted'
 );
 select throws_like(
   $$delete from public.corpus_versions where id = '00000000-0000-0000-0000-00000000000b'$$,
-  '%draft%',
+  '% is archived and cannot be deleted%',
   'an archived version cannot be deleted'
 );
 

@@ -96,9 +96,13 @@ create trigger corpus_documents_guard
 
 -- ------------------------------------------------------------------ hashing
 -- Keeps corpus_versions.content_hash equal to the hash of the version's documents.
--- Documents are ordered by slug (byte order, so the result does not depend on collation).
--- convert_to(..., 'UTF8') rather than a ::bytea cast, which would parse backslashes in
--- markdown bodies as escape sequences. No documents -> null hash (nothing to evaluate).
+-- The hashed text is the jsonb array of [slug, type, title, url, frontmatter, body] rows,
+-- ordered by slug (byte order, so it does not depend on the database collation). JSON
+-- encoding makes the serialization injective: content cannot shift across a field or
+-- document boundary and keep its hash, and a null url stays distinct from ''. (jsonb_agg
+-- returns the rows as given; frontmatter is jsonb, so its text form is canonical.)
+-- convert_to(..., 'UTF8') rather than a ::bytea cast, which would parse backslashes as escapes.
+-- No documents -> null hash (nothing to evaluate).
 -- security definer: content_hash is not writable by service_role.
 create function public.corpus_documents_rehash()
 returns trigger
@@ -120,8 +124,8 @@ begin
     update public.corpus_versions v
        set content_hash = (
          select encode(sha256(convert_to(
-                  string_agg(d.slug || d.type || d.title || coalesce(d.url, '') || d.frontmatter::text || d.body,
-                             '|' order by d.slug collate "C"),
+                  jsonb_agg(jsonb_build_array(d.slug, d.type, d.title, d.url, d.frontmatter, d.body)
+                            order by d.slug collate "C")::text,
                   'UTF8')), 'hex')
            from public.corpus_documents d
           where d.version_id = v.id)
