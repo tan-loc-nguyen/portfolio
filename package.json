@@ -11,7 +11,11 @@
     "test": "pnpm -r --if-present test",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
-    "build": "pnpm -r --if-present build"
+    "build": "pnpm -r --if-present build",
+    "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
+    "db:test": "supabase test db",
+    "db:reset": "supabase db reset",
+    "db:stop": "supabase stop"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
