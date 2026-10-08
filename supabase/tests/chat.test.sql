@@ -13,7 +13,7 @@ begin;
 set local client_min_messages = warning; -- quiet "extension already exists" notice
 create extension if not exists pgtap with schema extensions;
 set local client_min_messages = notice;
-select plan(118);
+select plan(120);
 
 -- Not UTC on purpose: the windows must come from UTC date_trunc, not the session time zone.
 set local timezone = 'Pacific/Kiritimati';
@@ -149,6 +149,11 @@ select is(
   'begin_turn returns busy too'
 );
 select is((select visitor_messages from public.chat_sessions where id = pg_temp.sid(3)), 1, 'busy does not count a visitor message');
+select is(
+  (select in_flight_until from public.chat_sessions where id = pg_temp.sid(3)),
+  now() + interval '120 seconds',
+  'busy leaves the running request''s in_flight_until unchanged'
+);
 select is(
   (select array_agg(count order by bucket) from public.rate_counters where ip_hash = 'ip-first'),
   array[1, 1],
@@ -457,7 +462,7 @@ select ok(
 select table_privs_are('public', 'chat_sessions', 'service_role', array[]::text[], 'service_role has no direct privilege on chat_sessions');
 select table_privs_are('public', 'rate_counters', 'service_role', array[]::text[], 'service_role has no direct privilege on rate_counters');
 select table_privs_are('public', 'unanswered_questions', 'service_role', array[]::text[], 'service_role has no direct privilege on unanswered_questions');
-select table_privs_are('public', 'chat_messages', 'service_role', array['INSERT', 'SELECT'], 'service_role may only select and insert chat_messages');
+select table_privs_are('public', 'chat_messages', 'service_role', array['INSERT'], 'service_role may only insert chat_messages');
 select is(
   (select count(*) from information_schema.role_table_grants
     where table_schema = 'public'
@@ -516,6 +521,7 @@ select lives_ok(
   'service_role can save both turns of a message in one insert'
 );
 select throws_ok('select * from public.chat_sessions', '42501', null, 'service_role cannot select chat_sessions directly');
+select throws_ok('select * from public.chat_messages', '42501', null, 'service_role cannot read chat_messages (history only through begin_turn)');
 select throws_ok('update public.chat_messages set complete = true', '42501', null, 'service_role cannot update chat_messages');
 select throws_ok('delete from public.chat_messages', '42501', null, 'service_role cannot delete chat_messages');
 select throws_ok('truncate public.chat_messages', '42501', null, 'service_role cannot truncate chat_messages');

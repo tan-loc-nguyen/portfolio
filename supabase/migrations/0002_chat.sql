@@ -6,7 +6,7 @@
 --
 -- Access model: RLS is enabled with NO policies on every table and anon / authenticated have no
 -- privileges. The Edge Function (service_role) reaches the data through the functions below; the
--- one direct grant is INSERT/SELECT on chat_messages, because saving the two turns of a message is
+-- one direct grant is INSERT on chat_messages, because saving the two turns of a message is
 -- a plain insert. Everything else about sessions, counters and the unanswered log goes through
 -- security definer functions.
 
@@ -74,9 +74,10 @@ revoke all on table
   public.chat_sessions, public.chat_messages, public.rate_counters, public.unanswered_questions
   from public, anon, authenticated, service_role;
 
--- Saving a turn is one insert of two rows (user + assistant). No update / delete: the history is
--- append-only for the app; retention deletes through purge_old_chats.
-grant select, insert on public.chat_messages to service_role;
+-- Saving a turn is one insert of two rows (user + assistant). No select / update / delete: the app
+-- cannot read chats back in bulk (a leaked service key must not expose every visitor's chat); the
+-- only read path is begin_turn, which needs a session id. Retention deletes through purge_old_chats.
+grant insert on public.chat_messages to service_role;
 
 -- ------------------------------------------------------------ admit_message
 -- Internal helper of begin_turn (not granted to anyone). Decides whether one visitor message may
@@ -95,6 +96,11 @@ grant select, insert on public.chat_messages to service_role;
 --      read-compare-write atomic, so N parallel requests from one IP admit exactly `limit` of them,
 --      across sessions. A refused request changes nothing (the zero-row result IS the refusal).
 -- Lock order is always session row -> hour row -> day row, so no two requests can deadlock.
+--
+-- SESSION IDS ARE BEARER TOKENS. A session id supplied together with a different ip_hash than the
+-- one that created the session is accepted by design: the session keeps its original ip_hash, the
+-- counters are charged to the caller's ip_hash, and the per-session limits follow the id. Knowing
+-- a (random) id is what grants access to that session; the Edge Function must only accept v4 UUIDs.
 --
 -- COUNTING (decision log, Task 2.2). Checks run in the order busy -> session_limit -> rate_limited,
 -- and a refusal consumes nothing: only an admitted message increments visitor_messages and the hour
@@ -187,6 +193,8 @@ $$;
 -- --------------------------------------------------------------- begin_turn
 -- One round trip for the Edge Function: no active corpus version -> not_ready (nothing counted, no
 -- session created); otherwise admit_message, and when allowed the active version id plus the history.
+--
+-- The session id is a bearer token, accepted with any ip_hash (see SESSION IDS on admit_message).
 --
 -- security definer: it reads corpus_versions, which service_role may only read column-wise (D17).
 --
