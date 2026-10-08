@@ -15,7 +15,8 @@
     "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
     "db:test": "supabase test db",
     "db:reset": "supabase db reset",
-    "db:stop": "supabase stop"
+    "db:stop": "supabase stop",
+    "db:test:concurrency": "bash supabase/tests/concurrency/spend-race.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
