@@ -99,7 +99,9 @@ $$;
 -- normally: a retry, or a request that finishes after the stale sweep settled it at its reserved
 -- amount, must not double count, overwrite, or resurrect a released entry. (After a sweep the
 -- reserved amount stands, so an actual that was higher than the reservation is not recorded:
--- the sweep only happens to reservations open for 10+ minutes, far beyond the 90 s maximum turn.)
+-- the sweep only happens to reservations open for 10+ minutes, far beyond the 90 s maximum turn.
+-- This residual under-count is accepted: it is bounded by the Anthropic Console spend limit, the
+-- backstop above the app cap in D18.)
 -- An UNKNOWN id raises: that is a bug (nothing deletes ledger rows), and silently ignoring it
 -- would lose a real cost. The Edge Function logs the error and keeps the answer (D32).
 create function public.settle_spend(p_id uuid, p_actual numeric)
