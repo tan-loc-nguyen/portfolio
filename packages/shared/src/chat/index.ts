@@ -3,3 +3,5 @@
 export { CHAT_CONFIG, CHAT_MODEL } from './config';
 export type { ChatConfig } from './config';
 export { HANDOFF_TOOL, SYSTEM_PROMPT, buildMessagesRequest, orderDocs } from './prompt';
+export { translateStream } from './stream';
+export type { StreamResult } from './stream';

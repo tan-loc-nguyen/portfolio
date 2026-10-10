@@ -1,0 +1,348 @@
+[
+ {
+  "type": "message_start",
+  "message": {
+   "model": "claude-haiku-5-5",
+   "type": "message",
+   "role": "assistant",
+   "content": [],
+   "container": null,
+   "stop_reason": null,
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 47,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 6072,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 3,
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard"
+   },
+   "diagnostics": null
+  }
+ },
+ {
+  "type": "content_block_start",
+  "index": 0,
+  "content_block": {
+   "type": "thinking",
+   "thinking": "",
+   "signature": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "thinking_delta",
+   "thinking": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "signature_delta",
+   "signature": "SIG"
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 0
+ },
+ {
+  "type": "content_block_start",
+  "index": 1,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": "I don't have that in"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": " Tan's notes. The not"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": "es list"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": " two"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": " employ"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": "ers: "
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 1
+ },
+ {
+  "type": "content_block_start",
+  "index": 2,
+  "content_block": {
+   "citations": [],
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "citations_delta",
+   "citation": {
+    "type": "char_location",
+    "cited_text": "Alex has about seven years of experience building web products with TypeScript, React, Node.js and PostgreSQL, currently at Acme (since January 2023) and before that at Globex (March 2019 to December 2022). ",
+    "document_index": 3,
+    "document_title": "profile",
+    "start_char_index": 384,
+    "end_char_index": 591
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "Al"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "ex has about seven years of exper"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "ience building web products with Type"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "Script, React, Node."
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "js and PostgreSQ"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "L, currently at Acme"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": " (since January 2023) and"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": " before that at Globex (March"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": " 2019 to December 2"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": "022)."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 2
+ },
+ {
+  "type": "content_block_start",
+  "index": 3,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": " N"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": "othing in"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": " the notes mentions Google"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": "."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 3
+ },
+ {
+  "type": "content_block_start",
+  "index": 4,
+  "content_block": {
+   "type": "tool_use",
+   "id": "toolu_01W1Bg8isQNgXaiTHTBRaDk5",
+   "name": "offer_handoff",
+   "input": {},
+   "caller": {
+    "type": "direct"
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "input_json_delta",
+   "partial_json": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "input_json_delta",
+   "partial_json": "{\"reaso"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "input_json_delta",
+   "partial_json": "n\": \"no"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "input_json_delta",
+   "partial_json": "t_in_co"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "input_json_delta",
+   "partial_json": "rpus\"}"
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 4
+ },
+ {
+  "type": "message_delta",
+  "delta": {
+   "stop_reason": "tool_use",
+   "stop_sequence": null,
+   "stop_details": null,
+   "container": null
+  },
+  "usage": {
+   "input_tokens": 47,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 6072,
+   "output_tokens": 405,
+   "output_tokens_details": {
+    "thinking_tokens": 225
+   }
+  }
+ },
+ {
+  "type": "message_stop"
+ }
+]

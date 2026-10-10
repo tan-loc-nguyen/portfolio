@@ -1,0 +1,458 @@
+[
+ {
+  "type": "message_start",
+  "message": {
+   "model": "claude-haiku-5-5",
+   "type": "message",
+   "role": "assistant",
+   "content": [],
+   "container": null,
+   "stop_reason": null,
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 47,
+    "cache_creation_input_tokens": 6072,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 6072,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 4,
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard"
+   },
+   "diagnostics": null
+  }
+ },
+ {
+  "type": "content_block_start",
+  "index": 0,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "text_delta",
+   "text": "Alex wor"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "text_delta",
+   "text": "ked as a"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "text_delta",
+   "text": " Senior Software Engine"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "text_delta",
+   "text": "er at Acme."
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 0,
+  "delta": {
+   "type": "text_delta",
+   "text": " "
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 0
+ },
+ {
+  "type": "content_block_start",
+  "index": 1,
+  "content_block": {
+   "citations": [],
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "citations_delta",
+   "citation": {
+    "type": "char_location",
+    "cited_text": "Worked as Senior Software Engineer at Acme.\n",
+    "document_index": 0,
+    "document_title": "experience-acme",
+    "start_char_index": 0,
+    "end_char_index": 44
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": "Worked as"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": " Senior Software Engine"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 1,
+  "delta": {
+   "type": "text_delta",
+   "text": "er at Acme."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 1
+ },
+ {
+  "type": "content_block_start",
+  "index": 2,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 2,
+  "delta": {
+   "type": "text_delta",
+   "text": " "
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 2
+ },
+ {
+  "type": "content_block_start",
+  "index": 3,
+  "content_block": {
+   "citations": [],
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "citations_delta",
+   "citation": {
+    "type": "char_location",
+    "cited_text": "The role started in 2023-01 and is still ongoing (no end date).\n",
+    "document_index": 0,
+    "document_title": "experience-acme",
+    "start_char_index": 44,
+    "end_char_index": 108
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": "The role started in "
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": "2023-01 and is still"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": " ongoing (no end date"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 3,
+  "delta": {
+   "type": "text_delta",
+   "text": ")."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 3
+ },
+ {
+  "type": "content_block_start",
+  "index": 4,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 4,
+  "delta": {
+   "type": "text_delta",
+   "text": " Alex "
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 4
+ },
+ {
+  "type": "content_block_start",
+  "index": 5,
+  "content_block": {
+   "citations": [],
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "citations_delta",
+   "citation": {
+    "type": "char_location",
+    "cited_text": "Alex joined in January 2023 as a Senior Software Engineer on the Shopper Experience team of six engineers.\n\n",
+    "document_index": 0,
+    "document_title": "experience-acme",
+    "start_char_index": 306,
+    "end_char_index": 414
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": "jo"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": "ined in January 2023 as"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": " a Senior Software Eng"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": "ineer on the Shopper"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": " Experience team of six engine"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 5,
+  "delta": {
+   "type": "text_delta",
+   "text": "ers."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 5
+ },
+ {
+  "type": "content_block_start",
+  "index": 6,
+  "content_block": {
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": " The"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": " role's"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": " summ"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": "ary is"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": " that"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 6,
+  "delta": {
+   "type": "text_delta",
+   "text": " Alex "
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 6
+ },
+ {
+  "type": "content_block_start",
+  "index": 7,
+  "content_block": {
+   "citations": [],
+   "type": "text",
+   "text": ""
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "citations_delta",
+   "citation": {
+    "type": "char_location",
+    "cited_text": "Summary: Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.\n\n",
+    "document_index": 0,
+    "document_title": "experience-acme",
+    "start_char_index": 108,
+    "end_char_index": 220
+   }
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "text_delta",
+   "text": "Led"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "text_delta",
+   "text": " the Wishlists migration"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "text_delta",
+   "text": " and owns the shopper-"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "text_delta",
+   "text": "facing saved-items features at"
+  }
+ },
+ {
+  "type": "content_block_delta",
+  "index": 7,
+  "delta": {
+   "type": "text_delta",
+   "text": " a retail marketplace."
+  }
+ },
+ {
+  "type": "content_block_stop",
+  "index": 7
+ },
+ {
+  "type": "message_delta",
+  "delta": {
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "container": null
+  },
+  "usage": {
+   "input_tokens": 47,
+   "cache_creation_input_tokens": 6072,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 221,
+   "output_tokens_details": {
+    "thinking_tokens": 0
+   }
+  }
+ },
+ {
+  "type": "message_stop"
+ }
+]
