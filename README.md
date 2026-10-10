@@ -34,3 +34,19 @@ pnpm supabase status --env   # local URLs and dev keys (local only, never commit
 ```
 
 `supabase/supabase.lock` pins the service versions and is committed; `supabase/.temp` and the native data dir (`~/.supabase/stacks/`) are not.
+
+### Corpus reader role
+
+The site build and the eval job read the active corpus over a read-only Postgres connection (`CORPUS_READER_DATABASE_URL`), never with the service key. Migration `0004_reader.sql` creates the role `corpus_reader` as `NOLOGIN`, with `select` on the view `public.active_corpus` (`version_id`, `content_hash`, `slug`, `type`, `title`, `url`, `frontmatter`, `body` of the active version) and nothing else. The password is **not** in the repo; set it once per environment, out of band, as the database owner (SQL editor or `psql` as `postgres`):
+
+```sql
+alter role corpus_reader login password '<generate a long random password>';
+```
+
+Then build the connection string by taking the one from the Supabase Dashboard (Connect) and replacing the user with `corpus_reader` (through the pooler the user is `corpus_reader.<project-ref>`) and the password with the one you set; store it only in the platform secret stores (Vercel, GitHub Actions) and `.env.local`. Locally, with the stack running (the port is dynamic, see `pnpm supabase status`):
+
+```
+CORPUS_READER_DATABASE_URL=postgresql://corpus_reader:<local password>@127.0.0.1:<db port>/postgres
+```
+
+To revoke access, run `alter role corpus_reader nologin` or change the password.
