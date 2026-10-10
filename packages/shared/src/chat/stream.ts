@@ -10,8 +10,24 @@ import type { ChatEvent, HandoffReason } from './types';
 type RawEvent = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
 
 export type StreamResult = {
-  /** Token usage the API reported (message_start merged with the cumulative message_delta), or null if none was seen. */
+  /**
+   * Token usage the API reported (message_start merged with the cumulative message_delta), or null if none was seen.
+   * Only meaningful when `usageFinal` is true: until the final message_delta, `output_tokens` is message_start's
+   * placeholder (a few tokens), so a stream that dies early would look almost free.
+   */
   usage: Usage | null;
+  /**
+   * True only once a message_delta usage (with output_tokens) was merged, i.e. `usage` is the API's final count.
+   * Task 6.2 must treat `usage === null || !usageFinal` as UNKNOWN and settle the spend at max(seen, reserved),
+   * in practice the reservation.
+   */
+  usageFinal: boolean;
+  /**
+   * True when a fallback model was involved: a `fallback` content block started, or `usage.iterations` has a
+   * `fallback_message` entry or more than one entry (a declined hop). The docs do not say whether a declined hop's
+   * tokens are inside the top-level usage, so Task 6.2 settles at max(actual, reserved), i.e. the reservation, when this is true.
+   */
+  fallbackSeen: boolean;
   /**
    * What Task 4.3 stores for this assistant turn: `[{ type: 'text', text }]` with every text block joined, and nothing
    * else (no citations, tool_use, thinking or fallback blocks, see the history design in prompt.ts). `[]` when the
@@ -28,6 +44,8 @@ export type StreamResult = {
 
 // Partial tool-input JSON is buffered up to this many characters; the real input is `{"reason":"not_in_corpus"}`.
 const MAX_TOOL_JSON = 2048;
+// The citation event carries at most this many characters of the cited span (the full text still decides the number).
+const MAX_CITED_TEXT = 500;
 const FINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'tool_use', 'stop_sequence']);
 const HANDOFF_TOOL_NAME = 'offer_handoff';
 
@@ -47,6 +65,8 @@ class Translator {
   private stopReason: string | null = null;
   private stopped = false;
   private failed = false;
+  private usageFinal = false;
+  private fallbackSeen = false;
   handoff: HandoffReason | null = null;
 
   constructor(docs: CorpusDoc[]) {
@@ -90,6 +110,8 @@ class Translator {
       : null;
     return {
       usage,
+      usageFinal: this.usageFinal,
+      fallbackSeen: this.fallbackSeen,
       assistantContent: text.trim() === '' ? [] : [{ type: 'text', text }],
       handoff: this.handoff,
       citations: this.citationNumbers.size,
@@ -113,6 +135,9 @@ class Translator {
       case 'message_delta':
         if (isRecord(event.delta) && typeof event.delta.stop_reason === 'string') this.stopReason = event.delta.stop_reason;
         this.mergeUsage(event.usage);
+        // message_delta carries the cumulative output count; message_start's output_tokens is only a placeholder.
+        if (isRecord(event.usage) && count(event.usage.output_tokens) !== undefined) this.usageFinal = true;
+        this.scanIterations(event.usage);
         return [];
       case 'message_stop':
         this.stopped = true;
@@ -139,24 +164,36 @@ class Translator {
     }
   }
 
+  // usage.iterations lists every sampling attempt: a `fallback_message` entry is the fallback model that served the answer,
+  // and with no server tools in play a second entry can only be a declined hop.
+  private scanIterations(usage: unknown): void {
+    const iterations = isRecord(usage) ? usage.iterations : undefined;
+    if (!Array.isArray(iterations)) return;
+    const entries = iterations.filter(isRecord);
+    if (entries.length > 1 || entries.some((it) => it.type === 'fallback_message')) this.fallbackSeen = true;
+  }
+
   private startBlock(index: unknown, block: unknown): void {
     if (typeof index !== 'number' || !isRecord(block)) return;
+    if (block.type === 'fallback') this.fallbackSeen = true;
     if (block.type === 'text') this.blocks.set(index, { kind: 'text' });
     else if (block.type === 'tool_use' && block.name === HANDOFF_TOOL_NAME) this.blocks.set(index, { kind: 'tool', name: block.name, json: '', overflow: false });
     else this.blocks.set(index, { kind: 'other' }); // thinking, redacted_thinking, fallback, other tools, ...
   }
 
-  // A delta for a block we never saw start is treated as text/citation (a dropped start event must not lose the answer).
+  // A delta only counts for a block that started and has not stopped yet: a stray or late delta (e.g. text after a
+  // thinking block) never leaks into the answer.
   private delta(block: Block | undefined, delta: Record_): ChatEvent[] {
+    if (block === undefined) return [];
     switch (delta.type) {
       case 'text_delta':
-        if ((block !== undefined && block.kind !== 'text') || typeof delta.text !== 'string' || delta.text === '') return [];
+        if (block.kind !== 'text' || typeof delta.text !== 'string' || delta.text === '') return [];
         this.textParts.push(delta.text);
         return [{ type: 'text', text: delta.text }];
       case 'citations_delta':
-        return block !== undefined && block.kind !== 'text' ? [] : this.citation(delta.citation);
+        return block.kind === 'text' ? this.citation(delta.citation) : [];
       case 'input_json_delta':
-        if (block?.kind === 'tool' && !block.overflow && typeof delta.partial_json === 'string') {
+        if (block.kind === 'tool' && !block.overflow && typeof delta.partial_json === 'string') {
           block.json += delta.partial_json;
           if (block.json.length > MAX_TOOL_JSON) {
             block.overflow = true;
@@ -178,7 +215,9 @@ class Translator {
     const known = this.citationNumbers.get(key);
     const n = known ?? this.citationNumbers.size + 1;
     this.citationNumbers.set(key, n);
-    return [{ type: 'citation', n, slug: doc.slug, anchor: anchorOf(doc), citedText }];
+    // Numbering uses the full text; only what goes over the wire is capped.
+    const shown = citedText.length > MAX_CITED_TEXT ? `${citedText.slice(0, MAX_CITED_TEXT)}…` : citedText;
+    return [{ type: 'citation', n, slug: doc.slug, anchor: anchorOf(doc), citedText: shown }];
   }
 
   private stopBlock(index: unknown): ChatEvent[] {
@@ -203,7 +242,8 @@ class Translator {
 /**
  * Translates the model's raw stream into the events the browser receives (D11, D12, D16). Never throws to its consumer:
  * a throwing source ends the answer as incomplete. If the consumer stops iterating, the source's `return()` is called
- * so the model call is aborted.
+ * so the model call is aborted. A `source.next()` that never settles (a stalled connection) cannot be interrupted by
+ * `return()`: the caller (Task 4.3) must own an AbortController and the timeouts that end the underlying request.
  */
 export async function* translateStream(events: AsyncIterable<RawEvent>, docs: CorpusDoc[]): AsyncGenerator<ChatEvent, StreamResult> {
   const translator = new Translator(docs);

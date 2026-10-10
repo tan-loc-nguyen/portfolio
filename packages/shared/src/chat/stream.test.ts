@@ -363,19 +363,21 @@ describe('incomplete answers', () => {
     expect(result.complete).toBe(false);
   });
 
-  it('an iterator that throws midway: text so far, usage if seen, complete false, nothing thrown to the consumer', async () => {
+  it('an iterator that throws midway: text so far, complete false, nothing thrown; usage is the message_start placeholder only (usageFinal false)', async () => {
     const { events, result } = await run([start(), ...text(0, 'so', ' far')], docs, { throwAfter: new Error('socket hang up') });
     expect(textOf(events)).toBe('so far');
     expect(events.some((e) => e.type === 'handoff')).toBe(false);
     expect(result.complete).toBe(false);
+    // output_tokens 3 is message_start's placeholder, not what the model produced: it must not be mistaken for the real count.
     expect(result.usage).toEqual({ input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 500, cache_creation_input_tokens: 0 });
+    expect(result.usageFinal).toBe(false);
     expect(result.assistantContent).toEqual([{ type: 'text', text: 'so far' }]);
   });
 
   it('an iterator that throws before any event: no events, usage null, complete false', async () => {
     const { events, result } = await run([], docs, { throwAfter: new Error('connect failed') });
     expect(events).toEqual([]);
-    expect(result).toEqual({ usage: null, assistantContent: [], handoff: null, citations: 0, complete: false });
+    expect(result).toEqual({ usage: null, usageFinal: false, fallbackSeen: false, assistantContent: [], handoff: null, citations: 0, complete: false });
   });
 
   it('keeps citations already counted when the stream throws', async () => {
@@ -508,9 +510,23 @@ describe('streaming safety', () => {
     expect(result.usage).toEqual({ input_tokens: 10, output_tokens: 40, cache_read_input_tokens: 500, cache_creation_input_tokens: 0 });
   });
 
-  it('text deltas for a block that never started are still text (a start event may be dropped)', async () => {
-    const { events } = await run([start(), textDelta(0, 'orphan'), ...stop()]);
-    expect(textOf(events)).toBe('orphan');
+  it('ignores any delta for a block that never started or was already stopped (a late delta cannot leak text or citations)', async () => {
+    const { events, result } = await run([
+      start(),
+      textDelta(0, 'orphan'),
+      cite(0, 0, 'orphan span'),
+      jsonDelta(0, '{"reason":"judgement"}'),
+      { type: 'content_block_start', index: 1, content_block: { type: 'thinking', thinking: '', signature: '' } },
+      blockStop(1),
+      textDelta(1, 'late thinking text'),
+      ...citedText(2, 0, 'x', 'ok'),
+      textDelta(2, ' after stop'),
+      cite(2, 0, 'after stop span'),
+      ...stop(),
+    ]);
+    expect(textOf(events)).toBe('ok');
+    expect(result.citations).toBe(1);
+    expect(result.handoff).toBeNull();
   });
 
   it('stops reading the source and calls its return() when the consumer stops iterating', async () => {
@@ -521,7 +537,8 @@ describe('streaming safety', () => {
         return {
           next: () => {
             pulled += 1;
-            return Promise.resolve({ done: false, value: asRaw(pulled === 1 ? start() : textDelta(0, `t${pulled}`)) });
+            const value = pulled === 1 ? start() : pulled === 2 ? textStart(0) : textDelta(0, `t${pulled}`);
+            return Promise.resolve({ done: false, value: asRaw(value) });
           },
           return: () => {
             returned += 1;
@@ -532,11 +549,11 @@ describe('streaming safety', () => {
     };
     const gen = translateStream(source, docs);
     const first = await gen.next();
-    expect(first.value).toEqual({ type: 'text', text: 't2' });
-    const ended = await gen.return({ usage: null, assistantContent: [], handoff: null, citations: 0, complete: false });
+    expect(first.value).toEqual({ type: 'text', text: 't3' });
+    const ended = await gen.return({ usage: null, usageFinal: false, fallbackSeen: false, assistantContent: [], handoff: null, citations: 0, complete: false });
     expect(ended.done).toBe(true);
     expect(returned).toBe(1);
-    expect(pulled).toBe(2);
+    expect(pulled).toBe(3);
   });
 
   it('also works through for-await with break', async () => {
@@ -544,6 +561,7 @@ describe('streaming safety', () => {
     async function* source(): AsyncGenerator<Raw> {
       try {
         yield asRaw(start());
+        yield asRaw(textStart(0));
         for (let i = 0; ; i++) yield asRaw(textDelta(0, 'x'));
       } finally {
         returned += 1;
@@ -576,7 +594,7 @@ describe('streaming safety', () => {
 
     const gen2 = translateStream(source, docs);
     await gen2.next();
-    await expect(gen2.return({ usage: null, assistantContent: [], handoff: null, citations: 0, complete: false })).resolves.toMatchObject({ done: true });
+    await expect(gen2.return({ usage: null, usageFinal: false, fallbackSeen: false, assistantContent: [], handoff: null, citations: 0, complete: false })).resolves.toMatchObject({ done: true });
     expect(returned).toBe(1);
   });
 });
@@ -585,6 +603,95 @@ describe('result type', () => {
   it('is the documented shape', async () => {
     const { result } = await run(recorded('handoff'));
     const r: Result = result;
-    expect(Object.keys(r).sort()).toEqual(['assistantContent', 'citations', 'complete', 'handoff', 'usage']);
+    expect(Object.keys(r).sort()).toEqual(['assistantContent', 'citations', 'complete', 'fallbackSeen', 'handoff', 'usage', 'usageFinal']);
+  });
+});
+
+describe('usageFinal', () => {
+  it('is true on a normal stream, a refusal and a max_tokens stop (each has a message_delta usage)', async () => {
+    for (const reason of ['end_turn', 'refusal', 'max_tokens']) {
+      const { result } = await run([start(), ...text(0, 'a'), ...stop(reason, { output_tokens: 77 })]);
+      expect(result.usageFinal, reason).toBe(true);
+      expect(result.usage?.output_tokens).toBe(77);
+    }
+  });
+
+  it('is false when the stream is cut after message_start (usage is non-null but only a placeholder)', async () => {
+    const { result } = await run([start(), ...text(0, 'a')]);
+    expect(result.usage).not.toBeNull();
+    expect(result.usageFinal).toBe(false);
+  });
+
+  it('is false when message_delta carries no usable output_tokens, and when no usage was seen at all', async () => {
+    const noOutput = await run([start(), ...text(0, 'a'), { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 10, output_tokens: null } }, { type: 'message_stop' }]);
+    expect(noOutput.result.usageFinal).toBe(false);
+    const none = await run([]);
+    expect(none.result.usageFinal).toBe(false);
+  });
+});
+
+describe('fallbackSeen', () => {
+  const fallbackBlock = (index: number) => ({
+    type: 'content_block_start',
+    index,
+    content_block: { type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-sonnet-5-5' }, trigger: { type: 'refusal', category: null } },
+  });
+  const iteration = (type: string) => ({ type, model: 'm', input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+
+  it('is false on an ordinary stream, including one with a single message iteration', async () => {
+    expect((await run(recorded('cited-answer'))).result.fallbackSeen).toBe(false);
+    const { result } = await run([start(), ...text(0, 'a'), ...stop('end_turn', { output_tokens: 5, iterations: [iteration('message')] })]);
+    expect(result.fallbackSeen).toBe(false);
+  });
+
+  it('is true when a fallback content block starts', async () => {
+    const { result } = await run([start(), fallbackBlock(0), blockStop(0), ...citedText(1, 0, 'x', 'a'), ...stop()]);
+    expect(result.fallbackSeen).toBe(true);
+    expect(result.complete).toBe(true);
+  });
+
+  it('is true when usage.iterations has a fallback_message entry, with no fallback block', async () => {
+    const { result } = await run([start(), ...citedText(0, 0, 'x', 'a'), ...stop('end_turn', { output_tokens: 5, iterations: [iteration('message'), iteration('fallback_message')] })]);
+    expect(result.fallbackSeen).toBe(true);
+  });
+
+  it('is true when usage.iterations has a lone fallback_message entry', async () => {
+    const { result } = await run([start(), ...citedText(0, 0, 'x', 'a'), ...stop('end_turn', { output_tokens: 5, iterations: [iteration('fallback_message')] })]);
+    expect(result.fallbackSeen).toBe(true);
+  });
+
+  it('is true when usage.iterations lists more than one attempt (a declined hop is a message entry)', async () => {
+    const { result } = await run([start(), ...citedText(0, 0, 'x', 'a'), ...stop('end_turn', { output_tokens: 5, iterations: [iteration('message'), iteration('message')] })]);
+    expect(result.fallbackSeen).toBe(true);
+  });
+
+  it('stays true when the stream later dies, and ignores a malformed iterations value', async () => {
+    const died = await run([start(), fallbackBlock(0), blockStop(0), ...text(1, 'a')], docs, { throwAfter: new Error('x') });
+    expect(died.result).toMatchObject({ fallbackSeen: true, complete: false });
+    for (const iterations of ['x', 5, null, [null, 3, 'fallback_message'], {}]) {
+      const { result } = await run([start(), ...citedText(0, 0, 'x', 'a'), ...stop('end_turn', { output_tokens: 5, iterations })]);
+      expect(result.fallbackSeen).toBe(false);
+    }
+  });
+});
+
+describe('citation text cap', () => {
+  it('sends at most 500 characters of cited text (with an ellipsis) but numbers by the full text', async () => {
+    const long = 'a'.repeat(500) + 'b'.repeat(300);
+    const longOther = 'a'.repeat(500) + 'c'.repeat(300); // same first 500 characters, different span
+    const { events, result } = await run([
+      start(),
+      ...citedText(0, 0, long, 'x'),
+      ...citedText(1, 0, longOther, 'y'),
+      ...citedText(2, 0, long, 'z'),
+      ...citedText(3, 0, 'd'.repeat(500), 'w'),
+      ...stop(),
+    ]);
+    const cites = events.filter((e) => e.type === 'citation');
+    expect(cites.map((c) => c.n)).toEqual([1, 2, 1, 3]);
+    expect(cites[0]!.citedText).toBe(`${'a'.repeat(500)}…`);
+    expect(cites[0]!.citedText).toHaveLength(501);
+    expect(cites[3]!.citedText).toBe('d'.repeat(500)); // exactly 500: untouched
+    expect(result.citations).toBe(3);
   });
 });
