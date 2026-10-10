@@ -1,4 +1,4 @@
-import type { ServerNotice } from './chat/types';
+import type { ServerNotice } from './chat/types.ts';
 
 export type LogEvent =
   | 'chat.admitted'

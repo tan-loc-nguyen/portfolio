@@ -1,11 +1,11 @@
 // Runtime-neutral: runs on Node and on Deno, so no `node:` imports, and the SDK is a type-only import.
 import type Anthropic from '@anthropic-ai/sdk';
-import { anchorOf } from '../corpus/schema';
-import type { CorpusDoc } from '../corpus/schema';
-import type { Usage } from '../pricing';
-import { orderDocs } from './prompt';
-import { HANDOFF_REASONS } from './types';
-import type { ChatEvent, HandoffReason } from './types';
+import { anchorOf } from '../corpus/schema.ts';
+import type { CorpusDoc } from '../corpus/schema.ts';
+import type { Usage } from '../pricing.ts';
+import { orderDocs } from './prompt.ts';
+import { HANDOFF_REASONS } from './types.ts';
+import type { ChatEvent, HandoffReason } from './types.ts';
 
 type RawEvent = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
 

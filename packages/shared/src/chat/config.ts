@@ -1,5 +1,5 @@
-import { LIMITS } from '../limits';
-import type { ModelId } from '../pricing';
+import { LIMITS } from '../limits.ts';
+import type { ModelId } from '../pricing.ts';
 
 // Single source for the chat model (D32): changing it is a PR that runs the eval gate.
 // Provisional until Task 5.4 picks the cheapest model that passes the evals (D19).

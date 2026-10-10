@@ -1,11 +1,11 @@
 // Runtime-neutral: runs on Node and on Deno (`npm:@anthropic-ai/sdk`), so no `node:` imports, and the SDK is a type-only import.
 import type Anthropic from '@anthropic-ai/sdk';
-import { anchorOf } from '../corpus/schema';
-import type { CorpusDoc } from '../corpus/schema';
-import type { ModelId } from '../pricing';
-import type { ChatConfig } from './config';
-import { HANDOFF_REASONS } from './types';
-import type { StoredTurn } from './types';
+import { anchorOf } from '../corpus/schema.ts';
+import type { CorpusDoc } from '../corpus/schema.ts';
+import type { ModelId } from '../pricing.ts';
+import type { ChatConfig } from './config.ts';
+import { HANDOFF_REASONS } from './types.ts';
+import type { StoredTurn } from './types.ts';
 
 // The wording follows D2 (third-person assistant), D12 (visitor's language), D14 (documents are the only source),
 // D15 (evidence, gaps, no verdicts) and D16 (handoff by tool). The prompt is public by design (spec §11): no safeguard
