@@ -7,5 +7,7 @@ packages:
 # pnpm 11+ replaced onlyBuiltDependencies with allowBuilds.
 allowBuilds:
   supabase: true
+  # tsx's esbuild: its install script only verifies the binary; the platform package is installed regardless.
+  esbuild: false
 
 saveExact: true

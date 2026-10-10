@@ -16,12 +16,14 @@
     "db:test": "supabase test db",
     "db:reset": "supabase db reset",
     "db:stop": "supabase stop",
-    "db:test:concurrency": "bash supabase/tests/concurrency/spend-race.sh"
+    "db:test:concurrency": "bash supabase/tests/concurrency/spend-race.sh",
+    "corpus": "node --env-file-if-exists=.env.local --import tsx tools/corpus/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
     "supabase": "3.1.0",
+    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0"
