@@ -2,13 +2,16 @@ import { realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
+import { activateVersion } from './activate';
 import { createSupabaseCorpusDb } from './db';
+import { triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
 import { assertImportAllowed, importCorpus } from './import';
 
 const USAGE = `usage:
   pnpm corpus import <dir> [--note "text"]
-  pnpm corpus export <versionId> <outDir>`;
+  pnpm corpus export <versionId> <outDir>
+  pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -19,7 +22,8 @@ export class CliUsageError extends Error {
 
 export type Command =
   | { command: 'import'; dir: string; note: string }
-  | { command: 'export'; versionId: string; outDir: string };
+  | { command: 'export'; versionId: string; outDir: string }
+  | { command: 'activate'; versionId: string };
 
 export function parseArgs(argv: string[]): Command {
   let parsed;
@@ -39,6 +43,11 @@ export function parseArgs(argv: string[]): Command {
     if (note !== undefined) throw new CliUsageError('--note only applies to import');
     if (rest.length !== 2) throw new CliUsageError('export takes <versionId> and <outDir>');
     return { command, versionId: rest[0] as string, outDir: rest[1] as string };
+  }
+  if (command === 'activate') {
+    if (note !== undefined) throw new CliUsageError('--note only applies to import');
+    if (rest.length !== 1) throw new CliUsageError('activate takes exactly one <versionId>');
+    return { command, versionId: rest[0] as string };
   }
   throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
 }
@@ -63,6 +72,10 @@ async function main(argv: string[]): Promise<void> {
       assertImportAllowed(args.dir, docs, config.url),
     );
     console.log(`imported ${args.dir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
+  } else if (args.command === 'activate') {
+    // The database decides whether this version may become active; the hook URL comes only from the environment.
+    await activateVersion(args.versionId, db, () => triggerDeployHook());
+    console.log(`activated version ${args.versionId}`);
   } else {
     await exportCorpus(args.versionId, db, args.outDir);
     console.log(`exported version ${args.versionId} to ${args.outDir}`);

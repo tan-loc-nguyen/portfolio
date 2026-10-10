@@ -11,6 +11,7 @@ export class FakeCorpusDb implements CorpusDb {
   readonly versions = new Map<string, Row>();
   failInsertDocs: Error | null = null;
   failDeleteDraft: Error | null = null;
+  failActivate: Error | null = null;
 
   async createDraft(note: string): Promise<string> {
     const id = randomUUID();
@@ -44,8 +45,13 @@ export class FakeCorpusDb implements CorpusDb {
   }
 
   async activate(versionId: string): Promise<void> {
+    if (this.failActivate) throw this.failActivate;
+    const row = this.row(versionId);
+    // Mirrors activate_corpus_version: refuses an already-active version and one without a passing eval.
+    if (row.status === 'active') throw new Error(`corpus version ${versionId} is already active`);
+    if (row.eval_passed_at === null) throw new Error(`corpus version ${versionId} has no passing eval for its current content`);
     for (const other of this.versions.values()) if (other.status === 'active') other.status = 'archived';
-    this.row(versionId).status = 'active';
+    row.status = 'active';
   }
 
   async activeVersionId(): Promise<string | null> {

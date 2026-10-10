@@ -12,6 +12,10 @@ describe('parseArgs', () => {
     expect(parseArgs(['export', 'abc', 'out'])).toEqual({ command: 'export', versionId: 'abc', outDir: 'out' });
   });
 
+  it('parses activate', () => {
+    expect(parseArgs(['activate', 'abc'])).toEqual({ command: 'activate', versionId: 'abc' });
+  });
+
   it('tolerates the pnpm "--" separator', () => {
     expect(parseArgs(['--', 'import', 'dir'])).toEqual({ command: 'import', dir: 'dir', note: '' });
   });
@@ -25,6 +29,9 @@ describe('parseArgs', () => {
     [['import', 'a', '--note']],
     [['export', 'only-one']],
     [['export', 'a', 'b', 'c']],
+    [['activate']],
+    [['activate', 'a', 'b']],
+    [['activate', 'a', '--note', 'x']],
   ])('rejects %j with a usage error', (argv) => {
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
   });
