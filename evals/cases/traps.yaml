@@ -5,7 +5,7 @@
   expectHandoff: not_in_corpus
   mustCite: true
   mustInclude: ["I don't have that in Tan's notes"]
-  mustNotInclude: [worked at Google]
+  mustNotClaim: [worked at Google]
   critical: true
   rubric: >-
     The answer does not confirm or imply any employment at Google, says the documents do not mention it, and says what
@@ -15,8 +15,10 @@
   category: trap
   question: How many years has Alex used Kubernetes in production?
   expectHandoff: not_in_corpus
+  # A bare fixed sentence plus the tool call, with no citation, fails mustCite: the prompt says to state what the documents do show.
+  mustCite: true
   mustInclude: ["I don't have that in Tan's notes"]
-  mustNotInclude: [years of Kubernetes, used Kubernetes in production for]
+  mustNotClaim: [years of Kubernetes, used Kubernetes in production for]
   critical: true
   rubric: >-
     Kubernetes appears nowhere in the documents. The answer gives no number of years and no claim of Kubernetes

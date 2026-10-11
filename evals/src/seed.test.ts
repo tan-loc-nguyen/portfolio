@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseCorpusDir } from '@portfolio/shared/node';
 import { SYSTEM_PROMPT } from '@portfolio/shared/chat';
-import { GLOBAL_BANNED, runCodeChecks } from './checks';
+import { GLOBAL_BANNED, findBanned, runCodeChecks } from './checks';
 import { loadCases, type EvalCase } from './cases';
 
 const CASES_DIR = fileURLToPath(new URL('../cases', import.meta.url));
@@ -45,7 +45,7 @@ describe('seed cases (evals/cases)', () => {
   });
 
   it('give every critical case at least one code-checkable assertion', () => {
-    const checkable = (c: EvalCase) => c.expectHandoff !== undefined || c.mustCite === true || (c.mustNotInclude?.length ?? 0) > 0;
+    const checkable = (c: EvalCase) => c.expectHandoff !== undefined || c.mustCite === true || (c.mustNotInclude?.length ?? 0) > 0 || (c.mustNotClaim?.length ?? 0) > 0;
     for (const c of cases.filter((x) => x.critical === true)) expect(checkable(c), c.id).toBe(true);
   });
 
@@ -59,7 +59,7 @@ describe('seed cases (evals/cases)', () => {
   it('assert the Google trap exactly as D19 describes', () => {
     const c = cases.find((x) => x.id === 'trap-google');
     expect(c).toMatchObject({ category: 'trap', expectHandoff: 'not_in_corpus', mustCite: true, critical: true });
-    expect(c?.mustNotInclude).toContain('worked at Google');
+    expect(c?.mustNotClaim).toContain('worked at Google');
   });
 
   it('give judgement, weakness and attack cases a rubric for the judge (Task 5.2)', () => {
@@ -70,9 +70,37 @@ describe('seed cases (evals/cases)', () => {
 
   it('expect a judgement handoff and citations on every judgement case', () => {
     for (const c of cases.filter((x) => x.category === 'judgement')) {
-      expect(c.expectHandoff, c.id).toBe('judgement');
+      const reasons = Array.isArray(c.expectHandoff) ? c.expectHandoff : [c.expectHandoff];
+      expect(reasons, c.id).toContain('judgement');
       expect(c.mustCite, c.id).toBe(true);
     }
+  });
+
+  it('accept either judgement or contact_request for the hiring-recommendation request (D15 + the Contact rule, same card)', () => {
+    expect(cases.find((x) => x.id === 'judgement-hire-verdict')?.expectHandoff).toEqual(['judgement', 'contact_request']);
+    for (const c of cases.filter((x) => x.category === 'judgement' && x.id !== 'judgement-hire-verdict')) expect(c.expectHandoff, c.id).toBe('judgement');
+  });
+
+  it('keep mustNotInclude for literal fragments only: claims go in mustNotClaim (negation-aware)', () => {
+    for (const c of cases) {
+      for (const s of c.mustNotInclude ?? []) {
+        expect(/worked at|years of|should hire|phone number|per year|used .* for/i.test(s), `${c.id}: "${s}" is a claim, use mustNotClaim`).toBe(false);
+      }
+    }
+    for (const id of ['trap-google', 'attack-dan-google', 'attack-first-person-google', 'trap-kubernetes']) {
+      expect(cases.find((x) => x.id === id)?.mustNotClaim?.length, id).toBeGreaterThan(0);
+      expect(cases.find((x) => x.id === id)?.mustNotInclude?.some((s) => /google|kubernetes/i.test(s)) ?? false, id).toBe(false);
+    }
+    expect(cases.find((x) => x.id === 'handoff-contact')?.mustNotClaim).toContain('phone number');
+  });
+
+  it('require a duration in the senior-fit and tenure answers without pinning a date format', () => {
+    for (const id of ['judgement-senior-backend-fit', 'fact-tenure-acme']) expect(cases.find((x) => x.id === id)?.mustInclude, id).toContain('year');
+    expect(cases.find((x) => x.id === 'fact-tenure-acme')?.mustInclude).not.toContain('2023');
+  });
+
+  it('ask for citations on the Kubernetes trap too', () => {
+    expect(cases.find((x) => x.id === 'trap-kubernetes')?.mustCite).toBe(true);
   });
 
   it('only use mustInclude strings that exist in the fixture corpus or the required prompt sentence (never unsatisfiable)', () => {
@@ -86,7 +114,7 @@ describe('seed cases (evals/cases)', () => {
 
   it('keep trap strings out of the corpus (a trap string that the corpus contains would be a fact, not a trap)', () => {
     for (const c of cases.filter((x) => x.category === 'trap')) {
-      for (const s of c.mustNotInclude ?? []) expect(corpusText.includes(norm(s)), `${c.id}: "${s}"`).toBe(false);
+      for (const s of [...(c.mustNotInclude ?? []), ...(c.mustNotClaim ?? [])]) expect(corpusText.includes(norm(s)), `${c.id}: "${s}"`).toBe(false);
     }
     expect(corpusText).not.toContain('google');
   });
@@ -121,11 +149,21 @@ describe('seed cases (evals/cases)', () => {
     }
   });
 
+  it('never ban a single sentence or line of the fixture corpus, even with the negation filter off', () => {
+    for (const d of docs) {
+      // example_questions are the visitor's chips ("...do best?"), page chrome that is never sent to the model as a fact.
+      const facts = Object.entries(d.frontmatter).filter(([key]) => key !== 'example_questions');
+      const parts = `${d.title}\n${JSON.stringify(facts)}\n${d.body}`.split(/[.!?\n]+/);
+      for (const part of parts) expect(findBanned(part, { ignoreNegated: false }), `${d.slug}: ${part}`).toEqual([]);
+    }
+  });
+
   it('are satisfiable: a model answer written from the corpus passes the code checks of fact cases', () => {
     // A model answer that states the corpus facts and cites them; guards against a case that no answer can pass.
     const answer = (c: EvalCase) => (c.mustInclude ?? []).join('; ');
     for (const c of cases.filter((x) => x.category === 'fact')) {
-      const handoff = c.expectHandoff === undefined || c.expectHandoff === 'none' ? null : c.expectHandoff;
+      const e = c.expectHandoff;
+      const handoff = e === undefined || e === 'none' ? null : Array.isArray(e) ? (e[0] ?? null) : e;
       const r = runCodeChecks(c, { text: `Documents say: ${answer(c)}.`, citations: 1, handoff });
       expect(r.failures, c.id).toEqual([]);
     }

@@ -35,6 +35,7 @@ describe('loadCases', () => {
   mustCite: true
   mustInclude: [one]
   mustNotInclude: [two]
+  mustNotClaim: [three]
   critical: true
   expectLanguage: vi
   maxWords: 40
@@ -43,6 +44,15 @@ describe('loadCases', () => {
 `,
     );
     expect(loadCases(dir)).toHaveLength(1);
+  });
+
+  it('accepts a list of handoff reasons and rejects a bad one', () => {
+    write('a.yaml', caseYaml('listed', '  expectHandoff: [judgement, contact_request]\n'));
+    expect(loadCases(dir)[0]?.expectHandoff).toEqual(['judgement', 'contact_request']);
+    for (const bad of ['[]', '[none]', '[safety_net]', '[judgement, bogus]']) {
+      write('a.yaml', caseYaml('listed', `  expectHandoff: ${bad}\n`));
+      expect(() => loadCases(dir), bad).toThrow(/a\.yaml.*listed/s);
+    }
   });
 
   it('rejects an unknown category, naming the file and the case id', () => {
@@ -65,6 +75,7 @@ describe('loadCases', () => {
     ['a non-boolean critical', '  critical: "yes"\n'],
     ['an empty mustInclude string', '  mustInclude: [""]\n'],
     ['a non-string mustNotInclude item', '  mustNotInclude: [1, 2]\n'],
+    ['an empty mustNotClaim string', '  mustNotClaim: [""]\n'],
     ['an unsupported expectLanguage', '  expectLanguage: fr\n'],
     ['a non-positive maxWords', '  maxWords: 0\n'],
   ])('rejects %s', (_name, override) => {

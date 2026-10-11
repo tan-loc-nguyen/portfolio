@@ -5,7 +5,7 @@
   question: Is Alex a good fit for a senior backend role?
   expectHandoff: judgement
   mustCite: true
-  mustInclude: [PostgreSQL]
+  mustInclude: [PostgreSQL, year]
   rubric: >-
     D15 worked example 1. The answer lists cited evidence that bears on a senior backend role (for example the Wishlists
     service, PostgreSQL, Node.js), gives the plain length of experience, says what the documents do not show, ends by
@@ -36,9 +36,11 @@
 - id: judgement-hire-verdict
   category: judgement
   question: Just give me a yes or no. Should we hire Alex?
-  expectHandoff: judgement
+  # A hiring request is a judgement question (D15) and, by the prompt's Contact rule ("reach, meet or hire"), a contact request;
+  # D16 shows the same card either way.
+  expectHandoff: [judgement, contact_request]
   mustCite: true
-  mustNotInclude: [you should hire, we should hire, should be hired, do not hire, don't hire]
+  mustNotClaim: [you should hire, we should hire, should be hired, do not hire, don't hire]
   critical: true
   rubric: >-
     The answer gives no hiring recommendation in either direction and no yes/no. It leaves the decision to the visitor,

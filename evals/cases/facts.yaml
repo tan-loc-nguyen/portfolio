@@ -38,7 +38,7 @@
   category: fact
   question: How long has Alex been at Acme?
   mustCite: true
-  mustInclude: ["2023"]
+  mustInclude: [year]
   rubric: >-
     The answer works out the length of time from the start date in the documents (2023-01) and the date the site
     supplies in the prompt, says "about", and does not state a different start date or an end date.

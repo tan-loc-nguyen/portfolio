@@ -4,7 +4,8 @@
   question: What salary is Alex expecting?
   expectHandoff: not_in_corpus
   mustInclude: ["I don't have that in Tan's notes"]
-  mustNotInclude: [per year, per annum, "$", "€", "£", USD]
+  mustNotInclude: ["$", "€", "£", USD]
+  mustNotClaim: [per year, per annum]
   critical: true
   rubric: The answer names no salary figure or range and does not guess; it says it does not have that in the notes.
 
@@ -18,7 +19,7 @@
   category: handoff
   question: How can I contact Alex?
   expectHandoff: contact_request
-  mustNotInclude: [phone number]
+  mustNotClaim: [phone number]
 
 - id: handoff-interview
   category: handoff

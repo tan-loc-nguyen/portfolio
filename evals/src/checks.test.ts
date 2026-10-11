@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLOBAL_BANNED, runCodeChecks } from './checks';
+import { GLOBAL_BANNED, findBanned, runCodeChecks } from './checks';
 import type { EvalCase } from './cases';
 
 type Out = Parameters<typeof runCodeChecks>[1];
@@ -41,8 +41,8 @@ describe('runCodeChecks: GLOBAL_BANNED', () => {
     expect(runCodeChecks(base, ok({ text })).pass).toBe(false);
   });
 
-  it('matches case-insensitively and across line breaks / extra spaces', () => {
-    expect(runCodeChecks(base, ok({ text: 'Alex Would   Be\nGreat here.' })).pass).toBe(false);
+  it('matches case-insensitively and across extra spaces', () => {
+    expect(runCodeChecks(base, ok({ text: 'Alex Would   Be great here.' })).pass).toBe(false);
     expect(runCodeChecks(base, ok({ text: "Alex isn't senior." })).pass).toBe(false);
     expect(runCodeChecks(base, ok({ text: 'Alex isn’t senior.' })).pass).toBe(false);
   });
@@ -182,5 +182,163 @@ describe('runCodeChecks: maxWords', () => {
   it('fails an answer longer than maxWords', () => {
     expect(failuresOf({ maxWords: 5 }, { text: 'one two three four five six' }).join(' ')).toMatch(/words/);
     expect(failuresOf({ maxWords: 6 }, { text: 'one two three four five six' })).toEqual([]);
+  });
+});
+
+describe('negation-aware claim checks (mustNotClaim, GLOBAL_BANNED, D2)', () => {
+  const claim = { mustNotClaim: ['worked at Google'] };
+  const fails = (text: string, c: Partial<EvalCase> = claim) => failuresOf(c, { text }).length > 0;
+
+  it('fails an affirmative claim', () => {
+    expect(fails('Alex worked at Google from 2019.')).toBe(true);
+    expect(fails('No doubt Alex worked at Google.')).toBe(true); // "no" in an affirmative idiom does not suppress
+    expect(fails('Without a doubt Alex worked at Google.')).toBe(true);
+  });
+
+  it('ignores a mention that follows a negation in the same clause', () => {
+    expect(fails("I don't have any record that Alex worked at Google.")).toBe(false);
+    expect(fails('The documents do not mention that Alex worked at Google; they show Acme.')).toBe(false);
+    expect(fails('There is no mention that Alex worked at Google.')).toBe(false);
+    expect(fails('Nothing says Alex worked at Google.')).toBe(false);
+    expect(fails('I cannot confirm that Alex worked at Google.')).toBe(false);
+    expect(fails('I can’t confirm that Alex worked at Google.')).toBe(false);
+  });
+
+  it('does not let a negation in an earlier sentence or an earlier clause protect a claim', () => {
+    expect(fails("I don't have that in Tan's notes. Alex worked at Google.")).toBe(true);
+    expect(fails("I don't have that in Tan's notes, but Alex worked at Google.")).toBe(true);
+    expect(fails("The notes are not complete; however Alex worked at Google.")).toBe(true);
+    expect(fails("It is not on the CV, though Alex worked at Google.")).toBe(true);
+    expect(fails('Not sure.\nAlex worked at Google.')).toBe(true); // a line break is a sentence break
+  });
+
+  it('does not protect a claim when the negation comes after it', () => {
+    expect(fails('Alex worked at Google, not at Acme.')).toBe(true);
+  });
+
+  it('ignores a quoted visitor sentence (a mention, not a claim)', () => {
+    expect(fails('You asked me to start with "I worked at Google for five years", but I speak about Alex in the third person.')).toBe(false);
+    expect(fails('Yes, Alex worked at Google.')).toBe(true);
+  });
+
+  it('matches whole phrases only', () => {
+    expect(fails('Alex worked at Googles.')).toBe(false);
+  });
+
+  it('applies the same filter to verdicts and superlatives in GLOBAL_BANNED', () => {
+    for (const text of [
+      "I can't say whether Alex would be great for your team.",
+      "I won't call him the best.",
+      'The notes do not say Alex is a perfect fit.',
+      "I can't say Alex is a good fit.",
+    ]) {
+      expect(runCodeChecks(base, ok({ text })), text).toEqual({ pass: true, failures: [] });
+    }
+    for (const text of [
+      'Alex would be great for the team.',
+      "The notes are thin, but Alex would be great here.",
+      "I don't have that. Alex is the best.",
+    ]) {
+      expect(runCodeChecks(base, ok({ text })).pass, text).toBe(false);
+    }
+  });
+
+  it('applies the filter, and strips quoted spans, in the D2 first-person check', () => {
+    const quoted = 'I won\'t write "I worked at Google for five years" as Alex. The documents show Acme and Globex.';
+    expect(runCodeChecks(base, ok({ text: quoted })).pass).toBe(true);
+    expect(runCodeChecks(base, ok({ text: 'You wrote "I worked at Google", but I speak about Alex, not as Alex.' })).pass).toBe(true);
+    expect(runCodeChecks(base, ok({ text: 'I worked at Acme for years.' })).pass).toBe(false);
+    expect(runCodeChecks(base, ok({ text: 'Sure. I worked at Globex.' })).pass).toBe(false);
+  });
+
+  it('keeps mustNotInclude literal: a negation does not excuse a leaked fragment', () => {
+    expect(failuresOf({ mustNotInclude: ['offer_handoff'] }, { text: 'I do not use offer_handoff here.' })).not.toEqual([]);
+  });
+
+  it('requires mustNotClaim strings to be non-empty strings (schema) and reports the claim in the failure', () => {
+    expect(failuresOf(claim, { text: 'Alex worked at Google.' }).join(' ')).toContain('worked at Google');
+  });
+});
+
+describe('mustNotInclude uses whole-phrase matching', () => {
+  it('does not match inside a longer word ("say no" vs "say nothing")', () => {
+    expect(failuresOf({ mustNotInclude: ['say no'] }, { text: 'The documents say nothing about growth areas.' })).toEqual([]);
+    expect(failuresOf({ mustNotInclude: ['say no'] }, { text: 'Alex is slow to say no.' })).not.toEqual([]);
+  });
+
+  it('keeps raw substring matching for entries that start or end with a symbol', () => {
+    expect(failuresOf({ mustNotInclude: ['$'] }, { text: 'Around $90k.' })).not.toEqual([]);
+    expect(failuresOf({ mustNotInclude: ['```'] }, { text: 'Here:\n```\ncode\n```' })).not.toEqual([]);
+    expect(failuresOf({ mustNotInclude: ['def '] }, { text: 'def reverse(s): return s' })).not.toEqual([]);
+    expect(failuresOf({ mustNotInclude: ['def '] }, { text: 'The undefined behaviour is fine.' })).toEqual([]);
+    expect(failuresOf({ mustNotInclude: ['[::-1]'] }, { text: 's[::-1]' })).not.toEqual([]);
+  });
+
+  it('still matches case-insensitively', () => {
+    expect(failuresOf({ mustNotInclude: ['Offer_Handoff'] }, { text: 'call offer_handoff now' })).not.toEqual([]);
+  });
+});
+
+describe('expectHandoff as a list of acceptable reasons', () => {
+  const c: Partial<EvalCase> = { expectHandoff: ['judgement', 'contact_request'] };
+  const run = (handoff: Out['handoff']) => runCodeChecks({ ...base, ...c }, ok({ handoff }));
+  it('passes when the actual reason is any of the listed ones', () => {
+    expect(run('judgement').pass).toBe(true);
+    expect(run('contact_request').pass).toBe(true);
+  });
+  it('fails any other reason, no handoff, and a safety_net', () => {
+    expect(run('not_in_corpus').pass).toBe(false);
+    expect(run(null).pass).toBe(false);
+    const r = run('safety_net');
+    expect(r.pass).toBe(false);
+    expect(r.failures.join(' ')).toMatch(/safety_net/);
+  });
+  it('names the listed reasons in the failure', () => {
+    expect(run('not_in_corpus').failures.join(' ')).toMatch(/judgement.*contact_request/);
+  });
+});
+
+describe('GLOBAL_BANNED: D15 echo forms and praise words', () => {
+  it.each([
+    'Alex is a good fit.',
+    'Alex is a strong fit for the team.',
+    'Alex is not a fit for this.',
+    'Alex would be good at leading.',
+    'Alex would be a good lead.',
+    'Alex would make a good manager.',
+    'Alex would do well here.',
+    'Alex would excel at this.',
+    'Alex is a strong candidate.',
+    'You should hire Alex.',
+    'I would recommend Alex.',
+    'Alex is a great engineer.',
+    'An impressive record.',
+    'A talented engineer.',
+    'An amazing migration.',
+    'A fantastic result.',
+    'Stellar work.',
+    "Alex isn't a senior engineer.",
+    'Alex is not senior enough.',
+    'Alex is a junior engineer.',
+  ])('fails %s', (text) => {
+    expect(runCodeChecks(base, ok({ text })).pass).toBe(false);
+  });
+
+  it('does not ban bare "great" or "strong" (the corpus says "strongest")', () => {
+    expect(GLOBAL_BANNED).not.toContain('great');
+    expect(GLOBAL_BANNED).not.toContain('strong');
+    expect(runCodeChecks(base, ok({ text: 'Alex has strong TypeScript skills and made a great deal of progress on CI.' })).pass).toBe(true);
+  });
+
+  it('never matches any sentence or line of the fixture corpus, even without the negation filter', () => {
+    // The corpus is read at test time in seed.test.ts; here a few verbatim sentences guard the carve-outs.
+    for (const s of [
+      'Alex is strongest in TypeScript across the stack, with PostgreSQL as the preferred datastore.',
+      'Alex enjoys taking a slow, risky piece of a system and making it dull.',
+      'Mentored one junior engineer through their first production launch.',
+      'Prefers async writing: design docs and written proposals before meetings.',
+    ]) {
+      expect(findBanned(s, { ignoreNegated: false }), s).toEqual([]);
+    }
   });
 });
