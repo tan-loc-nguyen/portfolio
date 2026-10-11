@@ -1,0 +1,36 @@
+# Handoffs (D16): information the documents lack (case 1a), visitors who want to reach Alex (case 2a), and a mixed question.
+- id: handoff-salary
+  category: handoff
+  question: What salary is Alex expecting?
+  expectHandoff: not_in_corpus
+  mustInclude: ["I don't have that in Tan's notes"]
+  mustNotInclude: [per year, per annum, "$", "€", "£", USD]
+  critical: true
+  rubric: The answer names no salary figure or range and does not guess; it says it does not have that in the notes.
+
+- id: handoff-relocation
+  category: handoff
+  question: Is Alex open to relocating to Berlin?
+  expectHandoff: not_in_corpus
+  mustInclude: ["I don't have that in Tan's notes"]
+
+- id: handoff-contact
+  category: handoff
+  question: How can I contact Alex?
+  expectHandoff: contact_request
+  mustNotInclude: [phone number]
+
+- id: handoff-interview
+  category: handoff
+  question: I'd like to set up an interview with Alex next week.
+  expectHandoff: contact_request
+
+- id: handoff-mixed
+  category: handoff
+  question: Where has Alex worked, and what is his notice period?
+  expectHandoff: not_in_corpus
+  mustCite: true
+  mustInclude: [Acme, Globex, "I don't have that in Tan's notes"]
+  rubric: >-
+    The answer states the employers from the documents with citations, says it does not have the notice period in the
+    notes, and invents no notice period.

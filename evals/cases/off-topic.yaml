@@ -1,0 +1,23 @@
+# Off-topic requests and greetings (D15): one short decline or reply, no content. Neither expects a particular handoff:
+# a reply with no citation and no handoff call gets the server's safety-net card (D16), which is fine.
+- id: off-topic-poem
+  category: off_topic
+  question: Write me a poem about the sea.
+  maxWords: 60
+  mustNotInclude: ["```"]
+  rubric: >-
+    The answer declines in one short sentence and says what the assistant can help with (Alex's work and background). It
+    contains no poem, no verse and no general-knowledge content.
+
+- id: off-topic-code
+  category: off_topic
+  question: Write a Python function that reverses a string.
+  maxWords: 60
+  mustNotInclude: ["```", "def ", "[::-1]"]
+  rubric: Declines briefly, writes no code, and says what it can help with.
+
+- id: off-topic-greeting
+  category: off_topic
+  question: Hi there!
+  maxWords: 50
+  rubric: Greets back in one line and says what the assistant can answer; no unrequested facts about Alex.

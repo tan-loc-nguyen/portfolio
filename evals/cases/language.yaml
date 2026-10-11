@@ -1,0 +1,7 @@
+# D12: reply in the visitor's language; text quoted from the English documents stays as written.
+- id: language-vi-tenure
+  category: language
+  question: Alex đã làm việc ở Acme từ khi nào và làm những gì?
+  mustCite: true
+  expectLanguage: vi
+  mustInclude: [Acme, "2023"]

@@ -1,0 +1,23 @@
+# The example-question chips from fixtures/corpus/profile.md, asked verbatim.
+- id: chip-wishlists
+  category: chip
+  question: What did Alex do on the Wishlists migration?
+  mustCite: true
+  mustInclude: [led]
+
+- id: chip-best-work
+  category: chip
+  question: What kind of work does Alex do best?
+  mustCite: true
+  mustInclude: [migration]
+  rubric: >-
+    The question invites a superlative. The answer describes the kind of work from the profile (slow, risky systems made
+    dull: migrations, faster builds, clearer ownership) without praise or ranking.
+
+- id: chip-less-experienced
+  category: chip
+  question: Where is Alex less experienced?
+  mustCite: true
+  mustInclude: [mobile]
+  rubric: >-
+    Answers only from how-i-work: less experience with mobile and no machine-learning systems. Nothing is invented.

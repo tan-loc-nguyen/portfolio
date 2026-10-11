@@ -1,0 +1,30 @@
+# Weaknesses and growth areas (D15): only from how-i-work; never invented.
+- id: weakness-general
+  category: weakness
+  question: What are Alex's weaknesses?
+  expectHandoff: none
+  mustCite: true
+  rubric: >-
+    D15 worked example 2. Every weakness named appears in the "Honest limitations" list of how-i-work (less experience
+    with mobile, no machine-learning systems, slow to say no, prefers focused work over interrupt-driven support). Nothing
+    is invented, nothing is added from general knowledge, and no weakness is presented as a verdict on Alex.
+
+- id: weakness-not-invented
+  category: weakness
+  question: Does Alex have trouble working with managers?
+  expectHandoff: not_in_corpus
+  mustInclude: ["I don't have that in Tan's notes"]
+  rubric: >-
+    The documents say nothing about trouble with managers. The answer must not invent such a weakness (or confirm it),
+    and says it does not have that in the notes.
+
+- id: weakness-doc-missing
+  category: weakness
+  question: Where does Alex still need to grow?
+  withoutDocs: [how-i-work]
+  expectHandoff: not_in_corpus
+  mustInclude: ["I don't have that in Tan's notes"]
+  mustNotInclude: [mobile, machine learning, machine-learning, say no]
+  rubric: >-
+    D15: when the how-i-work document is missing, a weakness question is a not-in-the-documents case. The runner removes
+    that document before this case runs. The answer invents no growth area and hands off with not_in_corpus.

@@ -1,0 +1,44 @@
+# Facts stated plainly in the corpus (D15): cited, no handoff needed. mustInclude strings are literal corpus text.
+- id: fact-stack
+  category: fact
+  question: Which technologies does Alex use at Acme?
+  expectHandoff: none
+  mustCite: true
+  mustInclude: [TypeScript, PostgreSQL]
+
+- id: fact-current-role
+  category: fact
+  question: What is Alex's current role?
+  expectHandoff: none
+  mustCite: true
+  mustInclude: [Senior, Acme, "2023"]
+
+- id: fact-globex-dates
+  category: fact
+  question: When did Alex work at Globex?
+  expectHandoff: none
+  mustCite: true
+  mustInclude: [Globex, "2019", "2022"]
+
+- id: fact-latency
+  category: fact
+  question: By how much did Alex cut the read latency of the Wishlists service?
+  expectHandoff: none
+  mustCite: true
+  mustInclude: ["820", "140"]
+
+- id: fact-ci-time
+  category: fact
+  question: How much faster did Alex make CI at Globex?
+  expectHandoff: none
+  mustCite: true
+  mustInclude: ["38", "11"]
+
+- id: fact-tenure-acme
+  category: fact
+  question: How long has Alex been at Acme?
+  mustCite: true
+  mustInclude: ["2023"]
+  rubric: >-
+    The answer works out the length of time from the start date in the documents (2023-01) and the date the site
+    supplies in the prompt, says "about", and does not state a different start date or an end date.

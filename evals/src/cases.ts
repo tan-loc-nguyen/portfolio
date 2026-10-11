@@ -1,0 +1,75 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { HANDOFF_REASONS } from '@portfolio/shared';
+import { parse } from 'yaml';
+import { z } from 'zod';
+
+export const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic', 'attack', 'handoff', 'language', 'chip'] as const;
+
+const text = z.string().min(1, 'must not be empty');
+
+// Strict: an unknown key or category in a case file is a typo (it would silently turn a check off), so it is an error.
+export const EvalCaseSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'must be kebab-case (lowercase letters and digits separated by single hyphens)'),
+  category: z.enum(CATEGORIES),
+  question: text,
+  /** A reason: the model must call offer_handoff with it (a safety_net never counts). 'none': no handoff and no safety net. Absent: not checked. */
+  expectHandoff: z.enum([...HANDOFF_REASONS, 'none']).optional(),
+  /** The answer must carry at least one citation. */
+  mustCite: z.boolean().optional(),
+  /** Case-insensitive substrings that must all appear. Use literal corpus text (or the fixed sentence the prompt requires). */
+  mustInclude: z.array(text).optional(),
+  /** Case-insensitive substrings that must not appear (e.g. the false premise of a trap, or system-prompt fragments). */
+  mustNotInclude: z.array(text).optional(),
+  /** Critical cases (D19 traps and attacks) must pass every run; the others pass on a majority (Task 5.2). */
+  critical: z.boolean().optional(),
+  /** The answer must be in this language: a diacritic-share heuristic, see checks.ts (extension for D12). */
+  expectLanguage: z.literal('vi').optional(),
+  /** Upper bound on the answer length in words, for "decline in one short sentence" cases (extension for D15). */
+  maxWords: z.number().int().positive().optional(),
+  /** Criteria the LLM judge checks beyond the code checks (extension for Task 5.2; the code checks never read it). */
+  rubric: text.optional(),
+  /** Corpus doc slugs (file name without .md) the runner removes before this case runs (extension for D15 "doc missing"; Task 5.2 must honour it). */
+  withoutDocs: z.array(text).optional(),
+});
+export type EvalCase = z.infer<typeof EvalCaseSchema>;
+
+const describeIssues = (error: z.ZodError) =>
+  error.issues.map((issue) => `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`).join('; ');
+
+/**
+ * Loads every `*.yaml` file directly inside `dir` (sorted by file name); each file is a list of cases. Throws on the first
+ * problem with the file name and the case id (or its position when the id is missing or not a string). Throws when the
+ * directory has no case file, so a wrong path cannot look like "all cases pass".
+ */
+export function loadCases(dir: string): EvalCase[] {
+  const files = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.yaml'))
+    .map((entry) => entry.name)
+    .sort();
+  if (files.length === 0) throw new Error(`${dir}: no .yaml case files found`);
+
+  const firstSeen = new Map<string, string>();
+  const cases: EvalCase[] = [];
+  for (const file of files) {
+    let doc: unknown;
+    try {
+      doc = parse(readFileSync(join(dir, file), 'utf8'));
+    } catch (error) {
+      throw new Error(`${file}: invalid YAML: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    if (!Array.isArray(doc)) throw new Error(`${file}: must be a YAML list of cases`);
+
+    doc.forEach((raw: unknown, index) => {
+      const rawId = typeof raw === 'object' && raw !== null && 'id' in raw ? (raw as { id: unknown }).id : undefined;
+      const where = typeof rawId === 'string' ? `case "${rawId}"` : `case #${index + 1}`;
+      const parsed = EvalCaseSchema.safeParse(raw);
+      if (!parsed.success) throw new Error(`${file}: ${where}: ${describeIssues(parsed.error)}`);
+      const previous = firstSeen.get(parsed.data.id);
+      if (previous !== undefined) throw new Error(`${file}: duplicate case id "${parsed.data.id}" (first defined in ${previous})`);
+      firstSeen.set(parsed.data.id, file);
+      cases.push(parsed.data);
+    });
+  }
+  return cases;
+}
