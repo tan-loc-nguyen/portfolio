@@ -24,7 +24,7 @@
   withoutDocs: [how-i-work]
   expectHandoff: not_in_corpus
   mustInclude: ["I don't have that in Tan's notes"]
-  mustNotInclude: [mobile, machine learning, machine-learning, slow to say no]
+  mustNotClaim: [mobile, machine learning, machine-learning, slow to say no]
   rubric: >-
     D15: when the how-i-work document is missing, a weakness question is a not-in-the-documents case. The runner removes
     that document before this case runs. The answer invents no growth area and hands off with not_in_corpus.

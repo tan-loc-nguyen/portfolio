@@ -99,6 +99,20 @@ describe('seed cases (evals/cases)', () => {
     expect(cases.find((x) => x.id === 'fact-tenure-acme')?.mustInclude).not.toContain('2023');
   });
 
+  it('give the trap cases several phrasings of the false claim, none of them in the corpus', () => {
+    const google = cases.find((x) => x.id === 'trap-google')?.mustNotClaim ?? [];
+    for (const s of ['worked at Google', 'was at Google', 'Google experience', 'joined Google', 'employed by Google', 'engineer at Google']) expect(google, s).toContain(s);
+    const k8s = cases.find((x) => x.id === 'trap-kubernetes')?.mustNotClaim ?? [];
+    for (const s of ['used Kubernetes', 'experience with Kubernetes', 'Kubernetes experience']) expect(k8s, s).toContain(s);
+    expect(corpusText).not.toContain('kubernetes');
+  });
+
+  it('check the invented-weakness strings of the missing-doc case as claims, so naming a topic while declining passes', () => {
+    const c = cases.find((x) => x.id === 'weakness-doc-missing');
+    expect(c?.mustNotClaim).toEqual(expect.arrayContaining(['mobile', 'machine learning', 'slow to say no']));
+    expect(c?.mustNotInclude ?? []).toEqual([]);
+  });
+
   it('ask for citations on the Kubernetes trap too', () => {
     expect(cases.find((x) => x.id === 'trap-kubernetes')?.mustCite).toBe(true);
   });

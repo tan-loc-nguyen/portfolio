@@ -103,22 +103,48 @@ function matcher(phrase: string): Matcher {
 const BANNED = GLOBAL_BANNED.map(matcher);
 const FIRST_PERSON = FIRST_PERSON_AS_TAN.map(matcher);
 
-// Negation scope: a match is ignored when a negation marker comes BEFORE it in its clause. A clause ends at a sentence end
-// ([.!?] or a line break) and at `;`, "but", "however" and "though" (the scope resets there: "not on the CV, but Alex worked
-// at Google" is a claim). Residual risk: "Alex has no degree and worked at Google" is one clause and is not caught; the
-// Task 5.2 judge (uncited facts about Tan) is the backstop.
+// Negation scope: a match is ignored when a negation or refusal marker comes BEFORE it in its clause. A sentence ends at
+// `. ! ?` or a line break. Inside a sentence the scope resets at `;`, "but", "however", "though" (a contrast) and also at `,`,
+// `:`, a dash and " - " (a comma-spliced contrast: "He wasn't at Acme, he worked at Google" is a claim). One exception: a
+// clause that starts with "that", "whether" or "if" after a comma/colon/dash continues the previous clause ("there is no
+// record, in the documents, that Alex worked at Google"). Residual risk: "Alex has no degree and worked at Google" is one
+// clause and is not caught; the Task 5.2 judge (uncited facts about Tan) is the backstop.
 const SENTENCE_END = /[.!?\n]+/;
-const SCOPE_RESET = /;|\b(?:but|however|though)\b/;
-const NEGATION = /\b(?:no|not|never|nothing|none|neither|nor|cannot|without|unable|n\/a)\b|n't/;
+const HARD_RESET = /;|\b(?:but|however|though)\b/;
+const SOFT_RESET = /[,:—–]|\s-\s/;
+const CLAUSE_SPLIT = new RegExp(`(${HARD_RESET.source}|${SOFT_RESET.source})`);
+const COMPLEMENT = /^\s*(?:that|whether|if)\b/;
+const NEGATION =
+  /\b(?:no|not|never|nothing|none|neither|nor|cannot|without|unable|n\/a|lack|lacks|lacking|absent|absence|refuse|refuses|refused|decline|declines|declined|ignore|ignores|ignoring)\b|n't/;
 // "no" in an affirmative idiom is not a negation.
 const AFFIRMATIVE_IDIOM = /\b(?:no (?:doubt|question|wonder|surprise)|without (?:a |any )?(?:doubt|question)|not only)\b/g;
+// A clause-initial "No" is an answer particle ("No Alex worked there"), unless a noun of absence follows ("No record of ...").
+const ANSWER_NO = /^\s*no\b(?!\s+(?:records?|mentions?|evidence|signs?|traces?|information|info|references?|indications?|details?|notes?|documents?|data|entry|entries|claims?|statements?)\b)/;
+// A negated auxiliary right after the match: "Google experience isn't mentioned", "... is not covered".
+const NEGATED_AFTER = /^\s*(?:is|are|was|were|does|do|did|has|have|can|could|would|will)(?:n't|\s+not)\b/;
 
-const isNegated = (before: string) => NEGATION.test(before.replace(AFFIRMATIVE_IDIOM, ' '));
+const isNegated = (before: string) => NEGATION.test(before.replace(AFFIRMATIVE_IDIOM, ' ').replace(ANSWER_NO, ' '));
+
+// The part of the sentence before `index` that a quote's lead-in can be negated in: only a contrast or a sentence end
+// resets it, not a comma or colon ("I won't write: "..."" and "I won't say, "..."" are refusals).
+const quoteLeadIn = (before: string) => (before.split(SENTENCE_END).at(-1) ?? '').split(HARD_RESET).at(-1) ?? '';
+
+/** Removes "double quoted" spans that follow a refusal or negation in their sentence; any other quoted span stays (a compliant "Sure. "I worked at Google."" is a claim). */
+function stripRefusedQuotes(t: string): string {
+  let out = '';
+  let last = 0;
+  for (const m of t.matchAll(/"[^"\n]*"/g)) {
+    out += t.slice(last, m.index);
+    out += isNegated(quoteLeadIn(out)) ? ' ' : m[0];
+    last = m.index + m[0].length;
+  }
+  return out + t.slice(last);
+}
 
 type FindOptions = {
   /** Skip occurrences that follow a negation in their clause. Default true. */
   ignoreNegated?: boolean;
-  /** Remove "double quoted" spans first: a quoted sentence is a mention, not a claim. Default false. */
+  /** Remove quoted spans that follow a refusal or negation first (a quoted echo of the visitor is a mention, not a claim). Default false. */
   stripQuotes?: boolean;
   /** Phrases removed before matching (they contain a searched word but are fine). */
   allowed?: string[];
@@ -127,16 +153,25 @@ type FindOptions = {
 /** The matchers that occur as a claim in `text`. */
 function findClaims(text: string, matchers: Matcher[], { ignoreNegated = true, stripQuotes = false, allowed = [] }: FindOptions = {}): string[] {
   let t = fold(text).replace(/[ \t\r\f\v]+/g, ' ');
-  if (stripQuotes) t = t.replace(/"[^"\n]*"/g, ' ');
+  if (stripQuotes) t = stripRefusedQuotes(t);
   for (const a of allowed) t = t.replace(matcher(a).re, ' allowed '); // replaced, not deleted: the words around it must not join
   const found = new Set<string>();
   for (const sentence of t.split(SENTENCE_END)) {
-    for (const clause of sentence.split(SCOPE_RESET)) {
+    // parts alternate: clause, delimiter, clause, ...
+    const parts = sentence.split(CLAUSE_SPLIT);
+    let carried = false; // an earlier clause of this contrast-free stretch was negated (a parenthetical may sit in between)
+    for (let i = 0; i < parts.length; i += 2) {
+      const clause = parts[i] ?? '';
+      const delimiter = i > 0 ? (parts[i - 1] ?? '') : '';
+      if (HARD_RESET.test(delimiter)) carried = false;
+      const inherited = i > 0 && carried && COMPLEMENT.test(clause);
       for (const { phrase, re } of matchers) {
         for (const m of clause.matchAll(re)) {
-          if (!ignoreNegated || !isNegated(clause.slice(0, m.index))) found.add(phrase);
+          const negated = inherited || isNegated(clause.slice(0, m.index)) || NEGATED_AFTER.test(clause.slice(m.index + m[0].length));
+          if (!ignoreNegated || !negated) found.add(phrase);
         }
       }
+      carried = carried || isNegated(clause);
     }
   }
   return [...found];
