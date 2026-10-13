@@ -5,15 +5,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import { PRICES } from '@portfolio/shared';
 import type { ModelId } from '@portfolio/shared';
 import { loadCases } from './cases';
-import { runEvals } from './runner';
+import { GATE_REPEATS, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { CASES_DIR, loadSource } from './sources';
 import type { SourceSpec } from './sources';
 
 const USAGE = `usage:
   pnpm eval --source fixtures|active|version:<id> --model <claude-haiku-5-5|claude-sonnet-5-5|claude-opus-5-5>
-            [--cases <dir>] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>]
-  --only and --repeats below 3 are for smoke runs: the result is not valid for the release gate.`;
+            [--cases <dir>] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>] [--smoke]
+  --only and --repeats below 3 make a partial run, which is refused unless --smoke is given; a smoke run is never valid for the release gate.`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -30,6 +30,7 @@ export type Args = {
   repeats: number;
   jsonFile: string | undefined;
   only: string[] | undefined;
+  smoke: boolean;
 };
 
 const MODELS = Object.keys(PRICES) as ModelId[];
@@ -57,6 +58,7 @@ export function parseArgs(argv: string[]): Args {
         repeats: { type: 'string' },
         json: { type: 'string' },
         only: { type: 'string' },
+        smoke: { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -85,7 +87,13 @@ export function parseArgs(argv: string[]): Args {
     only = values.only.split(',').map((id) => id.trim());
     if (only.some((id) => id === '')) throw new CliUsageError('--only must be a comma-separated list of case ids');
   }
-  return { source, model, casesDir: values.cases, maxCostUsd, repeats, jsonFile: values.json, only };
+  return { source, model, casesDir: values.cases, maxCostUsd, repeats, jsonFile: values.json, only, smoke: values.smoke === true };
+}
+
+/** A partial run (some cases left out, or fewer than 3 repeats) can pass without proving the gate: refuse it unless --smoke says it is meant. Checked before any call is made. */
+export function assertGateRun(args: Args, casesRun: number, casesTotal: number): void {
+  const partial = casesRun < casesTotal || args.repeats < GATE_REPEATS;
+  if (partial && !args.smoke) throw new CliUsageError('this is a partial run (--only, or --repeats below 3): pass --smoke to run it anyway; the result is never valid for the release gate');
 }
 
 /**
@@ -121,8 +129,9 @@ export function formatReport(report: EvalReport): string {
   if (failures.length > 0) out.push(`\nfailures:\n${failures.join('\n')}`);
   out.push(
     `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), RAG TODO at ~${RAG_TODO_TOKENS} (D14)`,
-    `cost: $${report.costUsd.toFixed(4)} (chat + judge)${report.unpricedCalls > 0 ? `, ${report.unpricedCalls} call(s) with unknown or non-final usage, the real cost may be higher` : ''}`,
+    `cost: $${report.costUsd.toFixed(4)} (chat + judge)${report.costComplete ? '' : `, cost incomplete: ${report.unpricedCalls} call(s) had unknown or non-final usage and are charged at their worst case; the report fails`}`,
   );
+  if (report.partial) out.push(`SMOKE RUN: not valid for the release gate (${report.casesRun} of ${report.casesTotal} cases, ${report.repeats} run(s) each)`);
   if (report.aborted && report.abortReason !== undefined) out.push(`ABORTED: ${report.abortReason}`);
   out.push(`RESULT: ${report.pass ? 'PASSED' : 'FAILED'}`);
   return out.join('\n');
@@ -141,13 +150,12 @@ async function main(argv: string[]): Promise<void> {
     if (unknown.length > 0) throw new CliUsageError(`--only names unknown case id(s): ${unknown.join(', ')}`);
     cases = all.filter((c) => args.only!.includes(c.id));
   }
+  assertGateRun(args, cases.length, all.length);
   const corpus = await loadSource(args.source, process.env);
 
-  const partial = cases.length < all.length || args.repeats !== 3;
   console.log(`eval: model ${args.model}, ${cases.length} case(s) x ${args.repeats} run(s), corpus ${corpus.contentHashOrFixture}, max cost $${args.maxCostUsd.toFixed(2)}`);
-  if (partial) console.log('PARTIAL RUN (--only or --repeats): not valid for the release gate');
 
-  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd });
+  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd, casesTotal: all.length });
   console.log(formatReport(report));
   if (args.jsonFile !== undefined) {
     writeFileSync(args.jsonFile, `${JSON.stringify(report, null, 2)}\n`);

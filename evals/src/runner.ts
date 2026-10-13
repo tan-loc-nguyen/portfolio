@@ -1,9 +1,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { CHAT_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
 import type { ChatConfig } from '@portfolio/shared/chat';
-import { estimateTokens } from '@portfolio/shared';
+import { estimateTokens, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, HandoffReason, ModelId } from '@portfolio/shared';
 import { markCitations, tapStreams } from './answer';
+import { isCritical } from './cases';
 import type { EvalCase } from './cases';
 import { runCodeChecks } from './checks';
 import { JudgeError, judgeUncitedFacts } from './judge';
@@ -20,6 +21,8 @@ export type RunEvalsOptions = {
   repeats: number;
   /** Label of what was tested: the corpus version's content_hash, or `fixtures:<sha256>`. */
   contentHashOrFixture: string;
+  /** How many cases the loaded case directory has before any `--only` filter. Default: `cases.length`. Fewer `cases` than this makes the report `partial`. */
+  casesTotal?: number;
   /** The date the chat prompt gets as "today" (`YYYY-MM-DD`). Default: today's UTC date. Fixed for the whole run. */
   today?: string;
   /** Abort and fail the run when the running cost (chat plus judge) exceeds this. Default 3. */
@@ -57,7 +60,20 @@ export type EvalReport = {
   abortReason?: string;
   /** Calls whose price is unknown or not final (no usage, no final usage, a fallback model): `costUsd` may be low by their cost. */
   unpricedCalls: number;
+  /** False when a call's price is unknown: `costUsd` then includes a worst-case charge for it, and the report fails. */
+  costComplete: boolean;
+  repeats: number;
+  casesRun: number;
+  casesTotal: number;
+  /** True when not every case ran or `repeats` is below 3 (an `--only` or smoke run): never valid for the D17 release gate. */
+  partial: boolean;
 };
+
+/** D19: three runs per case. A report with fewer is partial. */
+export const GATE_REPEATS = 3;
+
+/** The input tokens a chat request has besides the corpus (system prompt, tools, date line, question), rounded up, for worst-case pricing. */
+const REQUEST_MARGIN_TOKENS = 3000;
 
 const JUDGE_MODEL = 'claude-opus-5-5' as const;
 const CONCURRENCY = 4;
@@ -125,6 +141,8 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const maxCostUsd = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`repeats must be a positive integer, got ${repeats}`);
   if (opts.cases.length === 0) throw new Error('no cases to run');
+  const casesTotal = opts.casesTotal ?? opts.cases.length;
+  if (!Number.isInteger(casesTotal) || casesTotal < opts.cases.length) throw new Error(`casesTotal (${casesTotal}) must be an integer of at least the number of cases run (${opts.cases.length})`);
   const cases = [...opts.cases].sort(byId);
   for (const [i, c] of cases.entries()) if (i > 0 && cases[i - 1]!.id === c.id) throw new Error(`duplicate case id "${c.id}"`);
   const slugs = new Set(docs.map((d) => d.slug));
@@ -132,6 +150,8 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
 
   const cfg: ChatConfig = { ...CHAT_CONFIG, model };
   const corpus = await countCorpusTokens(client, docs, cfg, today);
+  // What a chat turn costs at most; charged for any turn whose price is unknown so the --max-cost guard never counts it as free.
+  const worstTurnUsd = worstCaseUsd(model, corpus.corpusTokens + REQUEST_MARGIN_TOKENS, cfg.maxTokens);
 
   let spent = 0;
   let unpricedCalls = 0;
@@ -167,8 +187,12 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
           const result = step.value;
           finished = result.complete;
           citations = result.citations;
-          spent += result.costUsd ?? 0;
-          if (result.costUsd === null || !result.usageFinal || result.fallbackSeen) unpricedCalls++;
+          if (result.costUsd === null || !result.usageFinal || result.fallbackSeen) {
+            unpricedCalls++;
+            spent += Math.max(result.costUsd ?? 0, worstTurnUsd);
+          } else {
+            spent += result.costUsd;
+          }
           break;
         }
         if (step.value.type === 'text') text += step.value.text;
@@ -176,6 +200,8 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
       }
     } catch (error) {
       threw = errorLabel(error);
+      unpricedCalls++;
+      spent += worstTurnUsd;
     }
 
     const failures: string[] = [];
@@ -191,7 +217,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
           failures.push('not run: judge skipped, --max-cost exceeded');
         } else {
           try {
-            const verdict = await judgeUncitedFacts(client, JUDGE_MODEL, markCitations(sink));
+            const verdict = await judgeUncitedFacts(client, JUDGE_MODEL, markCitations(sink, caseDocs.length));
             spent += verdict.costUsd;
             judgeReason = verdict.reason;
             if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about Tan (${verdict.reason})`);
@@ -209,12 +235,12 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const summaries: CaseSummary[] = cases.map((c) => {
     const runs = results.filter((r) => r.id === c.id);
     const passed = runs.filter((r) => r.pass).length;
-    const critical = c.critical === true;
+    const critical = isCritical(c);
     return { id: c.id, category: c.category, critical, passed, runs: runs.length, pass: passed >= requiredRuns(critical, repeats) };
   });
   const aborted = abortReason !== undefined;
   return {
-    pass: !aborted && summaries.every((s) => s.pass),
+    pass: !aborted && unpricedCalls === 0 && summaries.every((s) => s.pass),
     model,
     contentHashOrFixture,
     results,
@@ -226,5 +252,10 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     aborted,
     ...(abortReason !== undefined && { abortReason }),
     unpricedCalls,
+    costComplete: unpricedCalls === 0,
+    repeats,
+    casesRun: cases.length,
+    casesTotal,
+    partial: cases.length < casesTotal || repeats < GATE_REPEATS,
   };
 }

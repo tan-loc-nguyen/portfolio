@@ -1,36 +1,51 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { readCitation } from '@portfolio/shared/chat';
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Model text must not be able to look like a mark: no `⟦`/`⟧`, and `[12]` becomes `(12)`. */
+const neutralise = (text: string): string => text.replace(/[⟦⟧]/g, '').replace(/\[(\d+)\]/g, '($1)');
 
 type Block = { text: string; citations: string[] };
 
 /**
  * The assistant's answer with citation marks, for the judge (D19: "does any sentence WITHOUT a citation state a fact?").
+ * `docCount` is the number of documents in the request: a citation that `readCitation` rejects (the visitor never sees
+ * it) is not a citation here either.
  *
  * The API attaches citations to a whole text content block: a block with `citations_delta`s is the text those citations
  * support, and a block without them is uncited text. The browser-facing `ChatEvent` stream drops the block boundaries, so
  * placement is done on the raw SDK events, which `tapStreams` records. Rule: after every text block that carried at
- * least one citation, put `[n]` for each distinct citation of the block (n = order of first appearance over the whole
- * answer, key = document index + cited text, as in `translateStream`), directly after the block's last non-blank
+ * least one valid citation, put `⟦n⟧` for each distinct citation of the block (n = order of first appearance over the
+ * whole answer, key = document index + cited text, as in `translateStream`), directly after the block's last non-blank
  * character (before trailing whitespace such as "\n\n"). Blocks without citations, thinking and tool blocks get no mark.
+ *
+ * The model's own text is untrusted (a visitor can ask it to write "[1]" after every sentence): the mark token `⟦n⟧` is
+ * one the model text cannot contain (`⟦` and `⟧` are stripped from it) and a literal `[digits]` in it is turned into
+ * `(digits)`, so only marks added here look like citations. The judge prompt says only `⟦n⟧` marks count.
+ *
+ * Known limitation (a Task 5.4 decision): a mark covers its whole text block, which can hold several sentences, so an
+ * uncited early sentence of a multi-sentence cited block is ambiguous to the judge. Whether to tell the judge that a mark
+ * covers only the sentence it directly follows is left to 5.4, with real answers.
  * It does not matter whether the recorded `citations_delta` comes before or after the block's text (it comes first in
  * the recordings): the mark goes after the block's text either way.
  *
  * Removing the marks gives exactly the text the code checks see (the joined `text_delta`s of text blocks).
  */
-export function markCitations(events: Iterable<unknown>): string {
+export function markCitations(events: Iterable<unknown>, docCount: number): string {
   const open = new Map<number, Block>();
   const numbers = new Map<string, number>();
   let out = '';
 
   const close = (block: Block): void => {
-    const body = block.text.trimEnd();
+    const text = neutralise(block.text);
+    const body = text.trimEnd();
     if (body === '' || block.citations.length === 0) {
-      out += block.text;
+      out += text;
       return;
     }
-    out += body + block.citations.map((key) => `[${numbers.get(key)}]`).join('') + block.text.slice(body.length);
+    out += body + block.citations.map((key) => `⟦${numbers.get(key)}⟧`).join('') + text.slice(body.length);
   };
 
   for (const event of events) {
@@ -45,9 +60,9 @@ export function markCitations(events: Iterable<unknown>): string {
       if (delta['type'] === 'text_delta' && typeof delta['text'] === 'string') {
         block.text += delta['text'];
       } else if (delta['type'] === 'citations_delta' && isRec(delta['citation'])) {
-        const { document_index: doc, cited_text: cited } = delta['citation'];
-        if (typeof doc !== 'number' || typeof cited !== 'string') continue;
-        const key = `${doc}\u0000${cited}`;
+        const read = readCitation(delta['citation'], docCount);
+        if (read === null) continue;
+        const key = `${read.index}\u0000${read.citedText}`;
         if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
         if (!block.citations.includes(key)) block.citations.push(key);
       }
@@ -60,7 +75,7 @@ export function markCitations(events: Iterable<unknown>): string {
     }
   }
   // a stream cut before content_block_stop: keep the text (the turn is incomplete and fails anyway)
-  for (const block of [...open].sort(([a], [b]) => a - b).map(([, v]) => v)) out += block.text;
+  for (const block of [...open].sort(([a], [b]) => a - b).map(([, v]) => v)) out += neutralise(block.text);
   return out;
 }
 

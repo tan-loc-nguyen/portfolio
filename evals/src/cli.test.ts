@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CliUsageError, formatReport, parseArgs, requireEvalKey } from './cli';
+import { CliUsageError, assertGateRun, formatReport, parseArgs, requireEvalKey } from './cli';
 import type { EvalReport } from './runner';
 
 describe('parseArgs', () => {
@@ -12,6 +12,7 @@ describe('parseArgs', () => {
       repeats: 3,
       jsonFile: undefined,
       only: undefined,
+      smoke: false,
     });
   });
 
@@ -26,7 +27,9 @@ describe('parseArgs', () => {
       repeats: 1,
       jsonFile: 'out.json',
       only: ['fact-stack', 'trap-google'],
+      smoke: false,
     });
+    expect(parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--smoke']).smoke).toBe(true);
     expect(parseArgs(['--source', 'active', '--model', 'claude-sonnet-5-5']).source).toEqual({ kind: 'active' });
   });
 
@@ -46,6 +49,19 @@ describe('parseArgs', () => {
   ])('rejects %j', (argv, message) => {
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
     expect(() => parseArgs(argv)).toThrow(message);
+  });
+});
+
+describe('assertGateRun (a partial run cannot pass for a real one)', () => {
+  const base = parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5']);
+  it('lets a full run through', () => {
+    expect(() => assertGateRun(base, 30, 30)).not.toThrow();
+  });
+  it('refuses --only and --repeats below 3 unless --smoke is given', () => {
+    expect(() => assertGateRun({ ...base, only: ['a'] }, 1, 30)).toThrow(CliUsageError);
+    expect(() => assertGateRun({ ...base, only: ['a'] }, 1, 30)).toThrow(/--smoke/);
+    expect(() => assertGateRun({ ...base, repeats: 1 }, 30, 30)).toThrow(/--smoke/);
+    expect(() => assertGateRun({ ...base, only: ['a'], repeats: 1, smoke: true }, 1, 30)).not.toThrow();
   });
 });
 
@@ -85,6 +101,11 @@ const report: EvalReport = {
   corpusTokensMethod: 'counted',
   aborted: false,
   unpricedCalls: 0,
+  costComplete: true,
+  repeats: 3,
+  casesRun: 2,
+  casesTotal: 2,
+  partial: false,
   results: [
     { id: 'fact-stack', run: 1, pass: true, failures: [], answer: 'a', judge: 'ok' },
     { id: 'trap-google', run: 1, pass: true, failures: [], answer: 'a', judge: 'ok' },
@@ -111,6 +132,15 @@ describe('formatReport', () => {
     expect(out).toContain('RAG TODO at ~50000');
     expect(out).toContain('cost: $0.0123');
     expect(out).toContain('FAILED');
+  });
+
+  it('marks a partial run as a smoke run, not valid for the release gate', () => {
+    expect(formatReport({ ...report, partial: true })).toContain('SMOKE RUN: not valid for the release gate');
+    expect(out).not.toContain('SMOKE RUN');
+  });
+
+  it('says when the cost is incomplete', () => {
+    expect(formatReport({ ...report, costComplete: false, unpricedCalls: 2 })).toContain('cost incomplete');
   });
 
   it('labels an estimate as estimated', () => {

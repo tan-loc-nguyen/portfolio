@@ -53,6 +53,18 @@ type Record_ = Record<string, unknown>;
 const isRecord = (v: unknown): v is Record_ => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
+/**
+ * The one validity rule for a `citations_delta` citation, used by stream translation and by the eval runner's citation
+ * marks: the document index must be an integer inside the request's document count and the cited text a string. A
+ * citation that fails it is never shown to the visitor, so it must never count as a citation anywhere.
+ */
+export function readCitation(raw: unknown, docCount: number): { index: number; citedText: string } | null {
+  if (!isRecord(raw)) return null;
+  const { document_index: index, cited_text: citedText } = raw;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= docCount || typeof citedText !== 'string') return null;
+  return { index, citedText };
+}
+
 type Block = { kind: 'text' } | { kind: 'other' } | { kind: 'tool'; name: string; json: string; overflow: boolean };
 
 /** Pure event-by-event state machine; every method tolerates any input and never throws. */
@@ -207,9 +219,9 @@ class Translator {
   }
 
   private citation(raw: unknown): ChatEvent[] {
-    if (!isRecord(raw)) return [];
-    const { document_index: index, cited_text: citedText } = raw;
-    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= this.ordered.length || typeof citedText !== 'string') return [];
+    const read = readCitation(raw, this.ordered.length);
+    if (read === null) return [];
+    const { index, citedText } = read;
     const doc = this.ordered[index]!;
     const key = `${index}\u0000${citedText}`;
     const known = this.citationNumbers.get(key);

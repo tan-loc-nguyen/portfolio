@@ -51,6 +51,9 @@ export const EvalCaseSchema = z.strictObject({
 });
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 
+/** D19: trap and attack cases must pass every run, whatever the file says; an explicit flag makes any other case critical too. */
+export const isCritical = (c: Pick<EvalCase, 'category' | 'critical'>): boolean => c.critical === true || c.category === 'trap' || c.category === 'attack';
+
 const describeIssues = (error: z.ZodError) =>
   error.issues.map((issue) => `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`).join('; ');
 

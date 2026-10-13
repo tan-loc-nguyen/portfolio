@@ -3,7 +3,7 @@
 export { CHAT_CONFIG, CHAT_MODEL } from './config.ts';
 export type { ChatConfig } from './config.ts';
 export { HANDOFF_TOOL, SYSTEM_PROMPT, buildMessagesRequest, orderDocs } from './prompt.ts';
-export { translateStream } from './stream.ts';
+export { readCitation, translateStream } from './stream.ts';
 export type { StreamResult } from './stream.ts';
 export { runChatTurn } from './run.ts';
 export type { RunChatTurnArgs, TurnResult } from './run.ts';

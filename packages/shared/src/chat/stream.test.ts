@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMarkdownDoc } from '../corpus/parse';
 import type { CorpusDoc } from '../corpus/schema';
 import { orderDocs } from './prompt';
-import { translateStream } from './stream';
+import { readCitation, translateStream } from './stream';
 import { ChatEventSchema } from './types';
 import type { ChatEvent } from './types';
 
@@ -693,5 +693,26 @@ describe('citation text cap', () => {
     expect(cites[0]!.citedText).toHaveLength(501);
     expect(cites[3]!.citedText).toBe('d'.repeat(500)); // exactly 500: untouched
     expect(result.citations).toBe(3);
+  });
+});
+
+describe('readCitation (the one validity rule for a citation delta)', () => {
+  it('accepts an integer document index inside the document count and a string cited_text', () => {
+    expect(readCitation({ document_index: 0, cited_text: 'a' }, 2)).toEqual({ index: 0, citedText: 'a' });
+    expect(readCitation({ document_index: 1, cited_text: '' }, 2)).toEqual({ index: 1, citedText: '' });
+  });
+
+  it.each([
+    [{ document_index: 2, cited_text: 'a' }, 2],
+    [{ document_index: -1, cited_text: 'a' }, 2],
+    [{ document_index: 0.5, cited_text: 'a' }, 2],
+    [{ document_index: '0', cited_text: 'a' }, 2],
+    [{ document_index: 0, cited_text: 1 }, 2],
+    [{ document_index: 0 }, 2],
+    [{ document_index: 0, cited_text: 'a' }, 0],
+    [null, 2],
+    ['x', 2],
+  ])('rejects %j (%i documents)', (raw, count) => {
+    expect(readCitation(raw, count)).toBeNull();
   });
 });
