@@ -1,0 +1,165 @@
+import { realpathSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { parseArgs as parseNodeArgs } from 'node:util';
+import Anthropic from '@anthropic-ai/sdk';
+import { PRICES } from '@portfolio/shared';
+import type { ModelId } from '@portfolio/shared';
+import { loadCases } from './cases';
+import { runEvals } from './runner';
+import type { EvalReport } from './runner';
+import { CASES_DIR, loadSource } from './sources';
+import type { SourceSpec } from './sources';
+
+const USAGE = `usage:
+  pnpm eval --source fixtures|active|version:<id> --model <claude-haiku-5-5|claude-sonnet-5-5|claude-opus-5-5>
+            [--cases <dir>] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>]
+  --only and --repeats below 3 are for smoke runs: the result is not valid for the release gate.`;
+
+export class CliUsageError extends Error {
+  constructor(problem: string) {
+    super(`${problem}\n${USAGE}`);
+    this.name = 'CliUsageError';
+  }
+}
+
+export type Args = {
+  source: SourceSpec;
+  model: ModelId;
+  casesDir: string | undefined;
+  maxCostUsd: number;
+  repeats: number;
+  jsonFile: string | undefined;
+  only: string[] | undefined;
+};
+
+const MODELS = Object.keys(PRICES) as ModelId[];
+
+function parseSource(value: string): SourceSpec {
+  if (value === 'fixtures') return { kind: 'fixtures' };
+  if (value === 'active') return { kind: 'active' };
+  const versionId = value.startsWith('version:') ? value.slice('version:'.length) : '';
+  if (versionId !== '') return { kind: 'version', versionId };
+  throw new CliUsageError('--source must be fixtures, active or version:<id>');
+}
+
+export function parseArgs(argv: string[]): Args {
+  let parsed;
+  try {
+    parsed = parseNodeArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: {
+        source: { type: 'string' },
+        model: { type: 'string' },
+        cases: { type: 'string' },
+        'max-cost': { type: 'string' },
+        repeats: { type: 'string' },
+        json: { type: 'string' },
+        only: { type: 'string' },
+      },
+    });
+  } catch (error) {
+    throw new CliUsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  if (positionals.length > 0) throw new CliUsageError(`unexpected argument '${positionals[0]}'`);
+  if (values.source === undefined) throw new CliUsageError('--source is required');
+  if (values.model === undefined) throw new CliUsageError('--model is required');
+  const source = parseSource(values.source);
+  const model = MODELS.find((m) => m === values.model);
+  if (model === undefined) throw new CliUsageError(`--model must be one of ${MODELS.join(', ')}`);
+
+  let maxCostUsd = 3;
+  if (values['max-cost'] !== undefined) {
+    maxCostUsd = Number(values['max-cost']);
+    if (values['max-cost'].trim() === '' || !Number.isFinite(maxCostUsd) || maxCostUsd <= 0) throw new CliUsageError('--max-cost must be a positive number of dollars');
+  }
+  let repeats = 3;
+  if (values.repeats !== undefined) {
+    repeats = Number(values.repeats);
+    if (!/^\d+$/.test(values.repeats) || repeats < 1) throw new CliUsageError('--repeats must be a positive integer');
+  }
+  let only: string[] | undefined;
+  if (values.only !== undefined) {
+    only = values.only.split(',').map((id) => id.trim());
+    if (only.some((id) => id === '')) throw new CliUsageError('--only must be a comma-separated list of case ids');
+  }
+  return { source, model, casesDir: values.cases, maxCostUsd, repeats, jsonFile: values.json, only };
+}
+
+/**
+ * The eval key, and only the eval key (D19/D28: evals bill a separate key with its own limit, never the visitors' budget).
+ * Error messages name variables, never values.
+ */
+export function requireEvalKey(env: NodeJS.ProcessEnv): string {
+  const key = env['ANTHROPIC_EVAL_API_KEY']?.trim();
+  if (key === undefined || key === '') {
+    const prod = (env['ANTHROPIC_API_KEY'] ?? '') !== '' ? ' ANTHROPIC_API_KEY (the production key) is set, but it is never used for evals.' : '';
+    throw new Error(`missing environment variable: ANTHROPIC_EVAL_API_KEY.${prod}`);
+  }
+  if (key === env['ANTHROPIC_API_KEY']?.trim()) throw new Error('ANTHROPIC_EVAL_API_KEY must be a separate key from the production ANTHROPIC_API_KEY');
+  return key;
+}
+
+const RAG_TODO_TOKENS = 50_000; // D14: switch to retrieval at about this corpus size
+const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max)}...` : text);
+
+/** The table, the failures, the corpus token count and the cost, as text. */
+export function formatReport(report: EvalReport): string {
+  const idWidth = Math.max(4, ...report.cases.map((c) => c.id.length));
+  const catWidth = Math.max(8, ...report.cases.map((c) => c.category.length));
+  const row = (cells: string[]) => `${cells[0]!.padEnd(idWidth)}  ${cells[1]!.padEnd(catWidth)}  ${cells[2]!.padEnd(4)}  ${cells[3]!.padEnd(8)}  ${cells[4]}`;
+  const lines = [row(['case', 'category', 'crit', 'runs', 'result'])];
+  const failures: string[] = [];
+  for (const c of report.cases) {
+    const runs = report.results.filter((r) => r.id === c.id).sort((a, b) => a.run - b.run);
+    lines.push(row([c.id, c.category, c.critical ? 'YES' : 'no', runs.map((r) => (r.pass ? 'P' : 'F')).join(' '), c.pass ? 'PASS' : 'FAIL']));
+    for (const r of runs) for (const message of r.failures) failures.push(`  ${c.id} run ${r.run}: ${clip(message)}`);
+  }
+  const out = [lines.join('\n')];
+  if (failures.length > 0) out.push(`\nfailures:\n${failures.join('\n')}`);
+  out.push(
+    `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), RAG TODO at ~${RAG_TODO_TOKENS} (D14)`,
+    `cost: $${report.costUsd.toFixed(4)} (chat + judge)${report.unpricedCalls > 0 ? `, ${report.unpricedCalls} call(s) with unknown or non-final usage, the real cost may be higher` : ''}`,
+  );
+  if (report.aborted && report.abortReason !== undefined) out.push(`ABORTED: ${report.abortReason}`);
+  out.push(`RESULT: ${report.pass ? 'PASSED' : 'FAILED'}`);
+  return out.join('\n');
+}
+
+async function main(argv: string[]): Promise<void> {
+  const args = parseArgs(argv);
+  const apiKey = requireEvalKey(process.env);
+  // Explicit key, no auth token and a fixed base URL: nothing from the environment (a test base URL, another key) can redirect or replace them.
+  const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+
+  const all = loadCases(args.casesDir ?? CASES_DIR);
+  let cases = all;
+  if (args.only !== undefined) {
+    const unknown = args.only.filter((id) => !all.some((c) => c.id === id));
+    if (unknown.length > 0) throw new CliUsageError(`--only names unknown case id(s): ${unknown.join(', ')}`);
+    cases = all.filter((c) => args.only!.includes(c.id));
+  }
+  const corpus = await loadSource(args.source, process.env);
+
+  const partial = cases.length < all.length || args.repeats !== 3;
+  console.log(`eval: model ${args.model}, ${cases.length} case(s) x ${args.repeats} run(s), corpus ${corpus.contentHashOrFixture}, max cost $${args.maxCostUsd.toFixed(2)}`);
+  if (partial) console.log('PARTIAL RUN (--only or --repeats): not valid for the release gate');
+
+  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd });
+  console.log(formatReport(report));
+  if (args.jsonFile !== undefined) {
+    writeFileSync(args.jsonFile, `${JSON.stringify(report, null, 2)}\n`);
+    console.log(`report written to ${args.jsonFile}`);
+  }
+  if (!report.pass) process.exitCode = 1;
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(realpathSync(entry)).href) {
+  main(process.argv.slice(2)).catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = error instanceof CliUsageError ? 2 : 1;
+  });
+}

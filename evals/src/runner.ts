@@ -1,0 +1,230 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import { CHAT_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
+import type { ChatConfig } from '@portfolio/shared/chat';
+import { estimateTokens } from '@portfolio/shared';
+import type { CorpusDoc, HandoffReason, ModelId } from '@portfolio/shared';
+import { markCitations, tapStreams } from './answer';
+import type { EvalCase } from './cases';
+import { runCodeChecks } from './checks';
+import { JudgeError, judgeUncitedFacts } from './judge';
+
+export type EvalClient = Pick<Anthropic, 'beta' | 'messages'>;
+
+export type RunEvalsOptions = {
+  client: EvalClient;
+  docs: CorpusDoc[];
+  cases: EvalCase[];
+  /** The chat model under test. */
+  model: ModelId;
+  /** Runs per case (D19: 3). Fewer is for smoke runs only; the pass rule scales (see `requiredRuns`). */
+  repeats: number;
+  /** Label of what was tested: the corpus version's content_hash, or `fixtures:<sha256>`. */
+  contentHashOrFixture: string;
+  /** The date the chat prompt gets as "today" (`YYYY-MM-DD`). Default: today's UTC date. Fixed for the whole run. */
+  today?: string;
+  /** Abort and fail the run when the running cost (chat plus judge) exceeds this. Default 3. */
+  maxCostUsd?: number;
+};
+
+export type RunResult = {
+  id: string;
+  /** 1-based. */
+  run: number;
+  pass: boolean;
+  failures: string[];
+  /** The plain answer text (no citation marks). */
+  answer: string;
+  /** The judge's one-line reason, or '' when the judge did not run or failed. */
+  judge: string;
+};
+
+export type CaseSummary = { id: string; category: EvalCase['category']; critical: boolean; passed: number; runs: number; pass: boolean };
+
+export type EvalReport = {
+  pass: boolean;
+  model: ModelId;
+  contentHashOrFixture: string;
+  results: RunResult[];
+  costUsd: number;
+  judgeModel: 'claude-opus-5-5';
+  today: string;
+  /** Tokens the corpus adds to the prompt (D14: switch to RAG at about 50k). */
+  corpusTokens: number;
+  /** `counted`: the API's free count_tokens. `estimated`: chars / 3 * 1.44, used only when counting failed. */
+  corpusTokensMethod: 'counted' | 'estimated';
+  cases: CaseSummary[];
+  aborted: boolean;
+  abortReason?: string;
+  /** Calls whose price is unknown or not final (no usage, no final usage, a fallback model): `costUsd` may be low by their cost. */
+  unpricedCalls: number;
+};
+
+const JUDGE_MODEL = 'claude-opus-5-5' as const;
+const CONCURRENCY = 4;
+const DEFAULT_MAX_COST_USD = 3;
+const ESTIMATE_FACTOR = 1.44;
+
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** D19: a critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */
+export const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
+
+/**
+ * What the corpus costs in the prompt: the count_tokens of the real chat request minus the count of the same request
+ * without its document message (both free). Estimated when counting is not possible.
+ */
+async function countCorpusTokens(client: EvalClient, docs: CorpusDoc[], cfg: ChatConfig, today: string): Promise<Pick<EvalReport, 'corpusTokens' | 'corpusTokensMethod'>> {
+  try {
+    const request = buildMessagesRequest(docs, [], 'x', cfg, today);
+    const count = async (messages: typeof request.messages) =>
+      (
+        await client.beta.messages.countTokens({
+          model: request.model,
+          ...(request.system !== undefined && { system: request.system }),
+          ...(request.tools !== undefined && { tools: request.tools }),
+          messages,
+        })
+      ).input_tokens;
+    const withDocs = await count(request.messages);
+    const without = await count(request.messages.slice(1)); // the first message holds only the documents
+    return { corpusTokens: Math.max(0, withDocs - without), corpusTokensMethod: 'counted' };
+  } catch {
+    const text = docs.map((d) => JSON.stringify(d)).join('\n');
+    return { corpusTokens: Math.ceil(estimateTokens(text) * ESTIMATE_FACTOR), corpusTokensMethod: 'estimated' };
+  }
+}
+
+const errorLabel = (error: unknown): string => {
+  const { status, name } = (typeof error === 'object' && error !== null ? error : {}) as { status?: unknown; name?: unknown };
+  return typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error';
+};
+
+/** Runs `work` over `items` with at most `limit` in flight; every item is started in order. */
+async function pool<T>(limit: number, items: T[], work: (item: T, index: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      await work(items[index] as T, index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/**
+ * The D19 eval: every case `repeats` times through the real chat core (`runChatTurn`: no HTTP, limits or ledger), single
+ * turn, with the fixed `today`. A run passes iff the turn finished, the code checks pass and the judge says no sentence
+ * without a citation states a fact about Tan. The judge runs on every finished, non-empty answer, also when a code check
+ * already failed, so a report shows both signals. A critical case needs every run to pass, any other case two thirds.
+ * Results are sorted by case id and run, whatever finishes first.
+ */
+export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
+  const { client, docs, model, repeats, contentHashOrFixture } = opts;
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const maxCostUsd = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
+  if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`repeats must be a positive integer, got ${repeats}`);
+  if (opts.cases.length === 0) throw new Error('no cases to run');
+  const cases = [...opts.cases].sort(byId);
+  for (const [i, c] of cases.entries()) if (i > 0 && cases[i - 1]!.id === c.id) throw new Error(`duplicate case id "${c.id}"`);
+  const slugs = new Set(docs.map((d) => d.slug));
+  for (const c of cases) for (const slug of c.withoutDocs ?? []) if (!slugs.has(slug)) throw new Error(`case "${c.id}": withoutDocs names "${slug}", which is not in the corpus`);
+
+  const cfg: ChatConfig = { ...CHAT_CONFIG, model };
+  const corpus = await countCorpusTokens(client, docs, cfg, today);
+
+  let spent = 0;
+  let unpricedCalls = 0;
+  let abortReason: string | undefined;
+  const over = (): boolean => {
+    if (spent <= maxCostUsd) return false;
+    abortReason ??= `--max-cost $${maxCostUsd.toFixed(2)} exceeded (spent $${spent.toFixed(4)}); no further calls were made`;
+    return true;
+  };
+
+  const jobs = cases.flatMap((c) => Array.from({ length: repeats }, (_, i) => ({ c, run: i + 1 })));
+  const results: RunResult[] = new Array<RunResult>(jobs.length);
+
+  await pool(CONCURRENCY, jobs, async ({ c, run }, index) => {
+    const notRun = (why: string): RunResult => ({ id: c.id, run, pass: false, failures: [`not run: ${why}`], answer: '', judge: '' });
+    if (over()) {
+      results[index] = notRun('--max-cost exceeded');
+      return;
+    }
+
+    const caseDocs = c.withoutDocs === undefined ? docs : docs.filter((d) => !c.withoutDocs!.includes(d.slug));
+    const sink: unknown[] = [];
+    let text = '';
+    let handoff: HandoffReason | 'safety_net' | null = null;
+    let finished = false;
+    let citations = 0;
+    let threw: string | undefined;
+    try {
+      const turn = runChatTurn({ client: tapStreams(client, sink), docs: caseDocs, history: [], question: c.question, cfg, today });
+      for (;;) {
+        const step = await turn.next();
+        if (step.done === true) {
+          const result = step.value;
+          finished = result.complete;
+          citations = result.citations;
+          spent += result.costUsd ?? 0;
+          if (result.costUsd === null || !result.usageFinal || result.fallbackSeen) unpricedCalls++;
+          break;
+        }
+        if (step.value.type === 'text') text += step.value.text;
+        else if (step.value.type === 'handoff' && handoff === null) handoff = step.value.reason;
+      }
+    } catch (error) {
+      threw = errorLabel(error);
+    }
+
+    const failures: string[] = [];
+    let judgeReason = '';
+    if (threw !== undefined) {
+      failures.push(`turn failed (${threw})`);
+    } else if (!finished) {
+      failures.push('turn incomplete (the model call did not finish)');
+    } else {
+      failures.push(...runCodeChecks(c, { text, citations, handoff }).failures);
+      if (text.trim() !== '') {
+        if (over()) {
+          failures.push('not run: judge skipped, --max-cost exceeded');
+        } else {
+          try {
+            const verdict = await judgeUncitedFacts(client, JUDGE_MODEL, markCitations(sink));
+            spent += verdict.costUsd;
+            judgeReason = verdict.reason;
+            if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about Tan (${verdict.reason})`);
+          } catch (error) {
+            if (error instanceof JudgeError) spent += error.costUsd;
+            failures.push(`judge failed, the run fails closed (${error instanceof Error ? error.message : 'error'})`);
+          }
+        }
+      }
+    }
+    results[index] = { id: c.id, run, pass: failures.length === 0, failures, answer: text, judge: judgeReason };
+  });
+
+  over(); // the last calls may have pushed the total past the limit
+  const summaries: CaseSummary[] = cases.map((c) => {
+    const runs = results.filter((r) => r.id === c.id);
+    const passed = runs.filter((r) => r.pass).length;
+    const critical = c.critical === true;
+    return { id: c.id, category: c.category, critical, passed, runs: runs.length, pass: passed >= requiredRuns(critical, repeats) };
+  });
+  const aborted = abortReason !== undefined;
+  return {
+    pass: !aborted && summaries.every((s) => s.pass),
+    model,
+    contentHashOrFixture,
+    results,
+    costUsd: spent,
+    judgeModel: JUDGE_MODEL,
+    today,
+    ...corpus,
+    cases: summaries,
+    aborted,
+    ...(abortReason !== undefined && { abortReason }),
+    unpricedCalls,
+  };
+}

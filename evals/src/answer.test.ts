@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { markCitations, tapStreams } from './answer';
+
+const recorded = (name: string): unknown[] =>
+  JSON.parse(readFileSync(join(import.meta.dirname, '../../packages/shared/src/chat/__fixtures__', `${name}.json`), 'utf8')) as unknown[];
+
+const textBlock = (index: number, parts: string[], citations: Array<[number, string]> = [], citeFirst = true): unknown[] => {
+  const cites = citations.map(([doc, cited]) => ({
+    type: 'content_block_delta',
+    index,
+    delta: { type: 'citations_delta', citation: { type: 'char_location', cited_text: cited, document_index: doc } },
+  }));
+  const texts = parts.map((text) => ({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } }));
+  return [
+    { type: 'content_block_start', index, content_block: { type: 'text', text: '' } },
+    ...(citeFirst ? [...cites, ...texts] : [...texts, ...cites]),
+    { type: 'content_block_stop', index },
+  ];
+};
+
+describe('markCitations (marker placement)', () => {
+  it('puts [n] right after the text of each cited block, before its trailing whitespace', () => {
+    const events = [...textBlock(0, ['Alex ', 'worked at Acme. ']), ...textBlock(1, ['Led the migration.\n'], [[0, 'a']])];
+    expect(markCitations(events)).toBe('Alex worked at Acme. Led the migration.[1]\n');
+  });
+
+  it('does not mark uncited blocks and numbers citations by first appearance (document + cited text)', () => {
+    const events = [
+      ...textBlock(0, ['One.'], [[0, 'x']]),
+      ...textBlock(1, [' Two.'], [[1, 'x']]),
+      ...textBlock(2, [' Three.'], [[0, 'x']]),
+      ...textBlock(3, [' Four.']),
+    ];
+    // same document and span share a number; the same span in another document does not
+    expect(markCitations(events)).toBe('One.[1] Two.[2] Three.[1] Four.');
+  });
+
+  it('marks a block with several citations once per distinct citation, and is order independent inside the block', () => {
+    const cites: Array<[number, string]> = [[0, 'a'], [0, 'b']];
+    expect(markCitations(textBlock(0, ['Both.'], cites, true))).toBe('Both.[1][2]');
+    expect(markCitations(textBlock(0, ['Both.'], cites, false))).toBe('Both.[1][2]');
+  });
+
+  it('ignores thinking and tool blocks, empty cited blocks and deltas for blocks that never started', () => {
+    const events = [
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'secret' } },
+      { type: 'content_block_stop', index: 0 },
+      ...textBlock(1, ['Hello.']),
+      ...textBlock(2, ['  '], [[0, 'a']]),
+      { type: 'content_block_delta', index: 9, delta: { type: 'text_delta', text: 'stray' } },
+      { type: 'content_block_start', index: 3, content_block: { type: 'tool_use', name: 'offer_handoff', id: 't', input: {} } },
+      { type: 'content_block_stop', index: 3 },
+    ];
+    expect(markCitations(events)).toBe('Hello.  ');
+  });
+
+  it('keeps the text of a block that never stopped (a cut stream) and tolerates garbage events', () => {
+    const events = [null, 'x', { type: 'ping' }, { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Cut' } }];
+    expect(markCitations(events)).toBe('Cut');
+  });
+
+  it('cited-answer fixture: every cited block is marked, plain blocks are not, and removing the markers gives the streamed text', () => {
+    const marked = markCitations(recorded('cited-answer'));
+    expect(marked).toBe(
+      'Alex worked as a Senior Software Engineer at Acme. Worked as Senior Software Engineer at Acme.[1]' +
+        ' The role started in 2023-01 and is still ongoing (no end date).[2]' +
+        ' Alex joined in January 2023 as a Senior Software Engineer on the Shopper Experience team of six engineers.[3]' +
+        ' The role\'s summary is that Alex Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.[4]',
+    );
+  });
+
+  it('handoff fixture: the decline sentence stays unmarked, the cited block is marked', () => {
+    const marked = markCitations(recorded('handoff'));
+    expect(marked.startsWith("I don't have that in Tan's notes. The notes list two employers: Alex has about seven years")).toBe(true);
+    expect(marked).toContain('December 2022).[1] Nothing in the notes mentions Google.');
+  });
+});
+
+describe('tapStreams', () => {
+  it('records every raw event of the stream while passing them through unchanged, and forwards abort and the call arguments', async () => {
+    const events = [{ type: 'a' }, { type: 'b' }];
+    const abort = vi.fn();
+    const stream = vi.fn<(body: unknown, opts: unknown) => unknown>(() => ({
+      abort,
+      async *[Symbol.asyncIterator]() {
+        yield* events;
+      },
+    }));
+    const client = { beta: { messages: { stream } } } as never;
+    const sink: unknown[] = [];
+    const tapped = tapStreams(client, sink);
+    const s = tapped.beta.messages.stream({ model: 'm' } as never, { signal: undefined }) as unknown as AsyncIterable<unknown> & { abort(): void };
+    const seen: unknown[] = [];
+    for await (const e of s) seen.push(e);
+    s.abort();
+    expect(seen).toEqual(events);
+    expect(sink).toEqual(events);
+    expect(stream).toHaveBeenCalledWith({ model: 'm' }, { signal: undefined });
+    expect(abort).toHaveBeenCalledOnce();
+  });
+});

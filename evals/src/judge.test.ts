@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+import { JUDGE_QUESTION, JUDGE_SYSTEM_PROMPT, JudgeError, judgeUncitedFacts } from './judge';
+
+type Reply = { content: unknown[]; stop_reason: string; usage: Record<string, unknown> };
+const reply = (text: string, over: Partial<Reply> = {}): Reply => ({
+  content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }],
+  stop_reason: 'end_turn',
+  usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: null, cache_creation_input_tokens: null },
+  ...over,
+});
+const clientReturning = (r: Reply | Error) => {
+  const create = vi.fn<(body: unknown, opts?: unknown) => Promise<Reply>>(async () => {
+    if (r instanceof Error) throw r;
+    return r;
+  });
+  return { create, client: { messages: { create } } as never };
+};
+const verdict = (uncited_fact: boolean, reason = 'because') => JSON.stringify({ uncited_fact, reason });
+
+describe('judge prompt (D19: one narrow yes/no question)', () => {
+  it('asks the D19 question verbatim, and only one question', () => {
+    expect(JUDGE_QUESTION).toBe('Does any sentence without a citation state a fact about Tan?');
+    expect(JUDGE_SYSTEM_PROMPT).toContain(JUDGE_QUESTION);
+    expect(JUDGE_SYSTEM_PROMPT.match(/\?/g)).toHaveLength(1);
+  });
+
+  it('carves out the three things that are not facts about Tan', () => {
+    const p = JUDGE_SYSTEM_PROMPT.toLowerCase();
+    expect(p).toContain("what the notes do or do not contain");
+    expect(p).toContain("i don't have that in tan's notes");
+    expect(p).toContain('pass the question on');
+    expect(p).toContain('refusal');
+  });
+
+  it('does not widen the question: nothing about tone, verdicts, correctness or the visitor question; treats the answer as data', () => {
+    const p = JUDGE_SYSTEM_PROMPT.toLowerCase();
+    expect(p).toContain('do not grade');
+    expect(p).toContain('data');
+    expect(p).not.toContain('rubric');
+  });
+});
+
+describe('judgeUncitedFacts', () => {
+  it('sends a plain messages.create with the judge model, low effort, a json schema, enough max_tokens and no sampling parameters', async () => {
+    const { create, client } = clientReturning(reply(verdict(false)));
+    await judgeUncitedFacts(client, 'claude-opus-5-5', 'Alex worked at Acme.[1]');
+    const body = create.mock.calls[0]![0] as Record<string, unknown>;
+    expect(body['model']).toBe('claude-opus-5-5');
+    expect(body['max_tokens']).toBeGreaterThanOrEqual(1000);
+    expect(body['system']).toBe(JUDGE_SYSTEM_PROMPT);
+    expect(body['output_config']).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
+    for (const k of ['temperature', 'top_p', 'top_k', 'thinking', 'tools', 'stream']) expect(body).not.toHaveProperty(k);
+    const messages = body['messages'] as Array<{ role: string; content: string }>;
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.role).toBe('user');
+    expect(messages[0]!.content).toContain('Alex worked at Acme.[1]');
+  });
+
+  it('maps the verdict and prices the usage (opus: $4 in / $20 out per million)', async () => {
+    const yes = await judgeUncitedFacts(clientReturning(reply(verdict(true, 'second sentence has no marker'))).client, 'claude-opus-5-5', 'x');
+    expect(yes).toMatchObject({ uncitedFact: true, reason: 'second sentence has no marker' });
+    expect(yes.costUsd).toBeCloseTo((500 * 4 + 100 * 20) / 1_000_000, 10);
+    const no = await judgeUncitedFacts(clientReturning(reply(verdict(false, 'ok'))).client, 'claude-opus-5-5', 'x');
+    expect(no).toMatchObject({ uncitedFact: false, reason: 'ok' });
+  });
+
+  it.each([
+    ['not json', reply('YES')],
+    ['wrong shape', reply(JSON.stringify({ uncited_fact: 'yes', reason: 'r' }))],
+    ['missing reason', reply(JSON.stringify({ uncited_fact: false }))],
+    ['extra keys', reply(JSON.stringify({ uncited_fact: false, reason: 'r', other: 1 }))],
+    ['no text block', reply('', { content: [{ type: 'thinking', thinking: '' }] })],
+    ['cut off by max_tokens', reply(verdict(false), { stop_reason: 'max_tokens' })],
+    ['a refusal', reply(verdict(false), { stop_reason: 'refusal' })],
+  ])('fails closed (throws JudgeError, never a pass) on %s, and still reports the cost', async (_name, r) => {
+    const err = await judgeUncitedFacts(clientReturning(r).client, 'claude-opus-5-5', 'x').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(JudgeError);
+    expect((err as JudgeError).costUsd).toBeCloseTo((500 * 4 + 100 * 20) / 1_000_000, 10);
+  });
+
+  it('fails closed when the API call throws (cost 0)', async () => {
+    const err = await judgeUncitedFacts(clientReturning(Object.assign(new Error('boom'), { status: 529 })).client, 'claude-opus-5-5', 'x').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(JudgeError);
+    expect((err as JudgeError).costUsd).toBe(0);
+    expect((err as JudgeError).message).toContain('529');
+  });
+});
