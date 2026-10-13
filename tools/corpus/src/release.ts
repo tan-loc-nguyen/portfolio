@@ -1,0 +1,170 @@
+import { PRICES } from '@portfolio/shared';
+import type { CorpusDoc, ModelId } from '@portfolio/shared';
+import { CHAT_MODEL } from '@portfolio/shared/chat';
+import { activateVersion } from './activate';
+import type { CorpusDb } from './db';
+import { DeployHookError } from './deployHook';
+
+/**
+ * The part of an eval report the release gate reads (the full type is `EvalReport` in `@portfolio/evals`; this package
+ * cannot import it: `evals` already depends on this one). `releaseDraft` is generic, so the caller's own report type
+ * flows through unchanged.
+ */
+export type GateReport = {
+  pass: boolean;
+  model: string;
+  judgeModel: string;
+  contentHashOrFixture: string;
+  today: string;
+  corpusTokens: number;
+  corpusTokensMethod?: string;
+  costUsd: number;
+  costComplete: boolean;
+  unpricedCalls?: number;
+  repeats: number;
+  casesRun: number;
+  casesTotal: number;
+  partial: boolean;
+  aborted?: boolean;
+  abortReason?: string;
+  cases: Array<{ id: string; category: string; critical: boolean; passed: number; runs: number; pass: boolean }>;
+  results: Array<{ id: string; run: number; pass: boolean; failures: string[]; answer: string; judge: string }>;
+};
+
+/** D19: the release gate is three runs per case. Kept equal to `GATE_REPEATS` in `@portfolio/evals`. */
+const GATE_REPEATS = 3;
+const FAILURE_MAX = 300;
+const ANSWER_MAX = 500;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text);
+
+/**
+ * The report that is stored in `corpus_versions.eval_report`: small enough to read and to keep per version
+ * (a full 30 case x 3 run report with answers is hundreds of KB). Every run keeps `{ id, run, pass, failures }` with
+ * each failure clipped; only FAILING runs keep `answer` (clipped) and `judge`. Answers can quote corpus text, so
+ * passing answers are not stored at all.
+ */
+export function trimReport(report: GateReport): Record<string, unknown> {
+  const { results, ...rest } = report;
+  return {
+    ...rest,
+    ...(rest.abortReason !== undefined && { abortReason: clip(rest.abortReason, FAILURE_MAX) }),
+    results: results.map((r) => {
+      const base = { id: r.id, run: r.run, pass: r.pass, failures: r.failures.map((f) => clip(f, FAILURE_MAX)) };
+      return r.pass ? base : { ...base, answer: clip(r.answer, ANSWER_MAX), judge: clip(r.judge, FAILURE_MAX) };
+    }),
+  };
+}
+
+/** Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content. */
+function untrustworthy(report: GateReport, hash: string): string | null {
+  if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
+  if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
+  if (report.aborted === true) return `the run was aborted${report.abortReason !== undefined ? `: ${clip(report.abortReason, FAILURE_MAX)}` : ''}`;
+  if (!report.costComplete) return 'the cost is incomplete (a call had unknown usage)';
+  if (report.repeats !== GATE_REPEATS) return `repeats is ${report.repeats}, the gate needs ${GATE_REPEATS}`;
+  if (report.casesRun === 0 || report.casesRun !== report.casesTotal) return `only ${report.casesRun} of ${report.casesTotal} cases ran`;
+  return null;
+}
+
+export type ReleaseDeps<R extends GateReport> = {
+  db: CorpusDb;
+  /** Runs the full D19 eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
+  runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;
+  /** Rebuilds the site after activation (D21). */
+  hook: () => Promise<void>;
+  /** Called with the report as soon as the evals finish, before any database change. */
+  onReport?: (report: R) => void;
+  log?: (message: string) => void;
+};
+
+/**
+ * D17 release: evaluate a draft and, only if the full eval passes, mark it ready and activate it in one go.
+ *
+ * Order on success: record the passing eval -> activate -> deploy hook. On failure (or a report that cannot be
+ * trusted) NOTHING is changed: no database write and no hook. The database is the gate: `record_eval_pass`
+ * refuses a stale `content_hash`, `activate_corpus_version` refuses a version without a passing eval; this
+ * function adds a fresh re-read before recording so a draft edited during the run gives a clear message.
+ *
+ * `content_hash` always comes from the database (a trigger computes it), never from TypeScript.
+ * Returns the report; `pass` is forced to false when the report is not a trustworthy full run.
+ */
+export async function releaseDraft<R extends GateReport>(versionId: string, deps: ReleaseDeps<R>): Promise<R> {
+  const { db, runEvals, hook, onReport, log = console.log } = deps;
+
+  const before = await db.getVersion(versionId);
+  if (before.status === 'ready') {
+    throw new Error(`corpus version ${versionId} is already ready (its eval passed): run \`pnpm corpus activate ${versionId}\` instead`);
+  }
+  if (before.status !== 'draft') throw new Error(`corpus version ${versionId} is ${before.status}; only a draft can be released`);
+  const hash = before.content_hash;
+  if (hash === null) throw new Error(`corpus version ${versionId} has no documents (empty draft): import a corpus first`);
+
+  const docs = await db.getDocs(versionId);
+  const evaluated = await runEvals(docs, hash);
+  onReport?.(evaluated);
+
+  const problem = evaluated.pass ? untrustworthy(evaluated, hash) : null;
+  if (!evaluated.pass || problem !== null) {
+    const report = evaluated.pass ? { ...evaluated, pass: false } : evaluated;
+    if (problem !== null) log(`release refused: ${problem}. Nothing was changed.`);
+    else log('release refused: the eval failed. Nothing was changed.');
+    const failed = report.cases.filter((c) => !c.pass).map((c) => c.id);
+    if (failed.length > 0) log(`failing cases: ${failed.join(', ')}`);
+    for (const r of report.results) for (const f of r.failures) log(`  ${r.id} run ${r.run}: ${clip(f, FAILURE_MAX)}`);
+    return report;
+  }
+
+  // The draft is the only thing that may have changed while the evals ran (minutes): look again right before recording.
+  const now = await db.getVersion(versionId);
+  if (now.status !== 'draft' || now.content_hash !== hash) {
+    throw new Error(`corpus version ${versionId} changed while the evals ran (it is ${now.status}, content hash changed: ${now.content_hash !== hash}); nothing was recorded or activated`);
+  }
+
+  try {
+    await db.recordEvalPass(versionId, hash, trimReport(evaluated));
+  } catch (error) {
+    throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+
+  try {
+    await activateVersion(versionId, db, hook, log);
+  } catch (error) {
+    if (error instanceof DeployHookError) throw error; // already says the version is active and how to retry the hook
+    throw new Error(
+      `the eval passed and version ${versionId} is ready, but activation failed: ${error instanceof Error ? error.message : String(error)}. Run \`pnpm corpus activate ${versionId}\` to retry.`,
+      { cause: error },
+    );
+  }
+  return evaluated;
+}
+
+export type ReleaseArgs = { command: 'release'; draftId: string; model: ModelId; maxCostUsd: number | undefined };
+
+/** `rest` are the positionals after `release`; `values` the parsed `--model` / `--max-cost` flags. Throws a plain Error with the problem. */
+export function parseReleaseArgs(rest: string[], values: { model?: string | undefined; 'max-cost'?: string | undefined }): ReleaseArgs {
+  if (rest.length !== 1) throw new Error('release takes exactly one <draftId>');
+  const models = Object.keys(PRICES) as ModelId[];
+  let model: ModelId = CHAT_MODEL;
+  if (values.model !== undefined) {
+    const found = models.find((m) => m === values.model);
+    if (found === undefined) throw new Error(`--model must be one of ${models.join(', ')}`);
+    model = found;
+  }
+  let maxCostUsd: number | undefined;
+  const rawCost = values['max-cost'];
+  if (rawCost !== undefined) {
+    maxCostUsd = Number(rawCost);
+    if (rawCost.trim() === '' || !Number.isFinite(maxCostUsd) || maxCostUsd <= 0) throw new Error('--max-cost must be a positive number of dollars');
+  }
+  return { command: 'release', draftId: rest[0] as string, model, maxCostUsd };
+}
+
+/** What the evals package provides to `pnpm corpus release` (the real wiring: Anthropic client, cases, `runEvals`). */
+export type ReleaseCommandOptions = {
+  args: ReleaseArgs;
+  db: CorpusDb;
+  hook: () => Promise<void>;
+  env: NodeJS.ProcessEnv;
+};
+export type ReleaseCommand = (options: ReleaseCommandOptions) => Promise<{ pass: boolean }>;

@@ -12,6 +12,8 @@ export class FakeCorpusDb implements CorpusDb {
   failInsertDocs: Error | null = null;
   failDeleteDraft: Error | null = null;
   failActivate: Error | null = null;
+  /** The eval report stored by recordEvalPass, per version. */
+  readonly reports = new Map<string, unknown>();
 
   async createDraft(note: string): Promise<string> {
     const id = randomUUID();
@@ -37,10 +39,11 @@ export class FakeCorpusDb implements CorpusDb {
     return structuredClone(this.row(versionId).docs).sort((a, b) => (a.slug < b.slug ? -1 : 1));
   }
 
-  async recordEvalPass(versionId: string, hash: string): Promise<void> {
+  async recordEvalPass(versionId: string, hash: string, report?: unknown): Promise<void> {
     const row = this.row(versionId);
     if (hash !== row.content_hash) throw new Error('eval hash does not match the content hash');
     row.status = 'ready';
+    this.reports.set(versionId, report);
     row.eval_passed_at = new Date().toISOString();
   }
 

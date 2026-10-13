@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    "./db": "./src/db.ts"
+    "./db": "./src/db.ts",
+    "./release": "./src/release.ts"
   },
   "scripts": {
     "test": "vitest run",

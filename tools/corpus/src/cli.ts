@@ -7,10 +7,13 @@ import { createSupabaseCorpusDb } from './db';
 import { triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
 import { assertImportAllowed, importCorpus } from './import';
+import { parseReleaseArgs } from './release';
+import type { ReleaseArgs, ReleaseCommand } from './release';
 
 const USAGE = `usage:
   pnpm corpus import <dir> [--note "text"]
   pnpm corpus export <versionId> <outDir>
+  pnpm corpus release <draftId> [--model <id>] [--max-cost <usd>]   (full eval; on pass: ready -> active -> deploy hook; needs ANTHROPIC_EVAL_API_KEY)
   pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)`;
 
 export class CliUsageError extends Error {
@@ -23,17 +26,20 @@ export class CliUsageError extends Error {
 export type Command =
   | { command: 'import'; dir: string; note: string }
   | { command: 'export'; versionId: string; outDir: string }
-  | { command: 'activate'; versionId: string };
+  | { command: 'activate'; versionId: string }
+  | ReleaseArgs;
 
 export function parseArgs(argv: string[]): Command {
   let parsed;
   try {
-    parsed = parseNodeArgs({ args: argv, allowPositionals: true, strict: true, options: { note: { type: 'string' } } });
+    parsed = parseNodeArgs({ args: argv, allowPositionals: true, strict: true, options: { note: { type: 'string' }, model: { type: 'string' }, 'max-cost': { type: 'string' } } });
   } catch (error) {
     throw new CliUsageError(error instanceof Error ? error.message : String(error));
   }
   const [command, ...rest] = parsed.positionals;
-  const { note } = parsed.values;
+  const { note, model } = parsed.values;
+  const maxCost = parsed.values['max-cost'];
+  if (command !== 'release' && (model !== undefined || maxCost !== undefined)) throw new CliUsageError('--model and --max-cost only apply to release');
 
   if (command === 'import') {
     if (rest.length !== 1) throw new CliUsageError('import takes exactly one <dir>');
@@ -48,6 +54,14 @@ export function parseArgs(argv: string[]): Command {
     if (note !== undefined) throw new CliUsageError('--note only applies to import');
     if (rest.length !== 1) throw new CliUsageError('activate takes exactly one <versionId>');
     return { command, versionId: rest[0] as string };
+  }
+  if (command === 'release') {
+    if (note !== undefined) throw new CliUsageError('--note only applies to import');
+    try {
+      return parseReleaseArgs(rest, { model, 'max-cost': maxCost });
+    } catch (error) {
+      throw new CliUsageError(error instanceof Error ? error.message : String(error));
+    }
   }
   throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
 }
@@ -72,6 +86,12 @@ async function main(argv: string[]): Promise<void> {
       assertImportAllowed(args.dir, docs, config.url),
     );
     console.log(`imported ${args.dir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
+  } else if (args.command === 'release') {
+    // The evals live in @portfolio/evals, which depends on this package: it is loaded only here, by file location,
+    // so there is no package cycle. It reads ANTHROPIC_EVAL_API_KEY and refuses before touching the database without it.
+    const entry = (await import(new URL('../../../evals/src/release-command.ts', import.meta.url).href)) as { releaseCommand: ReleaseCommand };
+    const { pass } = await entry.releaseCommand({ args, db, hook: () => triggerDeployHook(), env: process.env });
+    if (!pass) process.exitCode = 1;
   } else if (args.command === 'activate') {
     // The database decides whether this version may become active; the hook URL comes only from the environment.
     await activateVersion(args.versionId, db, () => triggerDeployHook());

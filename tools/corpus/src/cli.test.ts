@@ -57,3 +57,27 @@ describe('readConfig', () => {
     }
   });
 });
+
+describe('parseArgs: release', () => {
+  it('parses release with defaults and flags', () => {
+    expect(parseArgs(['release', 'abc'])).toEqual({ command: 'release', draftId: 'abc', model: 'claude-opus-5-5', maxCostUsd: undefined });
+    expect(parseArgs(['release', 'abc', '--model', 'claude-haiku-5-5', '--max-cost', '2'])).toEqual({
+      command: 'release',
+      draftId: 'abc',
+      model: 'claude-haiku-5-5',
+      maxCostUsd: 2,
+    });
+  });
+
+  it.each([
+    [['release']],
+    [['release', 'a', 'b']],
+    [['release', 'a', '--model', 'nope']],
+    [['release', 'a', '--max-cost', '-1']],
+    [['release', 'a', '--note', 'x']],
+    [['activate', 'a', '--model', 'claude-haiku-5-5']],
+    [['import', 'a', '--max-cost', '1']],
+  ])('rejects %j with a usage error', (argv) => {
+    expect(() => parseArgs(argv)).toThrow(CliUsageError);
+  });
+});
