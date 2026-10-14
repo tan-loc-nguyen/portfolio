@@ -31,8 +31,11 @@ export type GateReport = {
   results: Array<{ id: string; run: number; pass: boolean; failures: string[]; answer: string; judge: string }>;
 };
 
-/** D19: the release gate is three runs per case. Kept equal to `GATE_REPEATS` in `@portfolio/evals`. */
-const GATE_REPEATS = 3;
+/** D19: the release gate is three runs per case (`@portfolio/evals` imports this one). */
+export const GATE_REPEATS = 3;
+
+/** The evals-side entry of `pnpm corpus release` (it cannot be a package import: `evals` depends on this package). Pinned by a test. */
+export const RELEASE_COMMAND_URL = new URL('../../../evals/src/release-command.ts', import.meta.url);
 const FAILURE_MAX = 300;
 const ANSWER_MAX = 500;
 
@@ -41,7 +44,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /**
  * The report that is stored in `corpus_versions.eval_report`: small enough to read and to keep per version
  * (a full 30 case x 3 run report with answers is hundreds of KB). Every run keeps `{ id, run, pass, failures }` with
- * each failure clipped; only FAILING runs keep `answer` (clipped) and `judge`. Answers can quote corpus text, so
+ * each failure clipped (omitted when empty); only FAILING runs keep `answer` (clipped) and `judge`. Answers can quote corpus text, so
  * passing answers are not stored at all.
  */
 export function trimReport(report: GateReport): Record<string, unknown> {
@@ -50,13 +53,17 @@ export function trimReport(report: GateReport): Record<string, unknown> {
     ...rest,
     ...(rest.abortReason !== undefined && { abortReason: clip(rest.abortReason, FAILURE_MAX) }),
     results: results.map((r) => {
-      const base = { id: r.id, run: r.run, pass: r.pass, failures: r.failures.map((f) => clip(f, FAILURE_MAX)) };
+      // A run without failures omits the empty array: 90 of them are about 1 KB of the 10 KB budget.
+      const base = { id: r.id, run: r.run, pass: r.pass, ...(r.failures.length > 0 && { failures: r.failures.map((f) => clip(f, FAILURE_MAX)) }) };
       return r.pass ? base : { ...base, answer: clip(r.answer, ANSWER_MAX), judge: clip(r.judge, FAILURE_MAX) };
     }),
   };
 }
 
-/** Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content. */
+/**
+ * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content.
+ * The headline counts and the arrays must agree: a report with the right numbers but no (or invented) results is refused.
+ */
 function untrustworthy(report: GateReport, hash: string): string | null {
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
   if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
@@ -64,6 +71,24 @@ function untrustworthy(report: GateReport, hash: string): string | null {
   if (!report.costComplete) return 'the cost is incomplete (a call had unknown usage)';
   if (report.repeats !== GATE_REPEATS) return `repeats is ${report.repeats}, the gate needs ${GATE_REPEATS}`;
   if (report.casesRun === 0 || report.casesRun !== report.casesTotal) return `only ${report.casesRun} of ${report.casesTotal} cases ran`;
+
+  if (report.cases.length !== report.casesTotal) return `the report lists ${report.cases.length} cases, but casesTotal is ${report.casesTotal}`;
+  if (report.results.length !== report.casesTotal * GATE_REPEATS) return `the report has ${report.results.length} results, expected ${report.casesTotal * GATE_REPEATS} (${report.casesTotal} cases x ${GATE_REPEATS} runs)`;
+  const ids = new Set(report.cases.map((c) => c.id));
+  if (ids.size !== report.cases.length) return 'the report lists a case id more than once';
+  const failed = report.cases.find((c) => !c.pass);
+  if (failed !== undefined) return `case ${failed.id} did not pass, yet the report says pass`;
+  const short = report.cases.find((c) => c.runs !== GATE_REPEATS);
+  if (short !== undefined) return `case ${short.id} has ${short.runs} runs, the gate needs ${GATE_REPEATS}`;
+  const seen = new Set<string>();
+  for (const r of report.results) {
+    if (!ids.has(r.id)) return `a result belongs to an unknown case (${clip(r.id, 60)})`;
+    if (!Number.isInteger(r.run) || r.run < 1 || r.run > GATE_REPEATS) return `case ${r.id} has a run number outside 1..${GATE_REPEATS}`;
+    const key = `${r.id}#${r.run}`;
+    if (seen.has(key)) return `case ${r.id} run ${r.run} appears more than once (each case and run must appear exactly once)`;
+    seen.add(key);
+    if (r.failures.some((f) => f.startsWith('not run:'))) return `case ${r.id} run ${r.run} was not run`;
+  }
   return null;
 }
 
@@ -101,6 +126,11 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   if (hash === null) throw new Error(`corpus version ${versionId} has no documents (empty draft): import a corpus first`);
 
   const docs = await db.getDocs(versionId);
+  // An edit between the first read and the documents would otherwise be evaluated and recorded under the old hash.
+  const loaded = await db.getVersion(versionId);
+  if (loaded.status !== 'draft' || loaded.content_hash !== hash) {
+    throw new Error(`corpus version ${versionId} changed while loading its documents (it is ${loaded.status}); nothing was evaluated, recorded or activated`);
+  }
   const evaluated = await runEvals(docs, hash);
   onReport?.(evaluated);
 
@@ -108,10 +138,11 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   if (!evaluated.pass || problem !== null) {
     const report = evaluated.pass ? { ...evaluated, pass: false } : evaluated;
     if (problem !== null) log(`release refused: ${problem}. Nothing was changed.`);
-    else log('release refused: the eval failed. Nothing was changed.');
+    else log(`release refused: the eval failed${report.aborted === true && report.abortReason !== undefined ? ` (aborted: ${clip(report.abortReason, FAILURE_MAX)})` : ''}. Nothing was changed.`);
     const failed = report.cases.filter((c) => !c.pass).map((c) => c.id);
     if (failed.length > 0) log(`failing cases: ${failed.join(', ')}`);
-    for (const r of report.results) for (const f of r.failures) log(`  ${r.id} run ${r.run}: ${clip(f, FAILURE_MAX)}`);
+    // With onReport the caller prints the full table, failures included.
+    if (onReport === undefined) for (const r of report.results) for (const f of r.failures) log(`  ${r.id} run ${r.run}: ${clip(f, FAILURE_MAX)}`);
     return report;
   }
 
@@ -124,7 +155,7 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   try {
     await db.recordEvalPass(versionId, hash, trimReport(evaluated));
   } catch (error) {
-    throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}. If the server recorded the pass but the reply was lost, the version may be 'ready': run \`pnpm corpus activate ${versionId}\`.`, { cause: error });
   }
 
   try {

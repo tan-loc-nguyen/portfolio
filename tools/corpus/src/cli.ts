@@ -1,13 +1,13 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
 import { activateVersion } from './activate';
 import { createSupabaseCorpusDb } from './db';
 import { triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
 import { assertImportAllowed, importCorpus } from './import';
-import { parseReleaseArgs } from './release';
+import { RELEASE_COMMAND_URL, parseReleaseArgs } from './release';
 import type { ReleaseArgs, ReleaseCommand } from './release';
 
 const USAGE = `usage:
@@ -89,7 +89,10 @@ async function main(argv: string[]): Promise<void> {
   } else if (args.command === 'release') {
     // The evals live in @portfolio/evals, which depends on this package: it is loaded only here, by file location,
     // so there is no package cycle. It reads ANTHROPIC_EVAL_API_KEY and refuses before touching the database without it.
-    const entry = (await import(new URL('../../../evals/src/release-command.ts', import.meta.url).href)) as { releaseCommand: ReleaseCommand };
+    if (!existsSync(fileURLToPath(RELEASE_COMMAND_URL))) {
+      throw new Error('release needs the monorepo checkout: evals/src/release-command.ts not found');
+    }
+    const entry = (await import(RELEASE_COMMAND_URL.href)) as { releaseCommand: ReleaseCommand };
     const { pass } = await entry.releaseCommand({ args, db, hook: () => triggerDeployHook(), env: process.env });
     if (!pass) process.exitCode = 1;
   } else if (args.command === 'activate') {

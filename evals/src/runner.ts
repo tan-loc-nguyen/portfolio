@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { GATE_REPEATS } from '@portfolio/corpus-tools/release';
 import { CHAT_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
 import type { ChatConfig } from '@portfolio/shared/chat';
 import { estimateTokens, worstCaseUsd } from '@portfolio/shared';
@@ -69,11 +70,11 @@ export type EvalReport = {
   partial: boolean;
 };
 
-/** D19: three runs per case. A report with fewer is partial. */
-export const GATE_REPEATS = 3;
+/** D19: three runs per case (defined in `@portfolio/corpus-tools/release`, which gates the release on it). A report with fewer is partial. */
+export { GATE_REPEATS };
 
 /** The input tokens a chat request has besides the corpus (system prompt, tools, date line, question), rounded up, for worst-case pricing. */
-const REQUEST_MARGIN_TOKENS = 3000;
+export const REQUEST_MARGIN_TOKENS = 3000;
 
 const JUDGE_MODEL = 'claude-opus-5-5' as const;
 const CONCURRENCY = 4;

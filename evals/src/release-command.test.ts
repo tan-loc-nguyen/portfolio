@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
-import { releaseCommand } from './release-command';
+import { worstCaseUsd } from '@portfolio/shared';
+import { GATE_REPEATS as CORPUS_GATE_REPEATS } from '@portfolio/corpus-tools/release';
+import { GATE_REPEATS } from './runner';
+import { projectGateCost, releaseCommand } from './release-command';
 
 /** A database that fails the test on ANY call. */
 function untouchedDb(): CorpusDb {
@@ -29,5 +32,35 @@ describe('releaseCommand', () => {
   it('does not echo key values in the refusal', async () => {
     const error = await releaseCommand({ args, db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
     expect((error as Error).message).not.toContain('sk-prod-secret');
+  });
+});
+
+describe('projectGateCost', () => {
+  it('is an upper bound: every turn at the worst-case chat price plus a worst-case judge call', () => {
+    const p = projectGateCost({ model: 'claude-sonnet-5-5', corpusTokens: 20_000, cases: 30, maxCostUsd: 3 })!;
+    expect(p.turns).toBe(90);
+    const turn = worstCaseUsd('claude-sonnet-5-5', 23_000, 4096);
+    expect(p.upperBoundUsd).toBeGreaterThan(90 * turn);
+    expect(p.upperBoundUsd).toBeLessThan(90 * turn + 90 * 0.2);
+    expect(p.mayExceedMaxCost).toBe(p.upperBoundUsd > 3);
+  });
+
+  it('scales with the corpus size and the model, and flags a limit that is too low', () => {
+    const small = projectGateCost({ model: 'claude-opus-5-5', corpusTokens: 5_000, cases: 30, maxCostUsd: 100 })!;
+    const big = projectGateCost({ model: 'claude-opus-5-5', corpusTokens: 40_000, cases: 30, maxCostUsd: 0.01 })!;
+    expect(big.upperBoundUsd).toBeGreaterThan(small.upperBoundUsd);
+    expect(small.mayExceedMaxCost).toBe(false);
+    expect(big.mayExceedMaxCost).toBe(true);
+  });
+
+  it('returns null for a prompt the price table cannot cover (Haiku over 100k tokens)', () => {
+    expect(projectGateCost({ model: 'claude-haiku-5-5', corpusTokens: 150_000, cases: 30, maxCostUsd: 3 })).toBeNull();
+  });
+});
+
+describe('GATE_REPEATS', () => {
+  it('is one value: the evals runner uses the corpus-tools constant', () => {
+    expect(GATE_REPEATS).toBe(CORPUS_GATE_REPEATS);
+    expect(GATE_REPEATS).toBe(3);
   });
 });
