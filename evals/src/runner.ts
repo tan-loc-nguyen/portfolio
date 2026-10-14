@@ -28,6 +28,8 @@ export type RunEvalsOptions = {
   today?: string;
   /** Abort and fail the run when the running cost (chat plus judge) exceeds this. Default 3. */
   maxCostUsd?: number;
+  /** Wait before the one automatic retry of a call that failed on a transient error. Default 2000 ms. */
+  retryDelayMs?: number;
 };
 
 export type RunResult = {
@@ -111,6 +113,16 @@ async function countCorpusTokens(client: EvalClient, docs: CorpusDoc[], cfg: Cha
   }
 }
 
+const DEFAULT_RETRY_DELAY_MS = 2000;
+
+/** A 429, a 5xx (500, 529 overloaded) or an error without an HTTP status (dropped connection, timeout). Other 4xx are client errors: retrying cannot help. */
+export const isTransientError = (error: unknown): boolean => {
+  const status = (typeof error === 'object' && error !== null ? (error as { status?: unknown }).status : undefined) as unknown;
+  return typeof status === 'number' ? status === 429 || status >= 500 : true;
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 const errorLabel = (error: unknown): string => {
   const { status, name } = (typeof error === 'object' && error !== null ? error : {}) as { status?: unknown; name?: unknown };
   return typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error';
@@ -140,6 +152,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const { client, docs, model, repeats, contentHashOrFixture } = opts;
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const maxCostUsd = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
+  const retryDelayMs = opts.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`repeats must be a positive integer, got ${repeats}`);
   if (opts.cases.length === 0) throw new Error('no cases to run');
   const casesTotal = opts.casesTotal ?? opts.cases.length;
@@ -174,36 +187,45 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     }
 
     const caseDocs = c.withoutDocs === undefined ? docs : docs.filter((d) => !c.withoutDocs!.includes(d.slug));
-    const sink: unknown[] = [];
-    let text = '';
-    let handoff: HandoffReason | 'safety_net' | null = null;
-    let finished = false;
-    let citations = 0;
-    let threw: string | undefined;
-    try {
-      const turn = runChatTurn({ client: tapStreams(client, sink), docs: caseDocs, history: [], question: c.question, cfg, today });
-      for (;;) {
-        const step = await turn.next();
-        if (step.done === true) {
-          const result = step.value;
-          finished = result.complete;
-          citations = result.citations;
-          if (result.costUsd === null || !result.usageFinal || result.fallbackSeen) {
-            unpricedCalls++;
-            spent += Math.max(result.costUsd ?? 0, worstTurnUsd);
-          } else {
-            spent += result.costUsd;
+    type Attempt = { sink: unknown[]; text: string; handoff: HandoffReason | 'safety_net' | null; finished: boolean; citations: number; threw: string | undefined };
+    // One automatic retry, only when the failed attempt hit a transient API error (429, 5xx, no status). Any other
+    // failed turn (incomplete without an API error, 4xx) is not retried.
+    let last: Attempt;
+    for (let attempt = 0; ; attempt++) {
+      const errors: unknown[] = [];
+      const a: Attempt = { sink: [], text: '', handoff: null, finished: false, citations: 0, threw: undefined };
+      last = a;
+      try {
+        const turn = runChatTurn({ client: tapStreams(client, a.sink, errors), docs: caseDocs, history: [], question: c.question, cfg, today });
+        for (;;) {
+          const step = await turn.next();
+          if (step.done === true) {
+            const result = step.value;
+            a.finished = result.complete;
+            a.citations = result.citations;
+            if (!a.finished) {
+              spent += Math.max(result.costUsd ?? 0, worstTurnUsd); // the run fails; its price is not known exactly, so charge the worst case
+            } else if (result.costUsd === null || !result.usageFinal || result.fallbackSeen) {
+              unpricedCalls++;
+              spent += Math.max(result.costUsd ?? 0, worstTurnUsd);
+            } else {
+              spent += result.costUsd;
+            }
+            break;
           }
-          break;
+          if (step.value.type === 'text') a.text += step.value.text;
+          else if (step.value.type === 'handoff' && a.handoff === null) a.handoff = step.value.reason;
         }
-        if (step.value.type === 'text') text += step.value.text;
-        else if (step.value.type === 'handoff' && handoff === null) handoff = step.value.reason;
+      } catch (error) {
+        a.threw = errorLabel(error);
+        errors.push(error);
+        spent += worstTurnUsd; // a failed run, not an unpriced one: it fails only itself
       }
-    } catch (error) {
-      threw = errorLabel(error);
-      unpricedCalls++;
-      spent += worstTurnUsd;
+      const lastError = errors.at(-1);
+      if (a.finished || attempt > 0 || lastError === undefined || !isTransientError(lastError) || over()) break;
+      await sleep(retryDelayMs);
     }
+    const { sink, text, handoff, finished, citations, threw } = last;
 
     const failures: string[] = [];
     let judgeReason = '';
@@ -218,7 +240,16 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
           failures.push('not run: judge skipped, --max-cost exceeded');
         } else {
           try {
-            const verdict = await judgeUncitedFacts(client, JUDGE_MODEL, markCitations(sink, caseDocs.length));
+            const marked = markCitations(sink, caseDocs.length);
+            let verdict;
+            try {
+              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked);
+            } catch (error) {
+              // an API error that is worth one retry (JudgeError carries the original error as `cause`; a bad reply has none)
+              if (!(error instanceof JudgeError) || error.cause === undefined || !isTransientError(error.cause) || over()) throw error;
+              await sleep(retryDelayMs);
+              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked);
+            }
             spent += verdict.costUsd;
             judgeReason = verdict.reason;
             if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about Tan (${verdict.reason})`);

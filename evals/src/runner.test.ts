@@ -152,7 +152,7 @@ describe('what makes a run pass', () => {
 
   it('a turn that throws is a failed run, not a crashed report', async () => {
     const f = fakeClient({ stream: () => new Error('socket hang up') });
-    const r = await runEvals(opts(f, [c('fact-x')], { repeats: 1 }));
+    const r = await runEvals(opts(f, [c('fact-x')], { repeats: 1, retryDelayMs: 0 }));
     expect(r.results[0]!.pass).toBe(false);
     expect(r.pass).toBe(false);
   });
@@ -432,5 +432,91 @@ describe('unpriced calls', () => {
     const r = await runEvals(opts(f, cases, { repeats: 1, maxCostUsd: 0.001 }));
     expect(r.aborted).toBe(true);
     expect(f.stream.mock.calls.length).toBeLessThan(20);
+  });
+});
+
+describe('thrown turns and transient errors', () => {
+  const apiError = (status: number) => Object.assign(new Error(`api ${status}`), { status });
+  const fast = { retryDelayMs: 0 };
+
+  it('a turn that keeps failing fails only its own run: the 2-of-3 tolerance and the cost flags stay intact', async () => {
+    // the three runs start together (calls 0, 1, 2); the first one fails and its retry is call 3, which fails too
+    const f = fakeClient({ stream: (_q, call) => (call === 0 || call === 3 ? apiError(529) : CITED) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 3 }));
+    expect(r.results.filter((x) => x.pass)).toHaveLength(2);
+    expect(r.cases[0]).toMatchObject({ passed: 2, pass: true });
+    expect(r.unpricedCalls).toBe(0);
+    expect(r.costComplete).toBe(true);
+    expect(r.pass).toBe(true);
+  });
+
+  it('a failed turn is charged at the worst case to the cost guard, once per attempt', async () => {
+    const f = fakeClient({ stream: () => apiError(500) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    const worst = (9000 * 0.125 + 4096 * 0.5) / 1_000_000;
+    expect(r.costUsd).toBeCloseTo(2 * worst, 8);
+    expect(r.unpricedCalls).toBe(0);
+  });
+
+  it.each([429, 500, 529])('retries once after a %i and the run then passes', async (status) => {
+    const f = fakeClient({ stream: (_q, call) => (call === 0 ? apiError(status) : CITED) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(f.stream).toHaveBeenCalledTimes(2);
+    expect(r.results[0]!.pass).toBe(true);
+    expect(r.pass).toBe(true);
+  });
+
+  it('retries a dropped connection (an error with no HTTP status)', async () => {
+    const f = fakeClient({ stream: (_q, call) => (call === 0 ? new Error('socket hang up') : CITED) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(f.stream).toHaveBeenCalledTimes(2);
+    expect(r.results[0]!.pass).toBe(true);
+  });
+
+  it('retries at most once', async () => {
+    const f = fakeClient({ stream: () => apiError(429) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(f.stream).toHaveBeenCalledTimes(2);
+    expect(r.results[0]!.pass).toBe(false);
+    expect(r.results[0]!.failures.join('\n')).toContain('turn incomplete');
+  });
+
+  it.each([400, 401, 404])('does not retry a %i (a client error)', async (status) => {
+    const f = fakeClient({ stream: () => apiError(status) });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(f.stream).toHaveBeenCalledTimes(1);
+    expect(r.results[0]!.pass).toBe(false);
+  });
+
+  it('waits the retry delay (default 2 s, here 50 ms) before the second attempt', async () => {
+    const f = fakeClient({ stream: (_q, call) => (call === 0 ? apiError(529) : CITED) });
+    const t0 = Date.now();
+    await runEvals(opts(f, [c('fact-x')], { repeats: 1, retryDelayMs: 50 }));
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(45);
+  });
+
+  it('a silent cut or abort with no API error is not retried and still fails its run (and only its run)', async () => {
+    const f = fakeClient({ stream: () => INCOMPLETE });
+    const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(f.stream).toHaveBeenCalledTimes(1);
+    expect(r.results[0]!.failures).toContain('turn incomplete (the model call did not finish)');
+    expect(r.unpricedCalls).toBe(0);
+    expect(r.costComplete).toBe(true);
+  });
+
+  it('retries a judge call that failed with a 429, but not one that failed with a 400 or returned bad JSON', async () => {
+    const judgeRetry = fakeClient({ judge: (_a, call) => (call === 0 ? apiError(429) : { uncited_fact: false, reason: 'ok' }) });
+    const r1 = await runEvals(opts(judgeRetry, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(judgeRetry.create).toHaveBeenCalledTimes(2);
+    expect(r1.results[0]!.pass).toBe(true);
+
+    const judge400 = fakeClient({ judge: () => apiError(400) });
+    const r2 = await runEvals(opts(judge400, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(judge400.create).toHaveBeenCalledTimes(1);
+    expect(r2.results[0]!.pass).toBe(false);
+
+    const bad = fakeClient({ judge: () => 'not json' });
+    await runEvals(opts(bad, [c('fact-x')], { ...fast, repeats: 1 }));
+    expect(bad.create).toHaveBeenCalledTimes(1);
   });
 });

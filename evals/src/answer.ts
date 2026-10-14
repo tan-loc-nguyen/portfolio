@@ -82,17 +82,24 @@ export function markCitations(events: Iterable<unknown>, docCount: number): stri
 /**
  * A client whose `beta.messages.stream` hands every raw stream event to `sink` and otherwise behaves like `client`.
  * `runChatTurn` only reads the stream's async iterator and calls its `abort`, so a pass-through wrapper is enough.
+ * `errors`, when given, receives every error the SDK stream throws (`runChatTurn` swallows it and ends the turn as incomplete,
+ * so this is the only place the runner can learn that a turn failed on a 429 or a dropped connection).
  * The cast is the one place the wrapper's narrow shape meets the SDK's full `Beta` resource type.
  */
-export function tapStreams(client: Pick<Anthropic, 'beta'>, sink: unknown[]): Pick<Anthropic, 'beta'> {
+export function tapStreams(client: Pick<Anthropic, 'beta'>, sink: unknown[], errors?: unknown[]): Pick<Anthropic, 'beta'> {
   const stream = (body: unknown, options: unknown) => {
     const inner = (client.beta.messages.stream as (b: unknown, o: unknown) => AsyncIterable<unknown> & { abort?: () => void })(body, options);
     return {
       abort: () => inner.abort?.(),
       async *[Symbol.asyncIterator]() {
-        for await (const event of inner) {
-          sink.push(event);
-          yield event;
+        try {
+          for await (const event of inner) {
+            sink.push(event);
+            yield event;
+          }
+        } catch (error) {
+          errors?.push(error);
+          throw error;
         }
       },
     };
