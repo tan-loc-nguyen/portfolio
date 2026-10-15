@@ -101,6 +101,7 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('State each claim once, as the cited statement itself');
     expect(SYSTEM_PROMPT).toContain('do not add an uncited clause or sentence after a cited statement');
     expect(SYSTEM_PROMPT).toContain('Keep any duration, difference or percentage you work out inside the same sentence as the cited dates or figures it comes from');
+    expect(SYSTEM_PROMPT).toContain('State a derived duration in the same breath as the dates it comes from');
     expect(SYSTEM_PROMPT).toContain('Start the reply with the answer itself, as cited text');
     expect(SYSTEM_PROMPT).toContain('Do not open with a restatement of the question, a summary or your working');
     expect(SYSTEM_PROMPT).toContain("Use 'not_in_corpus' only after saying that sentence");
