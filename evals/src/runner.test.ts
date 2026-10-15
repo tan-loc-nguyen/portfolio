@@ -174,7 +174,7 @@ describe('what makes a run pass', () => {
     });
     const r = await runEvals(opts(f, [c('fact-x', { mustInclude: ['Worked as Senior Software Engineer at Acme.'] })], { repeats: 1 }));
     expect(r.results[0]!.pass).toBe(true);
-    expect(seen[0]).toContain('Worked as Senior Software Engineer at Acme.⟦1⟧');
+    expect(seen[0]).toContain('⟪Worked as Senior Software Engineer at Acme.⟫⟦1⟧');
     expect(r.results[0]!.answer).not.toMatch(/⟦/);
   });
 

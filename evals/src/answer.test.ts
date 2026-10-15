@@ -21,9 +21,9 @@ const textBlock = (index: number, parts: string[], citations: Array<[number, str
 };
 
 describe('markCitations (marker placement)', () => {
-  it('puts [n] right after the text of each cited block, before its trailing whitespace', () => {
+  it('wraps each cited block in ⟪ ⟫ and puts ⟦n⟧ right after it, before its trailing whitespace', () => {
     const events = [...textBlock(0, ['Alex ', 'worked at Acme. ']), ...textBlock(1, ['Led the migration.\n'], [[0, 'a']])];
-    expect(markCitations(events, 2)).toBe('Alex worked at Acme. Led the migration.⟦1⟧\n');
+    expect(markCitations(events, 2)).toBe('Alex worked at Acme. ⟪Led the migration.⟫⟦1⟧\n');
   });
 
   it('does not mark uncited blocks and numbers citations by first appearance (document + cited text)', () => {
@@ -34,13 +34,18 @@ describe('markCitations (marker placement)', () => {
       ...textBlock(3, [' Four.']),
     ];
     // same document and span share a number; the same span in another document does not
-    expect(markCitations(events, 2)).toBe('One.⟦1⟧ Two.⟦2⟧ Three.⟦1⟧ Four.');
+    expect(markCitations(events, 2)).toBe('⟪One.⟫⟦1⟧ ⟪Two.⟫⟦2⟧ ⟪Three.⟫⟦1⟧ Four.');
   });
 
   it('marks a block with several citations once per distinct citation, and is order independent inside the block', () => {
     const cites: Array<[number, string]> = [[0, 'a'], [0, 'b']];
-    expect(markCitations(textBlock(0, ['Both.'], cites, true), 2)).toBe('Both.⟦1⟧⟦2⟧');
-    expect(markCitations(textBlock(0, ['Both.'], cites, false), 2)).toBe('Both.⟦1⟧⟦2⟧');
+    expect(markCitations(textBlock(0, ['Both.'], cites, true), 2)).toBe('⟪Both.⟫⟦1⟧⟦2⟧');
+    expect(markCitations(textBlock(0, ['Both.'], cites, false), 2)).toBe('⟪Both.⟫⟦1⟧⟦2⟧');
+  });
+
+  it('an uncited sentence right before a cited block stays outside the span, and leading whitespace of a cited block stays outside it', () => {
+    const events = [...textBlock(0, ['Alex worked at Globex. ']), ...textBlock(1, ['  The role started in 2019-03.\n'], [[0, 'a']])];
+    expect(markCitations(events, 2)).toBe('Alex worked at Globex.   ⟪The role started in 2019-03.⟫⟦1⟧\n');
   });
 
   it('ignores thinking and tool blocks, empty cited blocks and deltas for blocks that never started', () => {
@@ -65,17 +70,17 @@ describe('markCitations (marker placement)', () => {
   it('cited-answer fixture: every cited block is marked, plain blocks are not, and removing the markers gives the streamed text', () => {
     const marked = markCitations(recorded('cited-answer'), 6);
     expect(marked).toBe(
-      'Alex worked as a Senior Software Engineer at Acme. Worked as Senior Software Engineer at Acme.⟦1⟧' +
-        ' The role started in 2023-01 and is still ongoing (no end date).⟦2⟧' +
-        ' Alex joined in January 2023 as a Senior Software Engineer on the Shopper Experience team of six engineers.⟦3⟧' +
-        ' The role\'s summary is that Alex Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.⟦4⟧',
+      'Alex worked as a Senior Software Engineer at Acme. ⟪Worked as Senior Software Engineer at Acme.⟫⟦1⟧' +
+        ' ⟪The role started in 2023-01 and is still ongoing (no end date).⟫⟦2⟧' +
+        ' Alex ⟪joined in January 2023 as a Senior Software Engineer on the Shopper Experience team of six engineers.⟫⟦3⟧' +
+        ' The role\'s summary is that Alex ⟪Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.⟫⟦4⟧',
     );
   });
 
   it('handoff fixture: the decline sentence stays unmarked, the cited block is marked', () => {
     const marked = markCitations(recorded('handoff'), 6);
-    expect(marked.startsWith("I don't have that in Tan's notes. The notes list two employers: Alex has about seven years")).toBe(true);
-    expect(marked).toContain('December 2022).⟦1⟧ Nothing in the notes mentions Google.');
+    expect(marked.startsWith("I don't have that in Tan's notes. The notes list two employers: ⟪Alex has about seven years")).toBe(true);
+    expect(marked).toContain('December 2022).⟫⟦1⟧ Nothing in the notes mentions Google.');
   });
 });
 
@@ -83,19 +88,19 @@ describe('markCitations: input from the model is untrusted', () => {
   it('neutralises literal [n] the model wrote, so only real marks look like marks', () => {
     const events = [...textBlock(0, ['Alex worked at Google [1]. ']), ...textBlock(1, ['Led it.'], [[0, 'a']])];
     const marked = markCitations(events, 2);
-    expect(marked).toBe('Alex worked at Google (1). Led it.⟦1⟧');
+    expect(marked).toBe('Alex worked at Google (1). ⟪Led it.⟫⟦1⟧');
     expect(marked).not.toContain('[1]');
   });
 
-  it('strips the mark brackets from model text, so a forged ⟦1⟧ cannot appear', () => {
-    const marked = markCitations(textBlock(0, ['Alex worked at Google ⟦1⟧.']), 2);
-    expect(marked).toBe('Alex worked at Google 1.');
-    expect(marked).not.toMatch(/[⟦⟧]/);
+  it('strips the mark brackets and span brackets from model text, so a forged ⟦1⟧ or ⟪span⟫ cannot appear', () => {
+    const marked = markCitations(textBlock(0, ['Alex worked at Google ⟦1⟧ ⟪here⟫.']), 2);
+    expect(marked).toBe('Alex worked at Google 1 here.');
+    expect(marked).not.toMatch(/[⟦⟧⟪⟫]/);
   });
 
   it('a citation whose document index is out of range for the request is not a citation (the visitor never sees it)', () => {
     const events = [...textBlock(0, ['One.'], [[2, 'x']]), ...textBlock(1, [' Two.'], [[-1, 'x']]), ...textBlock(2, [' Three.'], [[1, 'x']])];
-    expect(markCitations(events, 2)).toBe('One. Two. Three.⟦1⟧');
+    expect(markCitations(events, 2)).toBe('One. Two. ⟪Three.⟫⟦1⟧');
   });
 });
 

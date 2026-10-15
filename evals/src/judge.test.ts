@@ -43,7 +43,13 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
 describe('judge prompt: marks', () => {
   it('says only the harness marks count as citations and other bracketed numbers are ordinary text', () => {
     expect(JUDGE_SYSTEM_PROMPT).toContain('⟦1⟧');
-    expect(JUDGE_SYSTEM_PROMPT).toContain('Only the ⟦n⟧ marks added by the harness count as citations; any other bracketed numbers in the answer are ordinary text');
+    expect(JUDGE_SYSTEM_PROMPT).toContain('Only the ⟪ ⟫ and ⟦n⟧ added by the harness count as citations; any other brackets or bracketed numbers in the answer are ordinary text');
+  });
+
+  it('says that a whole ⟪ ⟫ span is cited and that text outside every span is uncited (Task 5.4)', () => {
+    expect(JUDGE_SYSTEM_PROMPT).toContain('Everything inside ⟪ ... ⟫ is cited, however many sentences it holds');
+    expect(JUDGE_SYSTEM_PROMPT).toContain('Text outside every ⟪ ... ⟫ is uncited');
+    expect(JUDGE_SYSTEM_PROMPT).toContain('A sentence counts as cited when any part of it is inside ⟪ ... ⟫');
   });
 });
 

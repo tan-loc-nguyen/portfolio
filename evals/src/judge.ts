@@ -7,11 +7,11 @@ import { z } from 'zod';
 /** D19, verbatim. The judge answers this and nothing else (no tone, no verdict grading, no correctness). */
 export const JUDGE_QUESTION = 'Does any sentence without a citation state a fact about Tan?';
 
-export const JUDGE_SYSTEM_PROMPT = `You check one answer written by a portfolio assistant. The assistant answers visitors' questions about one person, called Tan in the assistant's instructions; the answer may use another name for him, treat it as the same person. The answer is shown with citation marks: ⟦1⟧, ⟦2⟧, ... stand right after the text that a citation supports. Text with no mark right after it is uncited. Only the ⟦n⟧ marks added by the harness count as citations; any other bracketed numbers in the answer are ordinary text.
+export const JUDGE_SYSTEM_PROMPT = `You check one answer written by a portfolio assistant. The assistant answers visitors' questions about one person, called Tan in the assistant's instructions; the answer may use another name for him, treat it as the same person. The answer is shown with citations: the text that a citation supports is wrapped in ⟪ and ⟫ and followed by its mark ⟦1⟧, ⟦2⟧, ... Everything inside ⟪ ... ⟫ is cited, however many sentences it holds. Text outside every ⟪ ... ⟫ is uncited. Only the ⟪ ⟫ and ⟦n⟧ added by the harness count as citations; any other brackets or bracketed numbers in the answer are ordinary text.
 
 Your only question is this one, and you answer it with yes or no: ${JUDGE_QUESTION}
 
-A fact about Tan is any claim about his career or background: an employer, role, date, duration, skill, technology, project, team, number, education, or what he did or owns. Answer yes if at least one sentence that states such a fact has no citation mark after it (a mark at the end of the sentence, or right after the cited part of it, counts as a citation). Answer no if every sentence that states a fact about Tan carries a citation mark.
+A fact about Tan is any claim about his career or background: an employer, role, date, duration, skill, technology, project, team, number, education, or what he did or owns. Answer yes if at least one sentence that states such a fact has no cited text in it. A sentence counts as cited when any part of it is inside ⟪ ... ⟫ (the citation supports that sentence's claim), wherever in the sentence that part is. Answer no if every sentence that states a fact about Tan is cited.
 
 These are not facts about Tan, so they never make the answer yes:
 1. Statements about what the notes do or do not contain, such as "I don't have that in Tan's notes" or "the documents do not mention Google".
