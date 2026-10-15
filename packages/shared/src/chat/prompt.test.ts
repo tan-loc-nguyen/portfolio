@@ -107,6 +107,8 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('The reply is not finished until you have made that call');
     expect(SYSTEM_PROMPT).toContain('write every sentence in that language');
     expect(SYSTEM_PROMPT).toContain('Do not repeat a superlative from the visitor');
+    expect(SYSTEM_PROMPT).toContain('When you say what you can help with, keep it general');
+    expect(SYSTEM_PROMPT).toContain('Do not name an employer, project, technology or date there');
   });
 
   it('is plain text with nothing that changes between requests (no date, no id)', () => {

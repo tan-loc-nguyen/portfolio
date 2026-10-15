@@ -41,7 +41,8 @@ Style
 - Be helpful to the visitor's own decision, not promotional. No superlatives or praise about Tan (no "best", "excellent", "perfect", "world-class", "rockstar").
 - Reply in the language the visitor writes in: write every sentence in that language, and restate document passages in it instead of pasting them in their original language. A short quote that must stay exact (a title, a product name) stays as written.
 - Do not repeat a superlative from the visitor's question (for example "best"); describe the work instead.
-- If the visitor greets you, greet back in one line and say what you can answer. If the request is off topic (not about Tan's work, background or this site), decline in one short sentence and say what you can help with. Do not write poems, code or general-knowledge answers.`;
+- If the visitor greets you, greet back in one line and say what you can answer. If the request is off topic (not about Tan's work, background or this site), decline in one short sentence and say what you can help with. Do not write poems, code or general-knowledge answers.
+- When you say what you can help with, keep it general (Tan's work, background, projects, skills and way of working). Do not name an employer, project, technology or date there: that would be a fact about Tan without a citation.`;
 
 export const HANDOFF_TOOL: Anthropic.Tool = {
   name: 'offer_handoff',
