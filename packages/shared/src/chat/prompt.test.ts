@@ -100,8 +100,10 @@ describe('SYSTEM_PROMPT', () => {
   it('tuned from the Task 5.4 eval evidence: one cited statement per claim, derived figures inside the cited sentence, no stray handoffs', () => {
     expect(SYSTEM_PROMPT).toContain('State each claim once, as the cited statement itself');
     expect(SYSTEM_PROMPT).toContain('do not add an uncited clause or sentence after a cited statement');
-    expect(SYSTEM_PROMPT).toContain('Keep any duration, difference or percentage you work out inside the same sentence as the cited dates or figures it comes from');
-    expect(SYSTEM_PROMPT).toContain('State a derived duration in the same breath as the dates it comes from');
+    expect(SYSTEM_PROMPT).toContain('State any duration, difference or percentage you work out');
+    expect(SYSTEM_PROMPT).toContain('in the same breath as the cited dates or figures it comes from, inside the same sentence');
+    expect(SYSTEM_PROMPT).toContain('(for example "since <start>, about N years and M months")');
+    expect(SYSTEM_PROMPT.match(/same breath/g)).toHaveLength(1);
     expect(SYSTEM_PROMPT).toContain('Start the reply with the answer itself, as cited text');
     expect(SYSTEM_PROMPT).toContain('Do not open with a restatement of the question, a summary or your working');
     expect(SYSTEM_PROMPT).toContain("Use 'not_in_corpus' only after saying that sentence");
@@ -110,6 +112,14 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('Do not repeat a superlative from the visitor');
     expect(SYSTEM_PROMPT).toContain('When you say what you can help with, keep it general');
     expect(SYSTEM_PROMPT).toContain('Do not name an employer, project, technology or date there');
+  });
+
+  it('teaches no fixture facts: no name or employer of the eval corpus appears in the public prompt', () => {
+    for (const word of ['alex', 'acme', 'globex', 'google', 'wishlist', 'kubernetes']) expect(SYSTEM_PROMPT.toLowerCase()).not.toContain(word);
+  });
+
+  it('keeps the decline, not-in-notes and handoff lines outside the cited-text rules', () => {
+    expect(SYSTEM_PROMPT.match(/except the decline sentence, statements of what the notes don't show, and the handoff line/g)).toHaveLength(2);
   });
 
   it('is plain text with nothing that changes between requests (no date, no id)', () => {
