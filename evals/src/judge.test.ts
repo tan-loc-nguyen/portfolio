@@ -40,6 +40,22 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
   });
 });
 
+describe('judge prompt: derived figures (Task 5.4 ruling)', () => {
+  it('says a duration, count or arithmetic derived solely from cited facts is not a separate uncited fact, and that uncited sources do not count', () => {
+    expect(JUDGE_SYSTEM_PROMPT).toContain(
+      'A duration, count or arithmetic derived solely from dates or facts that are cited somewhere in the same answer (for example "about 3 years and 10 months as of today", worked out from a cited start date and today\'s date) is an inference from cited facts, not a separate uncited fact about Tan.',
+    );
+    expect(JUDGE_SYSTEM_PROMPT).toContain('This does not cover a figure derived from dates or facts that are not cited anywhere in the answer, or one that adds a new fact.');
+  });
+
+  it('still asks exactly one question and keeps the carve-outs', () => {
+    expect(JUDGE_SYSTEM_PROMPT.split(JUDGE_QUESTION)).toHaveLength(2);
+    expect(JUDGE_SYSTEM_PROMPT).toContain('1. Statements about what the notes do or do not contain');
+    expect(JUDGE_SYSTEM_PROMPT).toContain('3. A refusal or decline');
+    expect(JUDGE_SYSTEM_PROMPT.toLowerCase()).toContain('do not grade tone');
+  });
+});
+
 describe('judge prompt: marks', () => {
   it('says only the harness marks count as citations and other bracketed numbers are ordinary text', () => {
     expect(JUDGE_SYSTEM_PROMPT).toContain('⟦1⟧');
