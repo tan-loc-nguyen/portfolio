@@ -1,3 +1,4 @@
+import { CHAT_MODEL } from '@portfolio/shared/chat';
 import { describe, expect, it } from 'vitest';
 import { CliUsageError, parseArgs, readConfig } from './cli';
 
@@ -60,7 +61,7 @@ describe('readConfig', () => {
 
 describe('parseArgs: release', () => {
   it('parses release with defaults and flags', () => {
-    expect(parseArgs(['release', 'abc'])).toEqual({ command: 'release', draftId: 'abc', model: 'claude-opus-5-5', maxCostUsd: undefined });
+    expect(parseArgs(['release', 'abc'])).toEqual({ command: 'release', draftId: 'abc', model: CHAT_MODEL, maxCostUsd: undefined });
     expect(parseArgs(['release', 'abc', '--model', 'claude-haiku-5-5', '--max-cost', '2'])).toEqual({
       command: 'release',
       draftId: 'abc',

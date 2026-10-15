@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDoc } from '@portfolio/shared';
+import { CHAT_MODEL } from '@portfolio/shared/chat';
 import { DeployHookError } from './deployHook';
 import { FakeCorpusDb } from './fake-db';
 import { existsSync } from 'node:fs';
@@ -312,7 +313,7 @@ describe('trimReport', () => {
 
 describe('parseReleaseArgs', () => {
   it('defaults the model to CHAT_MODEL and leaves max cost to the evals default', () => {
-    expect(parseReleaseArgs(['abc'], {})).toEqual({ command: 'release', draftId: 'abc', model: 'claude-opus-5-5', maxCostUsd: undefined });
+    expect(parseReleaseArgs(['abc'], {})).toEqual({ command: 'release', draftId: 'abc', model: CHAT_MODEL, maxCostUsd: undefined });
   });
   it('parses --model and --max-cost', () => {
     expect(parseReleaseArgs(['abc'], { model: 'claude-sonnet-5-5', 'max-cost': '1.5' })).toEqual({ command: 'release', draftId: 'abc', model: 'claude-sonnet-5-5', maxCostUsd: 1.5 });

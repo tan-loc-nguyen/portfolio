@@ -62,8 +62,8 @@ const history: StoredTurn[] = [
 ];
 
 describe('config', () => {
-  it('provisionally uses claude-opus-5-5 with the shared token limit and low effort', () => {
-    expect(CHAT_MODEL).toBe('claude-opus-5-5');
+  it('uses claude-sonnet-5-5 (Task 5.4 eval selection) with the shared token limit and low effort', () => {
+    expect(CHAT_MODEL).toBe('claude-sonnet-5-5');
     expect(CHAT_CONFIG).toEqual({ model: CHAT_MODEL, maxTokens: LIMITS.maxTokens, effort: 'low' });
   });
 });
