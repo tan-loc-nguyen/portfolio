@@ -91,14 +91,24 @@ export type TurnRunner = (ctx: AdmittedTurn) => Promise<void>;
 /**
  * SEAM FOR TASK 6.2. Replace this body with the real flow (reserve spend, `runChatTurn`, persistence, notices, `done`).
  * The 6.1 stub never fabricates an answer: it tells the visitor the assistant is unavailable (retryable) and does not
- * touch the model, the spend ledger or the history. The heartbeat is already running when the runner is called; the
+ * touch the model, the spend ledger or the history, and releases the in-flight lock first. The heartbeat is already running when the runner is called; the
  * handler closes the stream after the runner returns, and if the runner returns or throws without sending `done` the
  * handler sends `unavailable` + `done` itself.
  */
 export const runAdmittedTurn: TurnRunner = async (ctx) => {
+  await releaseLock(ctx.db, ctx.sessionId);
   ctx.send({ type: 'notice', kind: 'unavailable' });
   ctx.send({ type: 'done', complete: false, retryable: true, visitorMessages: ctx.visitorMessages });
 };
+
+/** Releases the session's in-flight lock (`finish` is idempotent). A failure is logged by step only: it must never block the answer. */
+async function releaseLock(db: ChatDb, sessionId: string): Promise<void> {
+  try {
+    await db.finish(sessionId);
+  } catch (err) {
+    log('chat.db_error', { step: 'finish', kind: errorKind(err) });
+  }
+}
 
 // What a browser needs for a JSON POST from the site. With verify_jwt = false the web app sends plain fetch with
 // `content-type` only; the Supabase client headers are tolerated so switching to `functions.invoke` cannot break CORS.
@@ -129,11 +139,13 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
     ip: string,
     signal: AbortSignal,
     send: (event: ChatEvent) => void,
-  ): Promise<{ visitorMessages: number }> {
+    turnDb: ChatDb,
+    state: { admitted: boolean; visitorMessages: number },
+  ): Promise<void> {
     const finishWith = (notice: ServerNotice, retryable: boolean, visitorMessages = 0) => {
       send({ type: 'notice', kind: notice });
       send({ type: 'done', complete: false, retryable, visitorMessages });
-      return { visitorMessages };
+      return;
     };
     const reject = (notice: ServerNotice, visitorMessages = 0) => {
       log('chat.rejected', { notice });
@@ -154,6 +166,8 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
     }
     if (!admission.allowed) return reject(admission.notice, admission.notice === 'session_limit' ? LIMITS.sessionMax : 0);
 
+    state.admitted = true;
+    state.visitorMessages = admission.visitorMessages;
     log('chat.admitted', { versionId: admission.versionId });
     await runTurn({
       sessionId,
@@ -163,13 +177,12 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
       history: admission.history,
       nudge: admission.nudge,
       visitorMessages: admission.visitorMessages,
-      db,
+      db: turnDb,
       anthropic: deps.anthropic,
       now: deps.now,
       signal,
       send,
     });
-    return { visitorMessages: admission.visitorMessages };
   }
 
   return async function handle(req: Request): Promise<Response> {
@@ -214,27 +227,43 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
     const sse = createSseWriter({ onCancel: () => abort.abort() });
     sse.startHeartbeat(LIMITS.heartbeatMs);
 
+    // `done` is always the last event: once it has been written, later events are dropped. It counts as sent only if
+    // the write succeeded, so an invalid `done` still gets the fallback below.
     let doneSent = false;
     const send = (event: ChatEvent) => {
-      if (event.type === 'done') doneSent = true;
+      if (doneSent) return;
       sse.send(event);
+      if (event.type === 'done') doneSent = true;
     };
 
-    let visitorMessages = 0;
-    void processTurn(parsed.sessionId, parsed.message, ip, abort.signal, send)
-      .then((r) => {
-        visitorMessages = r.visitorMessages;
-      })
+    // Tracks whether the turn already released the in-flight lock, so the fallback below never calls `finish` twice.
+    let finishCalled = false;
+    const turnDb: ChatDb = {
+      ...db,
+      finish: (session) => {
+        finishCalled = true;
+        return db.finish(session);
+      },
+    };
+    const state = { admitted: false, visitorMessages: 0 };
+
+    void processTurn(parsed.sessionId, parsed.message, ip, abort.signal, send, turnDb, state)
       .catch((err: unknown) => {
         log('chat.model_error', { step: 'turn', kind: errorKind(err) });
       })
-      .finally(() => {
+      .then(async () => {
         if (!doneSent) {
-          send({ type: 'notice', kind: 'unavailable' });
-          send({ type: 'done', complete: false, retryable: true, visitorMessages });
+          // The runner returned or threw without ending the stream: release the lock it may still hold, then tell the visitor.
+          if (state.admitted && !finishCalled) await releaseLock(turnDb, parsed.sessionId);
+          try {
+            send({ type: 'notice', kind: 'unavailable' });
+            send({ type: 'done', complete: false, retryable: true, visitorMessages: state.visitorMessages });
+          } catch (err) {
+            log('chat.model_error', { step: 'fallback', kind: errorKind(err) });
+          }
         }
-        sse.close();
-      });
+      })
+      .finally(() => sse.close());
 
     return new Response(sse.stream, {
       status: 200,

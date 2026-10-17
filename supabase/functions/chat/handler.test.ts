@@ -311,6 +311,138 @@ describe('admitted path (the seam for Task 6.2)', () => {
   });
 });
 
+describe('identity: IPv6 and IPv4-mapped', () => {
+  async function ipHashFor(ip: string) {
+    const { handler, db } = setup();
+    const res = await handler(chatRequest(undefined, { ip }));
+    await res.text();
+    return db.calls[0]?.args[1] as string | undefined;
+  }
+
+  it('equivalent spellings and addresses in one /64 share a hash; another /64 does not', async () => {
+    const a = await ipHashFor('2001:db8:1:2::1');
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(await ipHashFor('2001:0DB8:0001:0002:0000:0000:0000:0001')).toBe(a);
+    expect(await ipHashFor('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe(a);
+    expect(await ipHashFor('2001:db8:1:3::1')).not.toBe(a);
+  });
+
+  it('an IPv4-mapped IPv6 address hashes like the IPv4', async () => {
+    expect(await ipHashFor('::ffff:203.0.113.7')).toBe(await hashIp('203.0.113.7', TEST_ENV.IP_HASH_SALT));
+  });
+
+  it('junk is a 400 with no db call, and no IP form is ever logged or passed on', async () => {
+    const { handler, db } = setup();
+    for (const ip of [':::', '1:2:3:4:5:6:7:8:9', '01.2.3.4']) {
+      expect((await handler(chatRequest(undefined, { ip }))).status).toBe(400);
+    }
+    expect(db.calls).toHaveLength(0);
+    const v6 = '2001:db8:1:2:aaaa:bbbb:cccc:dddd';
+    const ok = setup();
+    await (await ok.handler(chatRequest(undefined, { ip: v6 }))).text();
+    expect(JSON.stringify(ok.db.calls)).not.toContain('2001:db8'); // only the hash reaches the db
+    expect(logged().join('\n')).not.toContain('2001:db8');
+    expect(logged().join('\n')).not.toContain(await hashIp('2001:db8:1:2::/64', TEST_ENV.IP_HASH_SALT));
+  });
+});
+
+describe('sanitised message', () => {
+  it('the runner gets the sanitised, trimmed text', async () => {
+    let ctx: AdmittedTurn | undefined;
+    const runner = async (c: AdmittedTurn) => {
+      ctx = c;
+      c.send({ type: 'done', complete: true, retryable: false, visitorMessages: 1 });
+    };
+    const { handler } = setup({ runner });
+    await (await handler(chatRequest({ sessionId: SESSION, message: ' hi\u0000 there\uD800 ' }))).text();
+    expect(ctx?.message).toBe('hi there\uFFFD');
+  });
+
+  it('a message that is blank only after sanitising is `empty`', async () => {
+    const { handler, db } = setup();
+    const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: '\u0000\u0001 \u200E\u2800\r' })));
+    expect(events[0]).toEqual({ type: 'notice', kind: 'empty' });
+    expect(db.count('beginTurn')).toBe(0);
+  });
+
+  it('the 500-character limit counts the sanitised text', async () => {
+    const ok = setup();
+    await (await ok.handler(chatRequest({ sessionId: SESSION, message: 'a\u0000'.repeat(500) }))).text(); // 1000 raw, 500 real
+    expect(ok.db.count('beginTurn')).toBe(1);
+    const tooLong = setup();
+    const { events } = await readEvents(await tooLong.handler(chatRequest({ sessionId: SESSION, message: 'a\u0000'.repeat(501) })));
+    expect(events[0]).toEqual({ type: 'notice', kind: 'too_long' });
+    expect(tooLong.db.count('beginTurn')).toBe(0);
+  });
+});
+
+describe('done is last; the in-flight lock is always released', () => {
+  it('after done, further events are dropped', async () => {
+    const runner = async (c: AdmittedTurn) => {
+      c.send({ type: 'done', complete: true, retryable: false, visitorMessages: 1 });
+      c.send({ type: 'text', text: 'late' });
+      c.send({ type: 'done', complete: false, retryable: true, visitorMessages: 2 });
+    };
+    const { handler } = setup({ runner });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events).toEqual([{ type: 'done', complete: true, retryable: false, visitorMessages: 1 }]);
+  });
+
+  it('a done that fails to send does not count as sent: the fallback still ends the stream', async () => {
+    const runner = async (c: AdmittedTurn) => {
+      c.send({ type: 'done', complete: true, retryable: false, visitorMessages: -1 }); // invalid: throws
+    };
+    const { handler } = setup({ runner });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events.at(-1)).toMatchObject({ type: 'done', retryable: true });
+  });
+
+  it('the 6.1 stub releases the lock (finish once) before it answers', async () => {
+    const { handler, db } = setup();
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events.at(-1)?.type).toBe('done');
+    expect(db.calls.map((c) => c.method)).toEqual(['beginTurn', 'finish']);
+    expect(db.calls[1]?.args).toEqual([SESSION]);
+  });
+
+  it('a finish failure in the stub is logged by step and does not break the stream', async () => {
+    const { handler } = setup({ db: makeFakeDb({ finish: async () => { throw new Error('secret db text'); } }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events.at(-1)).toMatchObject({ type: 'done', retryable: true });
+    const out = logged().join('\n');
+    expect(out).toContain('"step":"finish"');
+    expect(out).not.toContain('secret db text');
+  });
+
+  it.each([
+    ['throws', async () => { throw new Error('boom'); }],
+    ['returns without done', async () => {}],
+  ])('a runner that %s: the handler calls finish once', async (_n, runner) => {
+    const { handler, db } = setup({ runner });
+    await (await handler(chatRequest())).text();
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('a runner that released the lock itself is not followed by a second finish', async () => {
+    const runner = async (c: AdmittedTurn) => {
+      await c.db.finish(c.sessionId);
+      throw new Error('boom after finish');
+    };
+    const { handler, db } = setup({ runner });
+    await (await handler(chatRequest())).text();
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('nothing is finished when the request was never admitted', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({}, { allowed: false, notice: 'busy' }) });
+    await (await handler(chatRequest())).text();
+    expect(db.count('finish')).toBe(0);
+    const failing = setup({ db: makeFakeDb({ beginTurn: async () => { throw new Error('x'); } }) });
+    await (await failing.handler(chatRequest())).text();
+    expect(failing.db.count('finish')).toBe(0);
+  });
+});
+
 describe('docs cache', () => {
   it('fetches docs(v) once across two requests; a different version is a separate fetch', async () => {
     const versions = [VERSION, VERSION, '22222222-2222-4222-8222-222222222222'];

@@ -7,6 +7,8 @@ const chatEntry = fileURLToPath(new URL('../../packages/shared/src/chat/index.ts
 
 export default defineConfig({
   root: fileURLToPath(new URL('../../supabase/functions/chat', import.meta.url)),
+  // Keep Vite's cache in this package: no node_modules folder inside supabase/functions/chat.
+  cacheDir: fileURLToPath(new URL('./node_modules/.vite', import.meta.url)),
   resolve: { alias: { '@portfolio/shared/chat': chatEntry } },
   test: {
     environment: 'node',

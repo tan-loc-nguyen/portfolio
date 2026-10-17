@@ -11,6 +11,7 @@
     "test": "pnpm -r --if-present test",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
+    "deno:check": "pnpm --filter @portfolio/chat-fn-tests check:deno",
     "build": "pnpm -r --if-present build",
     "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
     "db:test": "supabase test db",

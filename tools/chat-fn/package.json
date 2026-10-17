@@ -6,7 +6,8 @@
   "description": "Test and typecheck harness for supabase/functions/chat (Deno code, run under Node via aliases). Not shipped.",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:deno": "deno check --no-lock --config ../../supabase/functions/chat/deno.json ../../supabase/functions/chat/handler.ts ../../supabase/functions/chat/request.ts ../../supabase/functions/chat/sse.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.8.0",

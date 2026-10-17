@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIENT_IP_HEADER, MAX_BODY_BYTES, clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest, readCappedBody } from './request.ts';
+import { CLIENT_IP_HEADER, MAX_BODY_BYTES, clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest, readCappedBody, sanitizeMessage } from './request.ts';
 
 const env = {
   ALLOWED_ORIGINS: ['https://tan.dev', 'http://localhost:5173'],
@@ -36,8 +36,39 @@ describe('clientIp', () => {
     expect(clientIp(new Request('https://x', { headers: { [CLIENT_IP_HEADER]: '<script>' } }))).toBeNull();
   });
 
-  it('accepts IPv6', () => {
-    expect(clientIp(new Request('https://x', { headers: { [CLIENT_IP_HEADER]: '2001:db8::8a2e:370:7334' } }))).toBe('2001:db8::8a2e:370:7334');
+  const ipOf = (value: string) => clientIp(new Request('https://x', { headers: { [CLIENT_IP_HEADER]: value } }));
+
+  it('IPv4 is normalised dotted-quad; leading-zero and out-of-range octets are junk', () => {
+    expect(ipOf('203.0.113.7')).toBe('203.0.113.7');
+    for (const junk of ['01.2.3.4', '1.2.3.04', '256.1.1.1', '1.2.3', '1.2.3.4.5', '1.2.3.-4', '+1.2.3.4', '1..3.4']) expect(ipOf(junk), junk).toBeNull();
+  });
+
+  it('IPv6: every spelling of one address gives one identity', () => {
+    const spellings = ['2001:db8::1', '2001:0db8:0:0:0:0:0:1', '2001:DB8:0000:0000:0000:0000:0000:0001', '2001:db8:0:0::1'];
+    const ids = spellings.map(ipOf);
+    expect(ids[0]).not.toBeNull();
+    for (const id of ids) expect(id).toBe(ids[0]);
+  });
+
+  it('IPv6: the identity is the /64 (the visitor controls the low 64 bits)', () => {
+    expect(ipOf('2001:db8:1:2::1')).toBe(ipOf('2001:db8:1:2:ffff:eeee:dddd:cccc'));
+    expect(ipOf('2001:db8:1:2::1')).not.toBe(ipOf('2001:db8:1:3::1'));
+    expect(ipOf('2001:db8:1:2::1')).not.toBe(ipOf('2001:db9:1:2::1'));
+    expect(ipOf('2001:db8:1:2::1')).not.toBe(ipOf('203.0.113.7')); // never collides with an IPv4 identity
+  });
+
+  it('IPv6: IPv4-mapped addresses are the IPv4 itself', () => {
+    expect(ipOf('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(ipOf('::FFFF:cb00:7107')).toBe('203.0.113.7');
+    expect(ipOf('0:0:0:0:0:ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(ipOf('::ffff:203.0.113.07')).toBeNull();
+  });
+
+  it('IPv6 junk is null', () => {
+    const junk = [':::', '::::', '1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7', '1::2::3', '12345::1', 'g::1', ':1:2:3:4:5:6:7', '1:2:3:4:5:6:7:', '2001:db8::1%eth0', '::1.2.3', '1:2:3:4:5:6:7::8', '::ffff:1.2.3.4.5', '[::1]', ':', '1:2'];
+    for (const j of junk) expect(ipOf(j), j).toBeNull();
+    expect(ipOf('::')).not.toBeNull(); // the unspecified address is syntactically valid
+    expect(ipOf('::1')).not.toBeNull();
   });
 });
 
@@ -89,7 +120,7 @@ describe('hashIp', () => {
 });
 
 describe('isBlank', () => {
-  it.each([['', true], ['   ', true], ['\n\t \r\n', true], ['\u200B\u200C\u200D', true], [' \u00A0\u2003\uFEFF\u2060 ', true], ['\u200B a \u200B', false], ['?', false]])('%j -> %s', (s, want) => {
+  it.each([['', true], ['   ', true], ['\n\t \r\n', true], ['\u200B\u200C\u200D', true], [' \u00A0\u2003\uFEFF\u2060 ', true], ['\u200E\u200F\u034F\u3164\u2800', true], ['\u2800x', false], ['\u200B a \u200B', false], ['?', false]])('%j -> %s', (s, want) => {
     expect(isBlank(s)).toBe(want);
   });
 });
@@ -169,5 +200,33 @@ describe('parseChatRequest', () => {
     expect(await parseChatRequest(post('{}', { 'content-type': 'text/plain' }))).toMatchObject({ ok: false, status: 415 });
     expect(await parseChatRequest(new Request('https://x', { method: 'POST', body: '{}' }))).toMatchObject({ ok: false, status: 415 });
     expect(await parseChatRequest(post(JSON.stringify({ sessionId: SESSION, message: 'x' }), { 'content-type': 'Application/JSON; charset=utf-8' }))).toMatchObject({ ok: true });
+  });
+});
+
+describe('sanitizeMessage', () => {
+  it('strips NUL and C0 controls except newline and tab, and DEL', () => {
+    expect(sanitizeMessage('a\u0000b\u0001c\u0008d\u000Be\u000Cf\rg\u001Fh\u007Fi')).toBe('abcdefghi');
+    expect(sanitizeMessage('line1\nline2\tx')).toBe('line1\nline2\tx');
+    expect(sanitizeMessage('a\r\nb')).toBe('a\nb');
+  });
+
+  it('keeps U+2028/2029 and ordinary text, including emoji and non-Latin', () => {
+    expect(sanitizeMessage('a\u2028b\u2029c')).toBe('a\u2028b\u2029c');
+    expect(sanitizeMessage('Xin chào 😀 世界')).toBe('Xin chào 😀 世界');
+  });
+
+  it('replaces unpaired surrogates (Postgres rejects them) with U+FFFD, leaving valid pairs alone', () => {
+    expect(sanitizeMessage('a\uD800b')).toBe('a\uFFFDb');
+    expect(sanitizeMessage('a\uDC00b')).toBe('a\uFFFDb');
+    expect(sanitizeMessage('a\uD83D')).toBe('a\uFFFD');
+    expect(sanitizeMessage('\uDE00\uD83D')).toBe('\uFFFD\uFFFD');
+    expect(sanitizeMessage('x\uD83D\uDE00y')).toBe('x😀y');
+    expect(() => JSON.stringify({ m: sanitizeMessage('a\uD800\uDC00\uD800') })).not.toThrow();
+    expect(JSON.stringify(sanitizeMessage('a\uD800'))).not.toContain('\\ud800');
+  });
+
+  it('parseChatRequest returns the sanitised message', async () => {
+    const r = await parseChatRequest(post(JSON.stringify({ sessionId: SESSION, message: 'hi\u0000 there\uD800' })));
+    expect(r).toEqual({ ok: true, sessionId: SESSION, message: 'hi there\uFFFD' });
   });
 });
