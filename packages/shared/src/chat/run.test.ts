@@ -144,7 +144,7 @@ describe('runChatTurn: pass-through', () => {
     const got = await drain(runChatTurn(baseArgs(client)));
     const want = await direct(events);
     expect(got.events).toEqual(want.events);
-    expect(got.result).toEqual({ ...want.result, costUsd: costUsd(CHAT_CONFIG.model, want.result.usage!) });
+    expect(got.result).toEqual({ ...want.result, costUsd: costUsd(CHAT_CONFIG.model, want.result.usage!), rejectedBeforeStream: false });
     expect(got.result.complete).toBe(true);
     expect(got.result.usageFinal).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
@@ -328,6 +328,60 @@ describe('runChatTurn: caller abort and failures', () => {
     const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result.complete).toBe(false);
     expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'stream', kind: 'unknown' }]);
+  });
+});
+
+describe('runChatTurn: rejectedBeforeStream (the request was refused before any billing)', () => {
+  const failing = (make: () => unknown): Client => ({ beta: { messages: { stream: () => { throw make(); } } } }) as unknown as Client;
+  const withStatus = (status: number) => Object.assign(new Error('api error'), { status });
+
+  it.each([400, 401, 403, 404, 413, 422, 429, 503, 529])('HTTP %i before any event -> rejectedBeforeStream true', async (status) => {
+    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    expect(result.complete).toBe(false);
+    expect(result.rejectedBeforeStream).toBe(true);
+  });
+
+  it.each([408, 409, 500, 502, 504])('HTTP %i (it might have been billed) -> false', async (status) => {
+    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    expect(result.rejectedBeforeStream).toBe(false);
+  });
+
+  it('a status-less error (connection error, timeout) -> false', async () => {
+    const { result } = await drain(runChatTurn(baseArgs(failing(() => Object.assign(new Error('reset'), { name: 'APIConnectionError' })))));
+    expect(result.rejectedBeforeStream).toBe(false);
+  });
+
+  it.each([0, 1.5, -1, 99, 600, Number.NaN])('a non-HTTP or non-integer status (%s) -> false', async (status) => {
+    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    expect(result.rejectedBeforeStream).toBe(false);
+  });
+
+  it('the status arrives on the first read (the stream object exists, the first next() rejects) -> true', async () => {
+    const { client } = fakeClient((o) => scripted([], o, 0, withStatus(529)));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result.rejectedBeforeStream).toBe(true);
+  });
+
+  it('an error AFTER an event was seen is never "before the stream", whatever its status', async () => {
+    const { client } = fakeClient((o) => scripted([start, textStart, piece('Part')], o, 0, withStatus(529)));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result.complete).toBe(false);
+    expect(result.rejectedBeforeStream).toBe(false);
+  });
+
+  it('a caller abort, an idle timeout and an already-aborted signal are false', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const { client } = fakeClient((o) => scripted(recorded('cited-answer'), o));
+    expect((await drain(runChatTurn(baseArgs(client, { signal: ac.signal })))).result.rejectedBeforeStream).toBe(false);
+    const stalledRun = drain(runChatTurn(baseArgs(fakeClient(() => stalled()).client)));
+    await vi.advanceTimersByTimeAsync(LIMITS.modelIdleTimeoutMs + 100);
+    expect((await stalledRun).result.rejectedBeforeStream).toBe(false);
+  });
+
+  it('a finished answer is false', async () => {
+    const { client } = fakeClient((o) => scripted(recorded('cited-answer'), o));
+    expect((await drain(runChatTurn(baseArgs(client)))).result.rejectedBeforeStream).toBe(false);
   });
 });
 

@@ -430,9 +430,24 @@ describe('docs cache', () => {
     expect(db.calls.filter((c) => c.method === 'docs').map((c) => c.args[0])).toEqual([VERSION, '22222222-2222-4222-8222-222222222222']);
   });
 
+  it('withDocsCache: an empty result is not cached (concurrent callers still share the pending fetch), a non-empty one is', async () => {
+    let attempts = 0;
+    const base = makeFakeDb({ docs: async () => { attempts++; return attempts <= 2 ? [] : [{ slug: 'a' } as never]; } });
+    const cached = withDocsCache(base);
+    const [x, y] = await Promise.all([cached.docs('v'), cached.docs('v')]);
+    expect(x).toEqual([]);
+    expect(y).toEqual([]);
+    expect(attempts).toBe(1);
+    await cached.docs('v'); // evicted: fetched again (still empty)
+    expect(attempts).toBe(2);
+    expect(await cached.docs('v')).toHaveLength(1);
+    await cached.docs('v');
+    expect(attempts).toBe(3);
+  });
+
   it('withDocsCache: concurrent callers share one fetch, other methods pass through, a failed fetch is not cached', async () => {
     let attempts = 0;
-    const base = makeFakeDb({ docs: async () => { attempts++; if (attempts === 1) throw new Error('db down'); return []; } });
+    const base = makeFakeDb({ docs: async () => { attempts++; if (attempts === 1) throw new Error('db down'); return [{ slug: 'a' } as never]; } });
     const cached = withDocsCache(base);
     await expect(cached.docs('v')).rejects.toThrow('db down');
     await Promise.all([cached.docs('v'), cached.docs('v')]);

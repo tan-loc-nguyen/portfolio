@@ -64,6 +64,8 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   if (signal.aborted) return abandoned();
 
   // 2. The worst-case price of this request. Nothing is reserved yet, so a failure here has nothing to release.
+  // `runChatTurn` builds the same request with the same `today`, so a `today` that cannot build fails HERE, before the
+  // reservation, and never after it.
   let reserveUsd: number;
   try {
     const request = buildMessagesRequest(docs, ctx.history, ctx.message, CHAT_CONFIG, ctx.today);
@@ -75,13 +77,17 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
 
   // 3. Reserve, call the model and stream (the helper settles or releases exactly once).
   let entered = false;
+  let neverCalled = false; // the visitor left before the model call: the only "abandoned" outcome
   let firstTextAt: number | null = null;
   let spend;
   try {
     spend = await withSpendReservation(db, reserveUsd, async () => {
       entered = true;
       // Aborted before the request started: the model was provably never called, so the reservation is released.
-      if (signal.aborted) return { value: null as TurnResult | null, costUsd: null, billable: false };
+      if (signal.aborted) {
+        neverCalled = true;
+        return { value: null as TurnResult | null, costUsd: null, billable: false };
+      }
       const turn = runChatTurn({ client: ctx.anthropic, docs, history: ctx.history, question: ctx.message, cfg: CHAT_CONFIG, today: ctx.today, signal });
       let result: TurnResult | null = null;
       try {
@@ -104,7 +110,9 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
           // best effort
         }
       }
-      return { value: result, costUsd: knownCostUsd(result), billable: true };
+      // The reservation is released only when the call provably cost nothing: the API refused it before any stream event
+      // and its HTTP status says so (`rejectedBeforeStream`). Every other end settles (at the real cost when it is known).
+      return { value: result, costUsd: knownCostUsd(result), billable: result?.rejectedBeforeStream !== true };
     });
   } catch (err) {
     if (entered) throw err; // the reservation was already settled; the runner's net answers the visitor
@@ -116,7 +124,7 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
     ctx.send({ type: 'notice', kind: 'spend_cap' });
     return { complete: false, retryable: false };
   }
-  if (spend.settledUsd === null) return abandoned(); // released: the visitor left before the model call
+  if (neverCalled) return abandoned(); // released because the visitor left before the model call: nothing to say to anyone
 
   // 4. The answer is out and paid for. Notices first (the visitor sees them at once), then persistence; none of it can
   // take the answer away.
@@ -132,7 +140,7 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   log('chat.done', {
     versionId: ctx.versionId,
     complete,
-    costUsd: spend.settledUsd,
+    costUsd: spend.settledUsd ?? 0, // a released reservation cost nothing
     ms: ctx.now().getTime() - startedAt,
     ...(firstTextAt !== null && { ttftMs: firstTextAt - startedAt }),
     ...(turn?.usage != null && {

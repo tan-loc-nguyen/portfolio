@@ -16,10 +16,10 @@ const TODAY = '2026-11-17';
 const fixture = (name: string): Step[] => JSON.parse(readFileSync(new URL(`../../../packages/shared/src/chat/__fixtures__/${name}.json`, import.meta.url), 'utf8')) as Step[];
 const never = new Promise<void>(() => undefined);
 
-function setup(o: { db?: FakeDb; steps?: Step[] | ((n: number) => Step[]); begin?: BeginTurnResult | (() => BeginTurnResult); now?: () => Date } = {}) {
+function setup(o: { db?: FakeDb; steps?: Step[] | ((n: number) => Step[]); begin?: BeginTurnResult | (() => BeginTurnResult); now?: () => Date; waitUntil?: Deps['waitUntil'] } = {}) {
   const db = o.db ?? makeFakeDb({}, o.begin ?? ADMITTED);
   const model = fakeModel(o.steps ?? rawAnswer({ cite: 0 }));
-  const deps: Deps = { db, anthropic: model.client, now: o.now ?? (() => NOW), env: TEST_ENV };
+  const deps: Deps = { db, anthropic: model.client, now: o.now ?? (() => NOW), env: TEST_ENV, ...(o.waitUntil && { waitUntil: o.waitUntil }) };
   return { db, model, handler: createHandler(deps) };
 }
 
@@ -144,14 +144,24 @@ describe('a successful turn', () => {
     expect(seen).toContain('"type":"done"');
   });
 
-  it('reserves at least the worst case of DOUBLE the naive token estimate (citations make documents cost ~1.6x len/3)', async () => {
-    const { handler, db } = setup();
+  it('reserves at least the worst case of DOUBLE the estimate of the request AS SENT (history and every document included)', async () => {
+    const history: StoredTurn[] = [
+      { role: 'user', content: [{ type: 'text', text: 'an earlier question '.repeat(150) }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'an earlier answer '.repeat(150) }] },
+    ];
+    const { handler, db } = setup({ begin: { ...ADMIT, history } });
     await (await handler(chatRequest({ sessionId: SESSION, message: 'Hello' }))).text();
-    const naiveText = SYSTEM_PROMPT + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
-    const naive = worstCaseUsd(CHAT_MODEL, estimateTokens(naiveText), LIMITS.maxTokens);
-    const doubled = worstCaseUsd(CHAT_MODEL, estimateTokens(naiveText) * 2, LIMITS.maxTokens);
-    expect(reservedAmount(db)).toBeGreaterThan(naive);
-    expect(reservedAmount(db)).toBeGreaterThanOrEqual(doubled);
+    const priced = (h: StoredTurn[]) => {
+      const tokens = Math.ceil(estimateTokens(JSON.stringify(buildMessagesRequest(testDocs(), h, 'Hello', CHAT_CONFIG, TODAY))) * 2);
+      return Math.ceil(Number((worstCaseUsd(CHAT_MODEL, tokens, LIMITS.maxTokens) * 1e6).toFixed(6))) / 1e6;
+    };
+    expect(reservedAmount(db)).toBeGreaterThanOrEqual(priced(history));
+    // a mutant that leaves the history out of the estimate reserves less: this test would catch it
+    expect(priced([])).toBeLessThan(priced(history));
+    expect(reservedAmount(db)).toBeGreaterThan(priced([]));
+    // and more than the naive system prompt + document bodies + question estimate, doubled
+    const naive = SYSTEM_PROMPT + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
+    expect(reservedAmount(db)).toBeGreaterThanOrEqual(worstCaseUsd(CHAT_MODEL, estimateTokens(naive) * 2, LIMITS.maxTokens));
   });
 
   it('a safety-net handoff (a finished answer with no citation) reaches the client and does not log an unanswered question', async () => {
@@ -318,7 +328,7 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
   });
 
   it('a stream that dies before message_start (usage null) settles at the reserved amount; it never releases', async () => {
-    const { handler, db } = setup({ steps: [{ throw: Object.assign(new Error('overloaded'), { status: 529 }) }] });
+    const { handler, db } = setup({ steps: [{ throw: Object.assign(new Error('overloaded'), { status: 500 }) }] });
     const { events } = await readEvents(await handler(chatRequest()));
     expect(shape(events)).toEqual(['notice:unavailable', 'done']);
     expect(db.count('release')).toBe(0);
@@ -374,6 +384,150 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
     expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
     expect(db.count('finish')).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('a request refused before any billing releases the reservation (rejectedBeforeStream)', () => {
+  const apiError = (status?: number) => Object.assign(new Error('secret api text'), status === undefined ? {} : { status });
+
+  it.each([529, 429, 401, 503])('HTTP %i and no event: release ONCE, never settle; unavailable + incomplete row + done; finish once', async (status) => {
+    const { handler, db, model } = setup({ steps: [{ throw: apiError(status) }] });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events).toEqual([{ type: 'notice', kind: 'unavailable' }, { type: 'done', complete: false, retryable: true, visitorMessages: 1 }]);
+    expect(model.calls).toHaveLength(1);
+    expect(db.count('release')).toBe(1);
+    expect(db.count('settle')).toBe(0);
+    expect(db.calls.find((c) => c.method === 'release')?.args).toEqual(['reservation-1']);
+    expectLedgerOnce(db);
+    expect(saved(db).map((t) => [t.role, t.complete, t.content])).toEqual([['user', true, [{ type: 'text', text: 'Hello' }]], ['assistant', false, []]]);
+    expect(db.count('finish')).toBe(1);
+    const out = logged();
+    expect(out).not.toContain('secret api text');
+    const done = out.split('\n').filter((l) => l.includes('"chat.done"')).map((l) => JSON.parse(l));
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({ complete: false, costUsd: 0 });
+  });
+
+  it.each([
+    ['HTTP 500', 500],
+    ['HTTP 502', 502],
+    ['HTTP 504', 504],
+    ['HTTP 408', 408],
+    ['HTTP 409', 409],
+    ['no status (connection error, timeout)', undefined],
+  ])('%s and no event: it might have been billed -> settle at the reserved amount, never release', async (_n, status) => {
+    const { handler, db } = setup({ steps: [{ throw: apiError(status) }] });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['notice:unavailable', 'done']);
+    expect(db.count('release')).toBe(0);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+    expectLedgerOnce(db);
+  });
+
+  it('an error AFTER events were seen settles at the reserved amount whatever its status (never release)', async () => {
+    const { handler, db } = setup({ steps: [...rawAnswer().slice(0, 3), { throw: apiError(529) }] });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'notice:unavailable', 'done']);
+    expect(db.count('release')).toBe(0);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+  });
+
+  it('client.beta.messages.stream throwing synchronously: a status-less error settles at reserved, a 401 releases; both once, with unavailable + done', async () => {
+    for (const [status, ledger] of [[undefined, 'settle'], [401, 'release']] as const) {
+      const db = makeFakeDb({}, ADMITTED);
+      const anthropic = { beta: { messages: { stream: () => { throw apiError(status); } } } } as unknown as Deps['anthropic'];
+      const handler = createHandler({ db, anthropic, now: () => NOW, env: TEST_ENV });
+      const { events } = await readEvents(await handler(chatRequest()));
+      expect(shape(events)).toEqual(['notice:unavailable', 'done']);
+      expect(db.count(ledger)).toBe(1);
+      expectLedgerOnce(db);
+      if (ledger === 'settle') expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+      expect(db.count('finish')).toBe(1);
+    }
+  });
+
+  it('a release failure is swallowed and logged; the visitor still gets unavailable + done', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ release: async () => { throw new Error('secret db text'); } }), steps: [{ throw: apiError(529) }] });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['notice:unavailable', 'done']);
+    expect(logged()).toContain('"step":"release"');
+    expect(logged()).not.toContain('secret db text');
+    expect(db.count('release')).toBe(1);
+  });
+});
+
+describe('waitUntil seam (the Edge runtime must not kill the turn after the visitor leaves)', () => {
+  it('is called exactly once per request that reaches the stream, with a promise that never rejects and ends after settle, save and finish', async () => {
+    const seen: Promise<unknown>[] = [];
+    const { handler, db } = setup({ waitUntil: (p) => void seen.push(p) });
+    await (await handler(chatRequest())).text();
+    expect(seen).toHaveLength(1);
+    await expect(seen[0]).resolves.toBeUndefined();
+    expect(db.count('settle')).toBe(1);
+    expect(db.count('saveTurn')).toBe(2);
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('is not called for requests refused before the stream (origin, method, preflight, body, client ip)', async () => {
+    const waitUntil = vi.fn();
+    const { handler } = setup({ waitUntil });
+    await handler(chatRequest(undefined, { origin: 'https://evil.vercel.app' }));
+    await handler(chatRequest(undefined, { method: 'OPTIONS' }));
+    await handler(chatRequest(undefined, { method: 'GET' }));
+    await handler(chatRequest('not json', { headers: { 'content-type': 'text/plain' } }));
+    await handler(chatRequest(undefined, { ip: null }));
+    expect(waitUntil).not.toHaveBeenCalled();
+  });
+
+  it('after the visitor disconnects, the registered promise is still pending until settle, save and finish have run', async () => {
+    const seen: Promise<unknown>[] = [];
+    const events = rawAnswer({ text: ['Alex ', 'worked '] });
+    const { handler, db } = setup({ steps: [...events.slice(0, 4), { wait: never }], waitUntil: (p) => void seen.push(p) });
+    const res = await handler(chatRequest());
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(seen).toHaveLength(1);
+    await seen[0];
+    expect(db.count('settle')).toBe(1);
+    expect(db.count('saveTurn')).toBe(2);
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('never rejects, even when the runner throws or finish fails', async () => {
+    const seen: Promise<unknown>[] = [];
+    let calls = 0;
+    const { handler } = setup({ db: makeFakeDb({ finish: async () => { throw new Error('x'); } }), now: () => { if (++calls > 1) throw new Error('clock'); return NOW; }, waitUntil: (p) => void seen.push(p) });
+    await (await handler(chatRequest())).text();
+    await expect(seen[0]).resolves.toBeUndefined();
+  });
+
+  it('a throwing waitUntil does not break the request', async () => {
+    const { handler } = setup({ waitUntil: () => { throw new Error('no runtime'); } });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: true });
+  });
+
+  it('works without a waitUntil (tests, local runs)', async () => {
+    const { handler } = setup();
+    expect(doneOf((await readEvents(await handler(chatRequest()))).events)).toMatchObject({ complete: true });
+  });
+});
+
+describe('the corpus cache does not pin an empty corpus', () => {
+  it('an empty docs() result is not cached: the next request fetches again and is answered', async () => {
+    let n = 0;
+    const db = makeFakeDb({ docs: async () => (n++ === 0 ? [] : testDocs()) }, ADMITTED);
+    const { handler, model } = setup({ db });
+    const first = await readEvents(await handler(chatRequest()));
+    expect(shape(first.events)).toEqual(['notice:unavailable', 'done']);
+    expect(model.calls).toHaveLength(0);
+    const second = await readEvents(await handler(chatRequest()));
+    expect(doneOf(second.events)).toMatchObject({ complete: true });
+    expect(db.count('docs')).toBe(2);
+    const third = await readEvents(await handler(chatRequest()));
+    expect(doneOf(third.events)).toMatchObject({ complete: true });
+    expect(db.count('docs')).toBe(2); // a non-empty corpus IS cached
   });
 });
 

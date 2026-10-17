@@ -34,12 +34,18 @@ export type Deps = {
   /** `beta`, because the chat core streams through `client.beta.messages.stream` (see `runChatTurn`). */
   anthropic: Pick<Anthropic, 'beta'>;
   now: () => Date;
+  /**
+   * Keeps the runtime alive until the promise settles (Supabase: `EdgeRuntime.waitUntil`), so the settle/save/finish work of
+   * a turn still finishes after the visitor has disconnected. Optional: tests and local runs work without it. The promise
+   * handed over never rejects.
+   */
+  waitUntil?: (promise: Promise<unknown>) => void;
   env: { IP_HASH_SALT: string; ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
 };
 
 /**
  * Memoises `docs(versionId)`. Corpus versions are immutable once released, so an entry never goes stale. The promise is
- * cached (concurrent callers share one fetch); a failed fetch is dropped so the next request retries. Every other method
+ * cached (concurrent callers share one fetch); a failed or empty fetch is dropped so the next request retries. Every other method
  * is passed through explicitly (not spread), so it also works for a class instance. Callers must not mutate the result.
  */
 export function withDocsCache(db: ChatDb): ChatDb {
@@ -49,9 +55,16 @@ export function withDocsCache(db: ChatDb): ChatDb {
     docs(versionId) {
       let pending = cache.get(versionId);
       if (!pending) {
-        pending = db.docs(versionId);
-        cache.set(versionId, pending);
-        pending.catch(() => cache.delete(versionId));
+        const fetched = db.docs(versionId);
+        pending = fetched;
+        cache.set(versionId, fetched);
+        // Neither a failure nor an empty corpus is remembered: either would otherwise stick until the instance recycles.
+        const evict = () => {
+          if (cache.get(versionId) === fetched) cache.delete(versionId);
+        };
+        fetched.then((docs) => {
+          if (!Array.isArray(docs) || docs.length === 0) evict();
+        }, evict);
       }
       return pending;
     },
@@ -224,7 +237,7 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
     };
     const state = { admitted: false, visitorMessages: 0 };
 
-    void processTurn(parsed.sessionId, parsed.message, ip, abort.signal, send, turnDb, state)
+    const chain = processTurn(parsed.sessionId, parsed.message, ip, abort.signal, send, turnDb, state)
       .catch((err: unknown) => {
         log('chat.model_error', { step: 'turn', kind: errorKind(err) });
       })
@@ -240,7 +253,15 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
           }
         }
       })
-      .finally(() => sse.close());
+      .finally(() => sse.close())
+      .catch(() => undefined); // the chain handed to waitUntil must never reject (an unhandled rejection can kill the worker)
+    // The turn's settle/save/finish work must outlive a visitor who hung up: tell the runtime to wait for it. It covers the
+    // whole chain, admission included, because `beginTurn` is what takes the in-flight lock.
+    try {
+      deps.waitUntil?.(chain);
+    } catch (err) {
+      log('chat.model_error', { step: 'wait_until', kind: errorKind(err) });
+    }
 
     return new Response(sse.stream, {
       status: 200,

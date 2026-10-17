@@ -33,7 +33,23 @@ export type RunChatTurnArgs = {
 export type TurnResult = StreamResult & {
   /** `costUsd(cfg.model, usage)`, or null when no usage was seen. */
   costUsd: number | null;
+  /**
+   * True only when the API REFUSED the request before it produced any stream event and the error's integer HTTP `status`
+   * says nothing was billed: 4xx except 408 and 409 (so 400, 401, 403, 404, 413, 422, 429 ...), 503 and 529. Then the
+   * model call provably cost nothing and the caller may release its spend reservation instead of settling it.
+   * False for everything else, because those might have been billed: 408, 409, 500, 502, 504, any error without an HTTP
+   * status (dropped connection, timeout, an SSE `error` event), any failure after the first event, a caller abort and our
+   * own timeouts. When in doubt it is false.
+   */
+  rejectedBeforeStream: boolean;
 };
+
+/** Statuses that mean "refused, not billed" (see `TurnResult.rejectedBeforeStream`). */
+function isRefusalStatus(status: unknown): boolean {
+  if (typeof status !== 'number' || !Number.isInteger(status)) return false;
+  if (status === 503 || status === 529) return true;
+  return status >= 400 && status <= 499 && status !== 408 && status !== 409;
+}
 
 const ABORTED = 'chat turn aborted';
 
@@ -62,6 +78,9 @@ function errorKind(err: unknown): string {
  * a stalled `next()` is ended even if the SDK ignored the abort. Timers are cleared and the SDK stream aborted on every
  * exit path, including a consumer that stops iterating. A request that cannot be built (`today` not a real date) is a
  * programming error and throws before any model call.
+ *
+ * `rejectedBeforeStream` on the result tells the caller when the API refused the request before streaming anything and
+ * the HTTP status proves nothing was billed (see `TurnResult`); every other failure leaves it false (cost unknown).
  */
 export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEvent, TurnResult> {
   const { client, docs, history, question, cfg, today, signal } = args;
@@ -69,6 +88,8 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
   const controller = new AbortController();
   let stream: ModelStream | undefined;
   let finished = false;
+  let sawEvent = false;
+  let rejectedBeforeStream = false;
   let reason: 'caller' | 'idle' | 'total' | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -113,9 +134,11 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
           finished = true;
           return;
         }
+        sawEvent = true;
         yield step.value;
       }
     } catch (err) {
+      if (!sawEvent && reason === null && isRefusalStatus((err as { status?: unknown } | null)?.status)) rejectedBeforeStream = true;
       if (reason === null) log('chat.model_error', { step: 'stream', kind: errorKind(err) });
       throw err;
     } finally {
@@ -139,7 +162,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
     // With an already-aborted signal the model is never called: an empty source ends the turn as incomplete.
     const source = reason === 'caller' ? (async function* (): AsyncGenerator<RawEvent> {})() : guarded();
     const result = yield* translateStream(source, docs);
-    return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.model, result.usage) };
+    return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.model, result.usage), rejectedBeforeStream };
   } finally {
     clearTimeout(totalTimer);
     disarmIdle();
