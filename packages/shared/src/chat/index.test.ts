@@ -7,6 +7,10 @@ describe('entry points', () => {
     expect(Object.keys(chat)).toEqual(expect.arrayContaining(['CHAT_MODEL', 'CHAT_CONFIG', 'SYSTEM_PROMPT', 'HANDOFF_TOOL', 'buildMessagesRequest', 'orderDocs']));
   });
 
+  it('the server chat entry also re-exports what the Edge Function needs (the Deno import map maps only this entry)', () => {
+    expect(Object.keys(chat)).toEqual(expect.arrayContaining(['LIMITS', 'log', 'redactPii', 'ChatEventSchema', 'SERVER_NOTICES', 'costUsd', 'worstCaseUsd', 'estimateTokens']));
+  });
+
   it('the main entry (imported by the browser bundle) carries none of the prompt or request code', () => {
     for (const name of ['CHAT_MODEL', 'CHAT_CONFIG', 'SYSTEM_PROMPT', 'HANDOFF_TOOL', 'buildMessagesRequest', 'orderDocs']) {
       expect(main).not.toHaveProperty(name);

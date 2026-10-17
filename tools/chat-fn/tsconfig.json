@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "../../supabase/functions/chat/**/*.ts",
+    "vitest.config.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@portfolio/shared/chat": [
+        "../../packages/shared/src/chat/index.ts"
+      ],
+      "@anthropic-ai/sdk": [
+        "./node_modules/@anthropic-ai/sdk"
+      ]
+    }
+  }
+}

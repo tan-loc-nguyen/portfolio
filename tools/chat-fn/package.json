@@ -1,0 +1,15 @@
+{
+  "name": "@portfolio/chat-fn-tests",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Test and typecheck harness for supabase/functions/chat (Deno code, run under Node via aliases). Not shipped.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
+    "@types/node": "26.6.6"
+  }
+}

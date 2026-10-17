@@ -229,6 +229,15 @@ importers:
         specifier: 26.6.6
         version: 26.6.6
 
+  tools/chat-fn:
+    devDependencies:
+      '@anthropic-ai/sdk':
+        specifier: 1.8.0
+        version: 1.8.0(zod@4.6.7)
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+
   tools/corpus:
     dependencies:
       '@portfolio/shared':

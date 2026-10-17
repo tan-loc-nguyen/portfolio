@@ -7,3 +7,16 @@ export { readCitation, translateStream } from './stream.ts';
 export type { StreamResult } from './stream.ts';
 export { runChatTurn } from './run.ts';
 export type { RunChatTurnArgs, TurnResult } from './run.ts';
+
+// Runtime-neutral pieces the Edge Function needs next to the chat core. They are re-exported here because the main entry
+// (`@portfolio/shared`) also exports the corpus parser (npm `yaml`, extensionless imports) and is for the browser/Node tools;
+// the function's import map maps only this entry.
+export { LIMITS } from '../limits.ts';
+export { log } from '../log.ts';
+export type { LogEvent, LogFields } from '../log.ts';
+export { redactPii } from '../redact.ts';
+export { costUsd, estimateTokens, worstCaseUsd } from '../pricing.ts';
+export type { ModelId, Usage } from '../pricing.ts';
+export { CARD_NOTICES, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types.ts';
+export type { ChatEvent, HandoffReason, ServerNotice, StoredTurn } from './types.ts';
+export type { CorpusDoc } from '../corpus/schema.ts';
