@@ -220,7 +220,7 @@ describe('SSE response and rejections', () => {
   });
 });
 
-describe('admitted path (the seam for Task 6.2)', () => {
+describe('admitted path (the runner seam)', () => {
   it('hands the runner everything admission produced; message is trimmed and today is the UTC date of deps.now()', async () => {
     const history = [{ role: 'user' as const, content: 'q' }, { role: 'assistant' as const, content: [{ type: 'text', text: 'a' }] }];
     let ctx: AdmittedTurn | undefined;
@@ -235,16 +235,6 @@ describe('admitted path (the seam for Task 6.2)', () => {
     expect(ctx?.signal).toBeInstanceOf(AbortSignal);
     expect(events).toEqual([{ type: 'done', complete: true, retryable: false, visitorMessages: 6 }]);
     expect(logged().some((l) => l.includes('"chat.admitted"'))).toBe(true);
-  });
-
-  it('the 6.1 stub never fabricates an answer: unavailable + retryable done', async () => {
-    const { handler, modelCalls } = setup();
-    const { events } = await readEvents(await handler(chatRequest()));
-    expect(events).toEqual([
-      { type: 'notice', kind: 'unavailable' },
-      { type: 'done', complete: false, retryable: true, visitorMessages: ADMITTED.allowed ? ADMITTED.visitorMessages : -1 },
-    ]);
-    expect(modelCalls).toHaveLength(0);
   });
 
   it('a runner that throws, or returns without `done`, still ends the stream with unavailable + done', async () => {
@@ -397,23 +387,6 @@ describe('done is last; the in-flight lock is always released', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', retryable: true });
   });
 
-  it('the 6.1 stub releases the lock (finish once) before it answers', async () => {
-    const { handler, db } = setup();
-    const { events } = await readEvents(await handler(chatRequest()));
-    expect(events.at(-1)?.type).toBe('done');
-    expect(db.calls.map((c) => c.method)).toEqual(['beginTurn', 'finish']);
-    expect(db.calls[1]?.args).toEqual([SESSION]);
-  });
-
-  it('a finish failure in the stub is logged by step and does not break the stream', async () => {
-    const { handler } = setup({ db: makeFakeDb({ finish: async () => { throw new Error('secret db text'); } }) });
-    const { events } = await readEvents(await handler(chatRequest()));
-    expect(events.at(-1)).toMatchObject({ type: 'done', retryable: true });
-    const out = logged().join('\n');
-    expect(out).toContain('"step":"finish"');
-    expect(out).not.toContain('secret db text');
-  });
-
   it.each([
     ['throws', async () => { throw new Error('boom'); }],
     ['returns without done', async () => {}],
@@ -489,7 +462,7 @@ describe('logging', () => {
 });
 
 describe('portability', () => {
-  it.each(['request.ts', 'sse.ts', 'handler.ts'])('%s uses no Deno globals, no node: imports and no console', (file) => {
+  it.each(['request.ts', 'sse.ts', 'handler.ts', 'spend.ts', 'turn.ts', 'util.ts'])('%s uses no Deno globals, no node: imports and no console', (file) => {
     const text = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
     const src = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, ''); // comments may talk about Deno
     expect(src).not.toMatch(/\bDeno\b/);

@@ -2,12 +2,16 @@
 // specific (database, Anthropic client, clock, secrets) is injected through `Deps` (wired in deps.ts / index.ts, Task 6.3).
 //
 // Task 6.1 owns: CORS and origin, method, body validation, client identity (hashed IP), message checks and admission
-// (`beginTurn`), and the SSE response. Task 6.2 owns what happens after admission, behind the `runAdmittedTurn` seam below.
+// (`beginTurn`), and the SSE response. Task 6.2 owns what happens after admission (turn.ts: spend, model call, persistence).
 import type Anthropic from '@anthropic-ai/sdk';
 import { LIMITS, log } from '@portfolio/shared/chat';
 import type { ChatEvent, CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import { clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest } from './request.ts';
 import { createSseWriter } from './sse.ts';
+import { releaseLock, runAdmittedTurn } from './turn.ts';
+import { errorKind } from './util.ts';
+
+export { runAdmittedTurn };
 
 export type BeginTurnResult =
   | { allowed: true; visitorMessages: number; nudge: boolean; versionId: string; history: StoredTurn[] }
@@ -88,38 +92,11 @@ export type AdmittedTurn = {
 
 export type TurnRunner = (ctx: AdmittedTurn) => Promise<void>;
 
-/**
- * SEAM FOR TASK 6.2. Replace this body with the real flow (reserve spend, `runChatTurn`, persistence, notices, `done`).
- * The 6.1 stub never fabricates an answer: it tells the visitor the assistant is unavailable (retryable) and does not
- * touch the model, the spend ledger or the history, and releases the in-flight lock first. The heartbeat is already running when the runner is called; the
- * handler closes the stream after the runner returns, and if the runner returns or throws without sending `done` the
- * handler sends `unavailable` + `done` itself.
- */
-export const runAdmittedTurn: TurnRunner = async (ctx) => {
-  await releaseLock(ctx.db, ctx.sessionId);
-  ctx.send({ type: 'notice', kind: 'unavailable' });
-  ctx.send({ type: 'done', complete: false, retryable: true, visitorMessages: ctx.visitorMessages });
-};
-
-/** Releases the session's in-flight lock (`finish` is idempotent). A failure is logged by step only: it must never block the answer. */
-async function releaseLock(db: ChatDb, sessionId: string): Promise<void> {
-  try {
-    await db.finish(sessionId);
-  } catch (err) {
-    log('chat.db_error', { step: 'finish', kind: errorKind(err) });
-  }
-}
-
 // What a browser needs for a JSON POST from the site. With verify_jwt = false the web app sends plain fetch with
 // `content-type` only; the Supabase client headers are tolerated so switching to `functions.invoke` cannot break CORS.
 const ALLOW_METHODS = 'POST, OPTIONS';
 const ALLOW_HEADERS = 'content-type, authorization, apikey, x-client-info';
 const PREFLIGHT_MAX_AGE_SECONDS = '86400';
-
-function errorKind(err: unknown): string {
-  const name = typeof err === 'object' && err !== null ? (err as { name?: unknown }).name : undefined;
-  return typeof name === 'string' && /^[\w.:-]{1,64}$/.test(name) ? name : 'unknown';
-}
 
 export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn): (req: Request) => Promise<Response> {
   if (!deps.env.IP_HASH_SALT) throw new Error('IP_HASH_SALT must be set: an unsalted IP hash can be reversed');

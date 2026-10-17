@@ -31,7 +31,7 @@ export function makeFakeDb(overrides: Partial<ChatDb> = {}, begin: BeginTurnResu
   };
   const db: ChatDb = {
     beginTurn: rec('beginTurn', async () => (typeof begin === 'function' ? begin() : begin)),
-    docs: rec('docs', async (versionId: string): Promise<CorpusDoc[]> => [{ slug: `doc-${versionId}` } as unknown as CorpusDoc]),
+    docs: rec('docs', async (): Promise<CorpusDoc[]> => testDocs()),
     saveTurn: rec('saveTurn', async () => {}),
     reserve: rec('reserve', async () => 'reservation-1'),
     settle: rec('settle', async () => {}),
@@ -59,9 +59,8 @@ export function chatRequest(
   return new Request('https://proj.supabase.co/functions/v1/chat', init);
 }
 
-/** Reads an SSE response to the end; every `data:` frame must be a valid ChatEvent (the shared schema). */
-export async function readEvents(res: Response): Promise<{ events: ChatEvent[]; comments: string[]; raw: string }> {
-  const raw = await res.text();
+/** Parses raw SSE text; every `data:` frame must be a valid ChatEvent (the shared schema). */
+export function parseSse(raw: string): { events: ChatEvent[]; comments: string[]; raw: string } {
   const events: ChatEvent[] = [];
   const comments: string[] = [];
   for (const frame of raw.split('\n\n').filter(Boolean)) {
@@ -70,4 +69,115 @@ export async function readEvents(res: Response): Promise<{ events: ChatEvent[]; 
     else throw new Error(`unexpected SSE frame: ${frame}`);
   }
   return { events, comments, raw };
+}
+
+/** Reads an SSE response to the end; every `data:` frame must be a valid ChatEvent (the shared schema). */
+export async function readEvents(res: Response): Promise<{ events: ChatEvent[]; comments: string[]; raw: string }> {
+  return parseSse(await res.text());
+}
+
+// ---- Task 6.2: a fake model and a small corpus -------------------------------------------------------------------------
+
+type Raw = Record<string, unknown>;
+
+const FM_PROFILE = { type: 'profile', title: 'Profile', name: 'Alex', tagline: 'Engineer', email: 'alex@example.com', links: { github: 'https://github.com/alex', linkedin: 'https://linkedin.com/in/alex' }, example_questions: ['a', 'b', 'c'] };
+
+/** Four documents (the recorded fixtures cite document_index 0 and 3); slugs sort in this order. */
+export function testDocs(): CorpusDoc[] {
+  const mk = (slug: string, body: string, frontmatter: Record<string, unknown>) =>
+    ({ slug, type: frontmatter.type, title: String(frontmatter.title), url: null, frontmatter, body }) as unknown as CorpusDoc;
+  return [
+    mk('a-profile', 'Alex builds web products.', FM_PROFILE),
+    mk('b-experience', 'Alex worked at Acme.', { type: 'experience', title: 'Acme', company: 'Acme', role: 'Engineer', start: '2023-01', end: null, anchor: 'acme', summary: 'Led the Wishlists migration' }),
+    mk('c-skills', 'TypeScript and React.', { type: 'skills', title: 'Skills', groups: [{ name: 'Languages', items: ['TypeScript'] }] }),
+    mk('d-how-i-work', 'Alex works in small steps.', { type: 'how-i-work', title: 'How I work' }),
+  ];
+}
+
+export type Step = Raw | { wait: Promise<void> } | { throw: unknown };
+const isWait = (s: Step): s is { wait: Promise<void> } => 'wait' in s;
+const isThrow = (s: Step): s is { throw: unknown } => 'throw' in s;
+
+export type FakeModel = {
+  client: Deps['anthropic'];
+  /** Every `stream(request, options)` call. */
+  calls: { request: Record<string, unknown>; signal: AbortSignal | undefined }[];
+  /** Number of times the SDK stream's `abort()` was called. */
+  aborts(): number;
+};
+
+/**
+ * A fake `client.beta.messages.stream`: replays `steps` (raw API events, a `{ wait }` stall, or a `{ throw }` failure). Like the
+ * real SDK, aborting the passed signal rejects a pending wait.
+ */
+export function fakeModel(steps: Step[] | ((n: number) => Step[])): FakeModel {
+  const calls: FakeModel['calls'] = [];
+  let aborts = 0;
+  const client = {
+    beta: {
+      messages: {
+        stream: (request: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
+          const signal = options?.signal;
+          const mine = typeof steps === 'function' ? steps(calls.length) : steps;
+          calls.push({ request, signal });
+          const abortErr = Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' });
+          return {
+            abort: () => {
+              aborts++;
+            },
+            async *[Symbol.asyncIterator]() {
+              const gone = new Promise<never>((_, reject) => {
+                if (signal?.aborted) reject(abortErr);
+                signal?.addEventListener('abort', () => reject(abortErr), { once: true });
+              });
+              gone.catch(() => undefined);
+              for (const step of mine) {
+                if (signal?.aborted) throw abortErr;
+                if (isWait(step)) await Promise.race([step.wait, gone]);
+                else if (isThrow(step)) throw step.throw;
+                else yield step;
+              }
+            },
+          };
+        },
+      },
+    },
+  } as unknown as Deps['anthropic'];
+  return { client, calls, aborts: () => aborts };
+}
+
+export type AnswerOpts = {
+  text?: string[];
+  /** document_index of a citation attached to the text block (none by default). */
+  cite?: number;
+  handoff?: string;
+  stopReason?: string;
+  usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens: number };
+  /** Extra fields on the final message_delta usage (e.g. `iterations`). */
+  deltaUsage?: Raw;
+};
+
+/** A complete raw answer stream (message_start .. message_stop). Slice it to cut the stream short. */
+export function rawAnswer(opts: AnswerOpts = {}): Raw[] {
+  const text = opts.text ?? ['Alex worked at Acme.'];
+  const usage = opts.usage ?? { input_tokens: 100, cache_creation_input_tokens: 2000, output_tokens: 50 };
+  const events: Raw[] = [
+    { type: 'message_start', message: { role: 'assistant', content: [], usage: { input_tokens: usage.input_tokens ?? 0, cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0, cache_read_input_tokens: usage.cache_read_input_tokens ?? 0, output_tokens: 4 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    ...text.map((t) => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } })),
+  ];
+  if (opts.cite !== undefined) events.push({ type: 'content_block_delta', index: 0, delta: { type: 'citations_delta', citation: { type: 'char_location', cited_text: 'Worked as Engineer at Acme.', document_index: opts.cite } } });
+  events.push({ type: 'content_block_stop', index: 0 });
+  if (opts.handoff !== undefined) {
+    events.push(
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't1', name: 'offer_handoff', input: {} } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ reason: opts.handoff }) } },
+      { type: 'content_block_stop', index: 1 },
+    );
+  }
+  events.push(
+    { type: 'message_delta', delta: { stop_reason: opts.stopReason ?? (opts.handoff === undefined ? 'end_turn' : 'tool_use') }, usage: { ...usage, ...opts.deltaUsage } },
+    { type: 'message_stop' },
+  );
+  return events;
 }

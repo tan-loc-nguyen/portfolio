@@ -7,7 +7,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "check:deno": "deno check --no-lock --config ../../supabase/functions/chat/deno.json ../../supabase/functions/chat/handler.ts ../../supabase/functions/chat/request.ts ../../supabase/functions/chat/sse.ts"
+    "check:deno": "deno check --no-lock --config ../../supabase/functions/chat/deno.json ../../supabase/functions/chat/handler.ts ../../supabase/functions/chat/request.ts ../../supabase/functions/chat/sse.ts ../../supabase/functions/chat/spend.ts ../../supabase/functions/chat/turn.ts ../../supabase/functions/chat/util.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.8.0",

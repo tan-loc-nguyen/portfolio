@@ -1,0 +1,622 @@
+// Task 6.2: the admitted turn end to end through the real handler: spend, the model call, streaming, persistence, failures.
+// Every SSE event any test reads is parsed with ChatEventSchema (readEvents / parseSse).
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+import { CHAT_CONFIG, CHAT_MODEL, LIMITS, buildMessagesRequest, costUsd, estimateTokens, SYSTEM_PROMPT, worstCaseUsd } from '@portfolio/shared/chat';
+import type { ChatEvent, StoredTurn } from '@portfolio/shared/chat';
+import { createHandler } from './handler.ts';
+import type { BeginTurnResult, Deps } from './handler.ts';
+import { ADMITTED, SESSION, TEST_ENV, VERSION, chatRequest, fakeModel, makeFakeDb, parseSse, rawAnswer, readEvents, testDocs } from './testkit.ts';
+import type { FakeDb, Step } from './testkit.ts';
+
+const ADMIT = ADMITTED as Extract<BeginTurnResult, { allowed: true }>; // the testkit default is admitted
+const NOW = new Date('2026-11-17T10:00:00.000Z');
+const TODAY = '2026-11-17';
+const fixture = (name: string): Step[] => JSON.parse(readFileSync(new URL(`../../../packages/shared/src/chat/__fixtures__/${name}.json`, import.meta.url), 'utf8')) as Step[];
+const never = new Promise<void>(() => undefined);
+
+function setup(o: { db?: FakeDb; steps?: Step[] | ((n: number) => Step[]); begin?: BeginTurnResult | (() => BeginTurnResult); now?: () => Date } = {}) {
+  const db = o.db ?? makeFakeDb({}, o.begin ?? ADMITTED);
+  const model = fakeModel(o.steps ?? rawAnswer({ cite: 0 }));
+  const deps: Deps = { db, anthropic: model.client, now: o.now ?? (() => NOW), env: TEST_ENV };
+  return { db, model, handler: createHandler(deps) };
+}
+
+let logSpy: MockInstance<typeof console.log>;
+beforeEach(() => {
+  logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+const logged = () => logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+
+const shape = (events: ChatEvent[]) =>
+  events.map((e) => (e.type === 'notice' ? `notice:${e.kind}` : e.type === 'handoff' ? `handoff:${e.reason}` : e.type));
+const textOf = (events: ChatEvent[]) => events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('');
+const doneOf = (events: ChatEvent[]) => events.at(-1) as Extract<ChatEvent, { type: 'done' }>;
+const methods = (db: FakeDb) => db.calls.map((c) => c.method);
+const saved = (db: FakeDb) => db.calls.filter((c) => c.method === 'saveTurn').map((c) => c.args[1] as StoredTurn & { versionId: string; complete: boolean });
+const settleArgs = (db: FakeDb) => db.calls.filter((c) => c.method === 'settle').map((c) => c.args as [string, number]);
+const reservedAmount = (db: FakeDb) => db.calls.find((c) => c.method === 'reserve')?.args[0] as number;
+
+/** Exactly one settle-or-release per successful reservation, never with a null/empty id; none without a reservation. */
+function expectLedgerOnce(db: FakeDb, opts: { reserved?: boolean } = {}) {
+  const reserved = opts.reserved ?? true;
+  expect(db.count('settle') + db.count('release'), 'settle + release calls').toBe(reserved ? 1 : 0);
+  for (const c of db.calls.filter((x) => x.method === 'settle' || x.method === 'release')) expect(typeof c.args[0] === 'string' && c.args[0] !== '').toBe(true);
+}
+
+const expectSettledAt = (db: FakeDb, usd: number) => {
+  const [[id, amount]] = settleArgs(db) as [[string, number]];
+  expect(id).toBe('reservation-1');
+  expect(amount).toBeGreaterThanOrEqual(usd);
+  expect(amount).toBeLessThan(usd + 2e-6);
+};
+
+describe('a successful turn', () => {
+  it('streams the recorded cited answer, settles at the computed cost, saves the user and assistant turn, finishes, then sends done last', async () => {
+    const { handler, db, model } = setup({ steps: fixture('cited-answer'), begin: { ...ADMIT, visitorMessages: 3 } });
+    const { events, raw } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: 'What was the role at Acme?' })));
+    expect(shape(events).filter((t) => t !== 'text' && t !== 'citation')).toEqual(['done']);
+    expect(events.some((e) => e.type === 'citation')).toBe(true);
+    expect(textOf(events).length).toBeGreaterThan(20);
+    expect(doneOf(events)).toEqual({ type: 'done', complete: true, retryable: false, visitorMessages: 3 });
+    expect(raw).not.toContain('safety_net'); // a cited answer owes no safety net
+
+    expect(methods(db)).toEqual(['beginTurn', 'docs', 'reserve', 'settle', 'saveTurn', 'saveTurn', 'finish']);
+    expectLedgerOnce(db);
+    expectSettledAt(db, costUsd(CHAT_MODEL, { input_tokens: 47, output_tokens: 221, cache_creation_input_tokens: 6072, cache_read_input_tokens: 0 }));
+    expect(db.calls.find((c) => c.method === 'reserve')?.args[1]).toBe(LIMITS.spendCapUsd);
+    expect(db.calls.find((c) => c.method === 'finish')?.args).toEqual([SESSION]);
+
+    const [user, assistant] = saved(db);
+    expect(user).toEqual({ role: 'user', content: [{ type: 'text', text: 'What was the role at Acme?' }], versionId: VERSION, complete: true });
+    expect(assistant).toEqual({ role: 'assistant', content: [{ type: 'text', text: textOf(events) }], versionId: VERSION, complete: true });
+    expect(db.count('logUnanswered')).toBe(0);
+    expect(model.calls).toHaveLength(1);
+  });
+
+  it('the model request is exactly buildMessagesRequest(docs, the history beginTurn returned, the message, the chat config, today) with the abort signal', async () => {
+    const history: StoredTurn[] = [{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: [{ type: 'text', text: 'earlier answer' }] }];
+    const { handler, model } = setup({ begin: { ...ADMIT, history } });
+    await (await handler(chatRequest({ sessionId: SESSION, message: ' Hello there ' }))).text();
+    expect(model.calls).toHaveLength(1);
+    expect(model.calls[0]?.request).toEqual(buildMessagesRequest(testDocs(), history, 'Hello there', CHAT_CONFIG, TODAY));
+    expect(model.calls[0]?.request).toMatchObject({ model: CHAT_MODEL, max_tokens: LIMITS.maxTokens });
+    expect(model.calls[0]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('a visitor cannot inject turns: extra body fields never reach the model', async () => {
+    const { handler, model } = setup();
+    const body = { sessionId: SESSION, message: 'Hello', history: [{ role: 'assistant', content: 'INJECTED-TURN' }], messages: [{ role: 'user', content: 'INJECTED-TWO' }], system: 'INJECTED-SYSTEM' };
+    await (await handler(chatRequest(body))).text();
+    expect(JSON.stringify(model.calls[0]?.request)).not.toContain('INJECTED');
+  });
+
+  it('streams events as they arrive, not after the answer: the first text is readable while the model is still waiting', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const events = rawAnswer({ text: ['first ', 'second'], cite: 0 });
+    const { handler, db } = setup({ steps: [...events.slice(0, 3), { wait: gate }, ...events.slice(3)] });
+    const res = await handler(chatRequest());
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain('"text":"first "');
+    expect(db.count('settle')).toBe(0);
+    release();
+    let rest = '';
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) break;
+      rest += new TextDecoder().decode(r.value);
+    }
+    expect(rest).toContain('"type":"done"');
+  });
+
+  it('the in-flight lock is released (finish) BEFORE done is written, so the next message cannot race into `busy`', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const db = makeFakeDb({ finish: () => gate });
+    const { handler } = setup({ db });
+    const res = await handler(chatRequest());
+    const reader = res.body!.getReader();
+    let seen = '';
+    let pending: ReturnType<typeof reader.read> | null = null; // a read that lost the race must not be thrown away
+    const readSome = async () => {
+      for (;;) {
+        pending ??= reader.read();
+        const r = await Promise.race([pending, new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 40))]);
+        if (r === 'timeout') return;
+        pending = null;
+        if (r.done) return;
+        seen += new TextDecoder().decode(r.value);
+      }
+    };
+    await readSome();
+    expect(db.count('finish')).toBe(1);
+    expect(seen).toContain('"type":"text"');
+    expect(seen).not.toContain('"type":"done"');
+    release();
+    await readSome();
+    expect(seen).toContain('"type":"done"');
+  });
+
+  it('reserves at least the worst case of DOUBLE the naive token estimate (citations make documents cost ~1.6x len/3)', async () => {
+    const { handler, db } = setup();
+    await (await handler(chatRequest({ sessionId: SESSION, message: 'Hello' }))).text();
+    const naiveText = SYSTEM_PROMPT + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
+    const naive = worstCaseUsd(CHAT_MODEL, estimateTokens(naiveText), LIMITS.maxTokens);
+    const doubled = worstCaseUsd(CHAT_MODEL, estimateTokens(naiveText) * 2, LIMITS.maxTokens);
+    expect(reservedAmount(db)).toBeGreaterThan(naive);
+    expect(reservedAmount(db)).toBeGreaterThanOrEqual(doubled);
+  });
+
+  it('a safety-net handoff (a finished answer with no citation) reaches the client and does not log an unanswered question', async () => {
+    const { handler, db } = setup({ steps: rawAnswer({ text: ['Hello! Ask me about Tan.'] }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'handoff:safety_net', 'done']);
+    expect(db.count('logUnanswered')).toBe(0);
+  });
+});
+
+describe('persistence (D30) and the unanswered log (D17)', () => {
+  it('stores the visitor text and the answer PII-redacted; the visitor still sees the raw answer and the model got the raw question', async () => {
+    const { handler, db, model } = setup({ steps: rawAnswer({ text: ['Write to bob@example.com or call +1 415 555 2671.'], cite: 0 }) });
+    const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: 'Reach me at carol@example.org or +44 20 7946 0958' })));
+    expect(textOf(events)).toContain('bob@example.com');
+    const [user, assistant] = saved(db);
+    const userText = JSON.stringify(user?.content);
+    expect(userText).toContain('[email]');
+    expect(userText).toContain('[phone]');
+    expect(userText).not.toContain('carol@example.org');
+    expect(userText).not.toContain('7946');
+    const assistantText = JSON.stringify(assistant?.content);
+    expect(assistantText).toContain('[email]');
+    expect(assistantText).not.toContain('bob@example.com');
+    expect(JSON.stringify(model.calls[0]?.request)).toContain('carol@example.org');
+    expect(logged()).not.toContain('carol@example.org');
+  });
+
+  it('not_in_corpus handoff: logUnanswered(session, redacted question, version) after the turn is saved', async () => {
+    const { handler, db } = setup({ steps: fixture('handoff') });
+    const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: 'Did Alex work at Google? Mail me: dan@example.com' })));
+    expect(events.some((e) => e.type === 'handoff' && e.reason === 'not_in_corpus')).toBe(true);
+    expect(methods(db)).toEqual(['beginTurn', 'docs', 'reserve', 'settle', 'saveTurn', 'saveTurn', 'logUnanswered', 'finish']);
+    expect(db.calls.find((c) => c.method === 'logUnanswered')?.args).toEqual([SESSION, 'Did Alex work at Google? Mail me: [email]', VERSION]);
+    expectLedgerOnce(db);
+  });
+
+  it('the unanswered question is truncated to the max message length AFTER redaction (redaction can lengthen it)', async () => {
+    const { handler, db } = setup({ steps: fixture('handoff') });
+    const message = 'x@y.zz '.repeat(70).trim(); // 489 code points; "[email]" is one character longer than "x@y.zz"
+    expect([...message].length).toBeLessThanOrEqual(LIMITS.maxMessageChars);
+    await (await handler(chatRequest({ sessionId: SESSION, message }))).text();
+    const question = db.calls.find((c) => c.method === 'logUnanswered')?.args[1] as string;
+    expect([...question].length).toBeLessThanOrEqual(LIMITS.maxMessageChars);
+    expect([...question].length).toBe(LIMITS.maxMessageChars);
+    expect(question).not.toContain('@');
+  });
+
+  it.each([
+    ['judgement', rawAnswer({ cite: 0, handoff: 'judgement' })],
+    ['contact_request', rawAnswer({ cite: 0, handoff: 'contact_request' })],
+    ['safety_net', rawAnswer({ text: ['Hi'] })],
+    ['no handoff', rawAnswer({ cite: 0 })],
+  ])('%s: nothing is logged as unanswered', async (_n, steps) => {
+    const { handler, db } = setup({ steps });
+    await (await handler(chatRequest())).text();
+    expect(db.count('logUnanswered')).toBe(0);
+  });
+
+  it('an incomplete answer is saved with complete:false (partial text) and a finished answer with complete:true', async () => {
+    const events = rawAnswer({ text: ['partial ', 'text'] });
+    const { handler, db } = setup({ steps: [...events.slice(0, 4), { throw: new Error('socket hang up') }] });
+    await (await handler(chatRequest())).text();
+    const [user, assistant] = saved(db);
+    expect(user?.complete).toBe(true);
+    expect(assistant).toMatchObject({ role: 'assistant', complete: false, content: [{ type: 'text', text: 'partial text' }] });
+  });
+
+  it('an answer with no text is still saved (content [], complete false) so the question is dropped from replayed history', async () => {
+    const { handler, db } = setup({ steps: [{ throw: new Error('boom') }] });
+    await (await handler(chatRequest())).text();
+    expect(saved(db).map((t) => [t.role, t.complete, t.content])).toEqual([['user', true, [{ type: 'text', text: 'Hello' }]], ['assistant', false, []]]);
+  });
+
+  it('saveTurn failing after a full answer: the visitor still gets every word and done.complete:true; logged by step; the lock is released', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ saveTurn: async () => { throw new Error('secret db text'); } }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(textOf(events)).toBe('Alex worked at Acme.');
+    expect(doneOf(events)).toMatchObject({ complete: true, retryable: false });
+    expect(shape(events)).not.toContain('notice:unavailable');
+    expect(logged()).toContain('"step":"save_turn"');
+    expect(logged()).not.toContain('secret db text');
+    expect(db.count('saveTurn')).toBe(1); // the assistant row is not written without its user row
+    expect(db.count('finish')).toBe(1);
+    expectLedgerOnce(db);
+  });
+
+  it('logUnanswered failing is logged and swallowed; the answer and the saved turn are kept', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ logUnanswered: async () => { throw new Error('nope'); } }), steps: fixture('handoff') });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: true });
+    expect(logged()).toContain('"step":"log_unanswered"');
+    expect(db.count('saveTurn')).toBe(2);
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('settle failing is swallowed and logged; the answer is kept and the turn is still saved', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ settle: async () => { throw new Error('secret db text'); } }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: true, retryable: false });
+    expect(logged()).toContain('"step":"settle"');
+    expect(db.count('settle')).toBe(1);
+    expect(db.count('saveTurn')).toBe(2);
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('a failing finish is logged and swallowed; done still follows', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ finish: async () => { throw new Error('secret db text'); } }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: true });
+    expect(logged()).toContain('"step":"finish"');
+    expect(db.count('finish')).toBe(1);
+  });
+});
+
+describe('failures before the model call (D32): unavailable, no model call', () => {
+  it.each([
+    ['docs', { docs: async () => { throw new Error('db down'); } }],
+    ['docs (empty corpus)', { docs: async () => [] }],
+    ['reserve', { reserve: async () => { throw new Error('db down'); } }],
+  ])('%s fails -> unavailable + retryable done, no model call, nothing settled', async (step, overrides) => {
+    const { handler, db, model } = setup({ db: makeFakeDb(overrides) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events).toEqual([{ type: 'notice', kind: 'unavailable' }, { type: 'done', complete: false, retryable: true, visitorMessages: 1 }]);
+    expect(model.calls).toHaveLength(0);
+    expect(db.count('saveTurn')).toBe(0);
+    expectLedgerOnce(db, { reserved: false });
+    expect(db.count('finish')).toBe(1);
+    expect(logged()).toContain('"chat.db_error"');
+    expect(logged()).toContain(`"step":"${step.split(' ')[0]}"`);
+    expect(logged()).not.toContain('db down');
+  });
+
+  it('reserve returning null -> notice spend_cap then done{complete:false, retryable:false}; no model call, no turn saved, lock released', async () => {
+    const { handler, db, model } = setup({ db: makeFakeDb({ reserve: async () => null }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events).toEqual([{ type: 'notice', kind: 'spend_cap' }, { type: 'done', complete: false, retryable: false, visitorMessages: 1 }]);
+    expect(model.calls).toHaveLength(0);
+    expect(db.count('saveTurn')).toBe(0);
+    expectLedgerOnce(db, { reserved: false });
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('the nudge is not sent when the turn failed before the model', async () => {
+    const { handler } = setup({ db: makeFakeDb({ reserve: async () => null }, { ...ADMIT, nudge: true, visitorMessages: 6 }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['notice:spend_cap', 'done']);
+  });
+});
+
+describe('an incomplete model result (timeout, refusal, error, abort)', () => {
+  it('partial text then a thrown stream error: the partial text, notice unavailable, done complete:false retryable:true; settled once at the RESERVED amount (usage not final)', async () => {
+    const events = rawAnswer({ text: ['Alex ', 'worked ', 'at Acme'] });
+    const { handler, db } = setup({ steps: [...events.slice(0, 5), { throw: new Error('socket hang up secret-xyz') }] });
+    const out = await readEvents(await handler(chatRequest()));
+    expect(shape(out.events)).toEqual(['text', 'text', 'text', 'notice:unavailable', 'done']);
+    expect(textOf(out.events)).toBe('Alex worked at Acme');
+    expect(doneOf(out.events)).toEqual({ type: 'done', complete: false, retryable: true, visitorMessages: 1 });
+    expect(methods(db).filter((m) => m === 'settle' || m === 'release')).toEqual(['settle']);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+    expect(logged()).not.toContain('secret-xyz');
+    expect(db.count('finish')).toBe(1);
+    expect(saved(db)[1]).toMatchObject({ complete: false });
+  });
+
+  it('a stream that dies before message_start (usage null) settles at the reserved amount; it never releases', async () => {
+    const { handler, db } = setup({ steps: [{ throw: Object.assign(new Error('overloaded'), { status: 529 }) }] });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['notice:unavailable', 'done']);
+    expect(db.count('release')).toBe(0);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+  });
+
+  it('an incomplete answer whose usage IS final (max_tokens) settles at the computed cost', async () => {
+    const usage = { input_tokens: 100, cache_creation_input_tokens: 2000, output_tokens: 4096 };
+    const { handler, db } = setup({ steps: rawAnswer({ usage, stopReason: 'max_tokens', cite: 0 }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events).slice(-2)).toEqual(['notice:unavailable', 'done']);
+    expect(doneOf(events)).toMatchObject({ complete: false, retryable: true });
+    expectSettledAt(db, costUsd(CHAT_MODEL, usage));
+    expect(settleArgs(db)[0]?.[1]).toBeLessThan(reservedAmount(db));
+  });
+
+  it('a fallback model involved: the cost is unknown, settle at the reserved amount even though usage is final', async () => {
+    const { handler, db } = setup({ steps: rawAnswer({ cite: 0, deltaUsage: { iterations: [{ type: 'message' }, { type: 'fallback_message' }] } }) });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: true });
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+  });
+
+  it('a computed cost ABOVE the reservation is settled at the computed cost', async () => {
+    const usage = { input_tokens: 100, output_tokens: 5_000_000 };
+    const { handler, db } = setup({ steps: rawAnswer({ usage, cite: 0 }) });
+    await (await handler(chatRequest())).text();
+    const computed = costUsd(CHAT_MODEL, usage);
+    expect(computed).toBeGreaterThan(reservedAmount(db));
+    expectSettledAt(db, computed);
+  });
+
+  it('a handoff already streamed does not suppress unavailable; done.complete is the model result', async () => {
+    const events = rawAnswer({ cite: 0, handoff: 'judgement' });
+    const cut = events.filter((e) => e.type !== 'message_stop'); // the stream ended without message_stop
+    const { handler } = setup({ steps: cut });
+    const { events: out } = await readEvents(await handler(chatRequest()));
+    expect(shape(out)).toContain('handoff:judgement');
+    expect(shape(out).slice(-2)).toEqual(['notice:unavailable', 'done']);
+    expect(doneOf(out)).toMatchObject({ complete: false, retryable: true });
+  });
+
+  it('a model idle timeout (30 s of silence) ends the turn as incomplete and settles at the reserved amount', async () => {
+    vi.useFakeTimers();
+    const events = rawAnswer();
+    const { handler, db } = setup({ steps: [...events.slice(0, 3), { wait: never }] });
+    const res = await handler(chatRequest());
+    const textPromise = res.text();
+    await vi.advanceTimersByTimeAsync(LIMITS.modelIdleTimeoutMs + 2 * LIMITS.heartbeatMs);
+    const { events: out, comments } = parseSse(await textPromise);
+    expect(shape(out).slice(-2)).toEqual(['notice:unavailable', 'done']);
+    expect(comments.length).toBeGreaterThan(0); // pings while it waited
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+    expect(db.count('finish')).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('nudge (D16 case 2b) and event order', () => {
+  it('the 6th message: text/citation -> nudge -> done, the nudge after the answer', async () => {
+    const { handler } = setup({ begin: { ...ADMIT, visitorMessages: LIMITS.nudgeAt, nudge: true } });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'citation', 'notice:nudge', 'done']);
+    expect(doneOf(events).visitorMessages).toBe(LIMITS.nudgeAt);
+  });
+
+  it('the 7th message: no nudge', async () => {
+    const { handler } = setup({ begin: { ...ADMIT, visitorMessages: LIMITS.nudgeAt + 1, nudge: false } });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'citation', 'done']);
+  });
+
+  it('on a failed 6th answer the order is nudge -> unavailable -> done, and retryable follows unavailable only', async () => {
+    const { handler } = setup({ steps: [...rawAnswer().slice(0, 3), { throw: new Error('x') }], begin: { ...ADMIT, visitorMessages: 6, nudge: true } });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'notice:nudge', 'notice:unavailable', 'done']);
+    expect(doneOf(events)).toMatchObject({ complete: false, retryable: true });
+  });
+
+  it('done is the only last event: nothing (citation, handoff, notice) follows it', async () => {
+    for (const steps of [rawAnswer({ cite: 0, handoff: 'contact_request' }), fixture('cited-answer'), fixture('handoff'), rawAnswer({ text: ['Hi'] })]) {
+      const { handler } = setup({ steps });
+      const { events } = await readEvents(await handler(chatRequest()));
+      expect(events.filter((e) => e.type === 'done')).toHaveLength(1);
+      expect(events.at(-1)?.type).toBe('done');
+    }
+  });
+});
+
+describe('client disconnect (D12, D32)', () => {
+  const partial = () => {
+    const events = rawAnswer({ text: ['Alex ', 'worked '] });
+    return [...events.slice(0, 4), { wait: never }];
+  };
+
+  it.each(['reader cancel', 'request signal'])('%s mid-answer: the model call is aborted, the partial turn is settled once and saved incomplete, finish runs once', async (how) => {
+    const requestAbort = new AbortController();
+    const { handler, db, model } = setup({ steps: partial() });
+    const res = await handler(chatRequest(undefined, { signal: requestAbort.signal }));
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain('"text":"Alex "');
+    if (how === 'reader cancel') await reader.cancel();
+    else requestAbort.abort();
+    await vi.waitFor(() => expect(db.count('finish')).toBe(1));
+    expect(model.calls[0]?.signal?.aborted).toBe(true);
+    expect(methods(db).filter((m) => m === 'settle' || m === 'release')).toEqual(['settle']);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]); // usage was not final: the reservation
+    expect(saved(db)[1]).toMatchObject({ role: 'assistant', complete: false, content: [{ type: 'text', text: 'Alex ' }] });
+    expect(logged()).toContain('"chat.client_abort"');
+    expectLedgerOnce(db);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(db.count('finish')).toBe(1);
+  });
+
+  it('after a reader cancel nothing more is written for that visitor (the rest of the answer is dropped, no error)', async () => {
+    let more!: () => void;
+    const gate = new Promise<void>((r) => (more = r));
+    const events = rawAnswer({ text: ['one ', 'two ', 'three'] });
+    const { handler, db } = setup({ steps: [...events.slice(0, 3), { wait: gate }, ...events.slice(3)] });
+    const res = await handler(chatRequest());
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    more(); // the model keeps talking after the visitor left
+    await vi.waitFor(() => expect(db.count('finish')).toBe(1));
+    expect(db.count('saveTurn')).toBe(2);
+    expectLedgerOnce(db);
+  });
+
+  it('an abort while docs are loading: no reservation, no model call, no turn saved, finish once', async () => {
+    const requestAbort = new AbortController();
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const db = makeFakeDb({ docs: async () => { await gate; return testDocs(); } });
+    const { handler, model } = setup({ db });
+    const res = await handler(chatRequest(undefined, { signal: requestAbort.signal }));
+    await vi.waitFor(() => expect(db.count('docs')).toBe(1));
+    requestAbort.abort();
+    open();
+    await res.text();
+    expect(model.calls).toHaveLength(0);
+    expect(db.count('reserve')).toBe(0);
+    expect(db.count('saveTurn')).toBe(0);
+    expect(db.count('finish')).toBe(1);
+    expectLedgerOnce(db, { reserved: false });
+  });
+
+  it('an abort while the reservation is in flight: the model is never called and the reservation is RELEASED once (provably never billed)', async () => {
+    const requestAbort = new AbortController();
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const db = makeFakeDb({ reserve: async () => { await gate; return 'res-9'; } });
+    const { handler, model } = setup({ db });
+    const res = await handler(chatRequest(undefined, { signal: requestAbort.signal }));
+    await vi.waitFor(() => expect(db.count('reserve')).toBe(1));
+    requestAbort.abort();
+    open();
+    await res.text();
+    expect(model.calls).toHaveLength(0);
+    expect(db.calls.filter((c) => c.method === 'release').map((c) => c.args)).toEqual([['res-9']]);
+    expect(db.count('settle')).toBe(0);
+    expect(db.count('saveTurn')).toBe(0);
+    expect(db.count('finish')).toBe(1);
+  });
+});
+
+describe('heartbeat (D32)', () => {
+  it('writes `: ping` comments while the model is silent for more than 5 s and stops them when the stream closes', async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const events = rawAnswer({ cite: 0 });
+    const { handler } = setup({ steps: [...events.slice(0, 2), { wait: gate }, ...events.slice(2)] });
+    const res = await handler(chatRequest());
+    const reader = res.body!.getReader();
+    await vi.advanceTimersByTimeAsync(LIMITS.heartbeatMs * 2 + 100);
+    let raw = '';
+    for (let i = 0; i < 2; i++) raw += new TextDecoder().decode((await reader.read()).value);
+    expect(raw.split(': ping\n\n').length - 1).toBeGreaterThanOrEqual(2);
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) break;
+      raw += new TextDecoder().decode(r.value);
+    }
+    const { events: out } = parseSse(raw);
+    expect(out.at(-1)?.type).toBe('done');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('every admitted path calls finish exactly once, and never for a request that was not admitted', () => {
+  it('a thrown error inside the turn: unavailable + done, finish once, nothing reserved', async () => {
+    let calls = 0;
+    const { handler, db } = setup({ now: () => { if (++calls > 1) throw new Error('clock exploded'); return NOW; } });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['notice:unavailable', 'done']);
+    expect(doneOf(events)).toMatchObject({ complete: false, retryable: true, visitorMessages: 1 });
+    expect(db.count('finish')).toBe(1);
+    expect(db.count('reserve')).toBe(0);
+    expect(logged()).not.toContain('clock exploded');
+  });
+
+  it.each([
+    ['empty message', { sessionId: SESSION, message: '  ' }, ADMITTED],
+    ['too long', { sessionId: SESSION, message: 'x'.repeat(501) }, ADMITTED],
+    ['busy', undefined, { allowed: false, notice: 'busy' } as const],
+    ['rate_limited', undefined, { allowed: false, notice: 'rate_limited' } as const],
+    ['session_limit', undefined, { allowed: false, notice: 'session_limit' } as const],
+    ['not_ready', undefined, { allowed: false, notice: 'not_ready' } as const],
+  ])('%s: finish is never called, nothing is reserved, the model is not called', async (_n, body, begin) => {
+    const { handler, db, model } = setup({ begin });
+    await (await handler(chatRequest(body))).text();
+    expect(db.count('finish')).toBe(0);
+    expect(db.count('reserve')).toBe(0);
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it('a beginTurn failure: finish is never called (the lock was never taken)', async () => {
+    const { handler, db } = setup({ db: makeFakeDb({ beginTurn: async () => { throw new Error('x'); } }) });
+    await (await handler(chatRequest())).text();
+    expect(db.count('finish')).toBe(0);
+  });
+
+  it('two overlapping requests for one session: the second gets `busy`, no model call, and does not call finish', async () => {
+    let n = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const events = rawAnswer({ cite: 0 });
+    const { handler, db, model } = setup({
+      steps: [...events.slice(0, 3), { wait: gate }, ...events.slice(3)],
+      begin: () => (n++ === 0 ? ADMITTED : { allowed: false, notice: 'busy' }),
+    });
+    const first = handler(chatRequest());
+    await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+    const second = await readEvents(await handler(chatRequest()));
+    expect(second.events).toEqual([{ type: 'notice', kind: 'busy' }, { type: 'done', complete: false, retryable: false, visitorMessages: 0 }]);
+    expect(model.calls).toHaveLength(1);
+    expect(db.count('finish')).toBe(0); // the first request still holds the lock
+    release();
+    const firstEvents = await readEvents(await first);
+    expect(doneOf(firstEvents.events)).toMatchObject({ complete: true });
+    expect(db.count('finish')).toBe(1);
+    expect(db.count('reserve')).toBe(1);
+    expectLedgerOnce(db);
+  });
+});
+
+describe('exactly one settle-or-release per reservation, on every path', () => {
+  const partialThrow = (): Step[] => [...rawAnswer().slice(0, 3), { throw: new Error('boom') }];
+  it.each<[string, Parameters<typeof setup>[0], boolean]>([
+    ['full answer', {}, true],
+    ['recorded cited answer', { steps: fixture('cited-answer') }, true],
+    ['recorded handoff answer', { steps: fixture('handoff') }, true],
+    ['partial then error', { steps: partialThrow() }, true],
+    ['immediate error', { steps: [{ throw: new Error('x') }] }, true],
+    ['model never starts streaming (idle stall ends by throw)', { steps: [{ throw: Object.assign(new Error('timeout'), { name: 'APIConnectionTimeoutError' }) }] }, true],
+    ['settle throws', { db: makeFakeDb({ settle: async () => { throw new Error('x'); } }) }, true],
+    ['saveTurn throws', { db: makeFakeDb({ saveTurn: async () => { throw new Error('x'); } }) }, true],
+    ['logUnanswered throws', { db: makeFakeDb({ logUnanswered: async () => { throw new Error('x'); } }), steps: fixture('handoff') }, true],
+    ['finish throws', { db: makeFakeDb({ finish: async () => { throw new Error('x'); } }) }, true],
+    ['spend cap', { db: makeFakeDb({ reserve: async () => null }) }, false],
+    ['reserve throws', { db: makeFakeDb({ reserve: async () => { throw new Error('x'); } }) }, false],
+    ['docs throws', { db: makeFakeDb({ docs: async () => { throw new Error('x'); } }) }, false],
+  ])('%s', async (_name, opts, reserved) => {
+    const { handler, db } = setup(opts);
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(events.at(-1)?.type).toBe('done');
+    expectLedgerOnce(db, { reserved });
+    expect(db.count('finish')).toBe(1);
+    expect(db.count('reserve')).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('logging', () => {
+  it('logs one chat.done per turn with the outcome and the settled cost, and never the question, the answer or an id', async () => {
+    const { handler } = setup({ steps: rawAnswer({ text: ['top-secret-answer'], cite: 0 }) });
+    await (await handler(chatRequest({ sessionId: SESSION, message: 'top-secret-question' }))).text();
+    const out = logged();
+    const lines = out.split('\n').filter((l) => l.includes('"chat.done"'));
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ event: 'chat.done', complete: true, inputTokens: 100, outputTokens: 50 });
+    expect(JSON.parse(lines[0]!).costUsd).toBeGreaterThan(0);
+    expect(out).not.toContain('top-secret');
+    expect(out).not.toContain('reservation-1');
+  });
+});
+
+describe('portability and storage rules', () => {
+  it.each(['spend.ts', 'turn.ts', 'util.ts'])('%s uses no Deno globals, no node: imports, no console, and never reads back an insert', (file) => {
+    const text = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+    const src = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+    expect(src).not.toMatch(/\bDeno\b/);
+    expect(src).not.toMatch(/from ['"]node:/);
+    expect(src).not.toMatch(/\bconsole\./);
+    expect(src).not.toMatch(/\.select\(/); // chat_messages is insert-only for the service role: never read an insert back
+    expect(src).not.toMatch(/^import (?!type)[^;]*@anthropic-ai\/sdk/m);
+  });
+});
