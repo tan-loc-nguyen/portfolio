@@ -1,0 +1,46 @@
+data: {"type":"text","text":"I don't have that in"}
+
+data: {"type":"text","text":" Tan's notes. The not"}
+
+data: {"type":"text","text":"es list"}
+
+data: {"type":"text","text":" two"}
+
+data: {"type":"text","text":" employ"}
+
+data: {"type":"text","text":"ers: "}
+
+data: {"type":"citation","n":1,"slug":"profile","anchor":"top","citedText":"Alex has about seven years of experience building web products with TypeScript, React, Node.js and PostgreSQL, currently at Acme (since January 2023) and before that at Globex (March 2019 to December 2022). "}
+
+data: {"type":"text","text":"Al"}
+
+data: {"type":"text","text":"ex has about seven years of exper"}
+
+data: {"type":"text","text":"ience building web products with Type"}
+
+data: {"type":"text","text":"Script, React, Node."}
+
+data: {"type":"text","text":"js and PostgreSQ"}
+
+data: {"type":"text","text":"L, currently at Acme"}
+
+data: {"type":"text","text":" (since January 2023) and"}
+
+data: {"type":"text","text":" before that at Globex (March"}
+
+data: {"type":"text","text":" 2019 to December 2"}
+
+data: {"type":"text","text":"022)."}
+
+data: {"type":"text","text":" N"}
+
+data: {"type":"text","text":"othing in"}
+
+data: {"type":"text","text":" the notes mentions Google"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"handoff","reason":"not_in_corpus"}
+
+data: {"type":"done","complete":true,"retryable":false,"visitorMessages":1}
+

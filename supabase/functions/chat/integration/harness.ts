@@ -1,0 +1,293 @@
+// TEST ONLY (Task 6.4): starts everything the chat integration suite and `pnpm record:sse` need, and always tears it down.
+//
+//   local Supabase (native stack) -> db reset -> fixture corpus seeded + activated -> fake Anthropic on a free port ->
+//   temp env file (os.tmpdir, mode 0600, outside the repo) -> `supabase functions serve chat --env-file <it>` -> ready.
+//
+// Plain Node, no workspace imports (runs under Vitest and under `node --import tsx`). Secrets (the local service key, the
+// random salt, the fake API key) live in memory and in the 0600 temp file only: never printed, never in an error message.
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFakeAnthropic } from './fakeAnthropic.ts';
+import type { FakeAnthropic } from './fakeAnthropic.ts';
+import { assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
+
+export const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+export const ALLOWED_ORIGIN = 'http://localhost:5173';
+const SUPABASE_BIN = join(REPO_ROOT, 'node_modules/.bin/supabase');
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Polls `check` until it returns a truthy value (no fixed sleeps in tests). */
+export async function waitFor<T>(what: string, check: () => Promise<T | false | null | undefined> | T | false | null | undefined, timeoutMs = 15_000, everyMs = 100): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(everyMs);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------- processes
+type RunResult = { code: number | null; stdout: string; stderr: string };
+
+function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+/** Local keys and JWTs look like this; anything echoed from a child process goes through here first. */
+export function scrub(text: string): string {
+  return text.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<jwt>').replace(/sb_(secret|publishable)_[\w-]+/g, '<key>');
+}
+
+function jsonFrom(text: string): Record<string, unknown> {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end < start) throw new Error('expected JSON on stdout');
+  return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+}
+
+// ------------------------------------------------------------------------------------------------------------ database
+/** Runs SQL as the database owner on the LOCAL stack (`supabase db query`, local by default) and returns the rows. TEST ONLY. */
+export async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
+  const result = await run(SUPABASE_BIN, ['db', 'query', '-o', 'json', query]);
+  if (result.code !== 0) throw new Error(`db query failed (exit ${result.code}): ${scrub(result.stderr || result.stdout).slice(-400)}`);
+  const match = /\{\s*"boundary"/.exec(result.stdout);
+  if (match === null) return [];
+  const parsed = jsonFrom(result.stdout.slice(match.index)) as { rows?: T[] };
+  return parsed.rows ?? [];
+}
+
+// --------------------------------------------------------------------------------------------------------------- stack
+export type Harness = {
+  /** `http://127.0.0.1:<port>`: the local Supabase API. */
+  apiUrl: string;
+  /** `<apiUrl>/functions/v1/chat` */
+  functionUrl: string;
+  fake: FakeAnthropic;
+  versionId: string;
+  /** Stops the function, the fake server, deletes the temp env file and stops the stack when this harness started it. Safe to call twice. */
+  stop(): Promise<void>;
+};
+
+async function stackRunning(): Promise<boolean> {
+  const result = await run(SUPABASE_BIN, ['status']);
+  if (result.code !== 0) return false;
+  try {
+    const status = jsonFrom(result.stdout);
+    return status['owner'] === 'reachable' && status['lifecycle'] === 'running';
+  } catch {
+    return false;
+  }
+}
+
+async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
+  const result = await run(SUPABASE_BIN, ['status', '--env']);
+  if (result.code !== 0) throw new Error('supabase status --env failed: is the local stack running?');
+  const env = jsonFrom(result.stdout);
+  const apiUrl = env['API_URL'];
+  const serviceKey = env['SERVICE_ROLE_KEY'];
+  if (typeof apiUrl !== 'string' || typeof serviceKey !== 'string') throw new Error('supabase status --env did not report API_URL and SERVICE_ROLE_KEY');
+  return { apiUrl, serviceKey };
+}
+
+/** SIGINT the whole process group (the CLI stops the function service on SIGINT), then SIGKILL if it lingers. */
+async function killGroup(child: ChildProcess): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      process.kill(-(child.pid as number), name);
+    } catch {
+      // already gone
+    }
+  };
+  signal('SIGINT');
+  await Promise.race([exited, sleep(10_000)]);
+  if (child.exitCode === null && child.signalCode === null) {
+    signal('SIGKILL');
+    await Promise.race([exited, sleep(3_000)]);
+  }
+}
+
+export type StartOptions = {
+  /** Host the fake Anthropic binds to and the function is told to call. Default 127.0.0.1 (the only kind the function accepts). */
+  fakeHost?: string;
+  /** Seconds to wait for the function to answer. Default 150 (the first start downloads/compiles). */
+  readyTimeoutSec?: number;
+  log?: (line: string) => void;
+};
+
+/** Starts the whole rig. On any failure everything already started is stopped before the error is rethrown. */
+export async function startHarness(options: StartOptions = {}): Promise<Harness> {
+  const log = options.log ?? (() => undefined);
+  const fakeHost = options.fakeHost ?? process.env['INTEGRATION_FAKE_HOST'] ?? '127.0.0.1';
+  let startedStack = false;
+  let fake: FakeAnthropic | undefined;
+  let serve: ChildProcess | undefined;
+  let envDir: string | undefined;
+  let stopped = false;
+  const output: string[] = [];
+
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    if (serve !== undefined) await killGroup(serve);
+    if (fake !== undefined) await fake.close();
+    if (envDir !== undefined) rmSync(envDir, { recursive: true, force: true });
+    if (startedStack) {
+      log('resetting and stopping the local stack (this run started it)');
+      await run('pnpm', ['--silent', 'db:reset']).catch(() => undefined);
+      await run('pnpm', ['--silent', 'db:stop']).catch(() => undefined);
+    }
+  };
+  const onExit = () => {
+    if (serve?.pid !== undefined) {
+      try {
+        process.kill(-serve.pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+    if (envDir !== undefined) rmSync(envDir, { recursive: true, force: true });
+  };
+  process.once('exit', onExit);
+
+  try {
+    // 1. Stack. `db:stop` at the end only when we are the ones who started it.
+    startedStack = !(await stackRunning());
+    if (startedStack) {
+      log('starting the local stack');
+      const started = await run('pnpm', ['--silent', 'db:start']);
+      if (started.code !== 0) throw new Error(`pnpm db:start failed (exit ${started.code}): ${scrub(started.stderr).slice(-400)}`);
+    }
+    log('resetting the database');
+    const reset = await run('pnpm', ['--silent', 'db:reset']);
+    if (reset.code !== 0) throw new Error(`pnpm db:reset failed (exit ${reset.code}): ${scrub(reset.stderr).slice(-400)}`);
+
+    // 2. Fixture corpus, active. The seed refuses anything but a loopback URL.
+    const { apiUrl, serviceKey } = await stackEnv();
+    assertLocalSupabaseUrl(apiUrl);
+    log('seeding the fixture corpus');
+    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT });
+
+    // 3. Fake Anthropic + the function's env file (os.tmpdir, 0600, never inside the repo).
+    fake = await startFakeAnthropic({ host: fakeHost });
+    envDir = mkdtempSync(join(tmpdir(), 'chat-it-'));
+    const envFile = join(envDir, 'chat.env');
+    // SUPABASE_* is not listed: `functions serve` supplies the URL and keys itself and skips such names in --env-file.
+    const lines = [
+      `IP_HASH_SALT=${randomBytes(24).toString('hex')}`,
+      `ALLOWED_ORIGINS=${ALLOWED_ORIGIN}`,
+      'ANTHROPIC_API_KEY=sk-ant-fake',
+      `ANTHROPIC_BASE_URL=${fake.baseUrl}`,
+    ];
+    writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+    chmodSync(envFile, 0o600);
+
+    // 4. The function, in its own process group so one signal stops the CLI and whatever it spawned.
+    log('serving the chat function');
+    serve = spawn('pnpm', ['--silent', 'supabase', 'functions', 'serve', 'chat', '--env-file', envFile], {
+      cwd: REPO_ROOT,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const collect = (chunk: Buffer) => {
+      output.push(...chunk.toString('utf8').split('\n').filter(Boolean));
+      if (output.length > 200) output.splice(0, output.length - 200);
+    };
+    serve.stdout?.on('data', collect);
+    serve.stderr?.on('data', collect);
+    let serveExit: number | null | undefined;
+    serve.once('exit', (code) => (serveExit = code));
+
+    const functionUrl = `${apiUrl}/functions/v1/chat`;
+    await waitFor(
+      'the chat function to answer',
+      async () => {
+        if (serveExit !== undefined) throw new Error(`functions serve exited early (code ${serveExit})`);
+        try {
+          const response = await fetch(functionUrl, {
+            method: 'POST',
+            headers: { origin: ALLOWED_ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '127.0.0.1' },
+            body: JSON.stringify({ sessionId: randomUUID(), message: '   ' }),
+            signal: AbortSignal.timeout(5_000),
+          });
+          return response.status === 200 && (await response.text()).includes('"empty"');
+        } catch {
+          return false;
+        }
+      },
+      (options.readyTimeoutSec ?? 150) * 1000,
+      500,
+    );
+    log('ready');
+    return { apiUrl, functionUrl, fake, versionId, stop };
+  } catch (error) {
+    const tail = scrub(output.slice(-25).join('\n'));
+    await stop();
+    process.removeListener('exit', onExit);
+    if (tail !== '') (error as Error).message += `\n--- last functions serve output ---\n${tail}`;
+    throw error;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------------- client
+export const randomIp = (): string => `10.${1 + Math.floor(Math.random() * 253)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 253)}`;
+
+export type ChatRequestOptions = {
+  sessionId?: string;
+  message?: string;
+  ip?: string | null;
+  origin?: string | null;
+  method?: string;
+  body?: string;
+  signal?: AbortSignal;
+};
+
+/** A request to the function. `ip: null` / `origin: null` leave the header out. */
+export function chatFetch(functionUrl: string, o: ChatRequestOptions = {}): Promise<Response> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const origin = o.origin === undefined ? ALLOWED_ORIGIN : o.origin;
+  const ip = o.ip === undefined ? randomIp() : o.ip;
+  if (origin !== null) headers['origin'] = origin;
+  if (ip !== null) headers['cf-connecting-ip'] = ip;
+  const method = o.method ?? 'POST';
+  const init: RequestInit = { method, headers };
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    init.body = o.body ?? JSON.stringify({ sessionId: o.sessionId ?? randomUUID(), message: o.message ?? 'What was Alex role at Acme?' });
+  }
+  if (o.signal !== undefined) init.signal = o.signal;
+  return fetch(functionUrl, init);
+}
+
+/** The `data:` frames of an SSE body as parsed JSON, in order; `: ping` comments are skipped. */
+export function parseSse(raw: string): unknown[] {
+  return raw
+    .split('\n\n')
+    .map((block) => block.split('\n').find((line) => line.startsWith('data: ')))
+    .filter((line): line is string => line !== undefined)
+    .map((line) => JSON.parse(line.slice('data: '.length)) as unknown);
+}
+
+/** The body's frames exactly as sent (`data: ...\n\n`, without heartbeat comments). Used by the recorder. */
+export function dataFrames(raw: string): string {
+  return raw
+    .split('\n\n')
+    .filter((block) => block.startsWith('data: '))
+    .map((block) => `${block}\n\n`)
+    .join('');
+}

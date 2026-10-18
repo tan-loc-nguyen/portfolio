@@ -19,7 +19,9 @@
     "db:stop": "supabase stop",
     "db:test:concurrency": "bash supabase/tests/concurrency/spend-race.sh",
     "corpus": "node --env-file-if-exists=.env.local --import tsx tools/corpus/src/cli.ts",
-    "eval": "node --env-file-if-exists=.env.local --import tsx evals/src/cli.ts"
+    "eval": "node --env-file-if-exists=.env.local --import tsx evals/src/cli.ts",
+    "test:integration": "pnpm --filter @portfolio/chat-fn-tests test:integration",
+    "record:sse": "node --import tsx supabase/functions/chat/integration/record.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

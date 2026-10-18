@@ -1,0 +1,72 @@
+data: {"type":"text","text":"Alex wor"}
+
+data: {"type":"text","text":"ked as a"}
+
+data: {"type":"text","text":" Senior Software Engine"}
+
+data: {"type":"text","text":"er at Acme."}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"citation","n":1,"slug":"experience-acme","anchor":"experience-acme","citedText":"Worked as Senior Software Engineer at Acme.\n"}
+
+data: {"type":"text","text":"Worked as"}
+
+data: {"type":"text","text":" Senior Software Engine"}
+
+data: {"type":"text","text":"er at Acme."}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"citation","n":2,"slug":"experience-acme","anchor":"experience-acme","citedText":"The role started in 2023-01 and is still ongoing (no end date).\n"}
+
+data: {"type":"text","text":"The role started in "}
+
+data: {"type":"text","text":"2023-01 and is still"}
+
+data: {"type":"text","text":" ongoing (no end date"}
+
+data: {"type":"text","text":")."}
+
+data: {"type":"text","text":" Alex "}
+
+data: {"type":"citation","n":3,"slug":"experience-acme","anchor":"experience-acme","citedText":"Alex joined in January 2023 as a Senior Software Engineer on the Shopper Experience team of six engineers.\n\n"}
+
+data: {"type":"text","text":"jo"}
+
+data: {"type":"text","text":"ined in January 2023 as"}
+
+data: {"type":"text","text":" a Senior Software Eng"}
+
+data: {"type":"text","text":"ineer on the Shopper"}
+
+data: {"type":"text","text":" Experience team of six engine"}
+
+data: {"type":"text","text":"ers."}
+
+data: {"type":"text","text":" The"}
+
+data: {"type":"text","text":" role's"}
+
+data: {"type":"text","text":" summ"}
+
+data: {"type":"text","text":"ary is"}
+
+data: {"type":"text","text":" that"}
+
+data: {"type":"text","text":" Alex "}
+
+data: {"type":"citation","n":4,"slug":"experience-acme","anchor":"experience-acme","citedText":"Summary: Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.\n\n"}
+
+data: {"type":"text","text":"Led"}
+
+data: {"type":"text","text":" the Wishlists migration"}
+
+data: {"type":"text","text":" and owns the shopper-"}
+
+data: {"type":"text","text":"facing saved-items features at"}
+
+data: {"type":"text","text":" a retail marketplace."}
+
+data: {"type":"done","complete":true,"retryable":false,"visitorMessages":1}
+

@@ -62,6 +62,8 @@ schema_paths = []
 enabled = true
 # Specifies an ordered list of seed files to load during db reset.
 # Supports glob patterns relative to supabase directory: "./seeds/*.sql"
+# Only ./seed.sql is listed, on purpose. The chat integration suite's fixture corpus is seeded by a script
+# (supabase/functions/chat/integration/seed.ts: TEST ONLY, loopback URLs only) and never by `db reset` or `db push`.
 sql_paths = ["./seed.sql"]
 
 [db.network_restrictions]
