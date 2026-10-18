@@ -66,3 +66,18 @@ export function shutdownKind(event: unknown): string {
 export function logShutdown(event: unknown): void {
   log('chat.shutdown', { kind: shutdownKind(event) });
 }
+
+/** `Deno.serve` `onError`: a generic 500 and one log line (error class name only: no message, no stack, never `console`). */
+export function handleServeError(err: unknown): Response {
+  log('chat.model_error', { step: 'serve', kind: errorKind(err) });
+  return new Response(JSON.stringify({ error: 'internal_error' }), {
+    status: 500,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+}
+
+/** `unhandledrejection`: keep the worker alive (a stray rejection must not cut a stream) and log the rejection's class name. */
+export function handleUnhandledRejection(event: { preventDefault(): void; reason?: unknown }): void {
+  event.preventDefault();
+  log('chat.model_error', { step: 'unhandled_rejection', kind: errorKind(event.reason) });
+}

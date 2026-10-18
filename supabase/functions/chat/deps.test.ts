@@ -15,6 +15,7 @@ import {
 } from './deps.ts';
 import type { DbClient } from './deps.ts';
 import { readChatEnv } from './env.ts';
+import { errorKind } from './util.ts';
 import { SESSION, VERSION } from './testkit.ts';
 
 afterEach(() => vi.restoreAllMocks());
@@ -215,7 +216,8 @@ describe('errors carry no payload', () => {
   it.each(runs)('%s: a returned error becomes a plain ChatDbError', async (_name, run) => {
     const err = await failureOf(run, { error: leaky });
     expect(err).toBeInstanceOf(ChatDbError);
-    expect(err.name).toBe('ChatDbError');
+    expect(err.name).toMatch(/^ChatDbError\.(error|transport|timeout|shape)$/);
+    expect(err.name).toBe('ChatDbError.error');
     for (const p of PAYLOADS) expect(`${err.message} ${err.stack ?? ''}`).not.toContain(p);
     expect(Object.values(err).join(' ')).not.toMatch(/visitor|203\.0|c0ffee|sb_secret/);
   });
@@ -225,6 +227,48 @@ describe('errors carry no payload', () => {
     });
     expect(err).toBeInstanceOf(ChatDbError);
     for (const p of PAYLOADS) expect(err.message).not.toContain(p);
+  });
+});
+
+describe('error kinds (distinguishable in logs through errorKind)', () => {
+  const PAYLOAD = 'visitor secret 203.0.113.7';
+  async function nameOf(run: (db: ReturnType<typeof createChatDb>) => Promise<unknown>, reply: Reply | (() => Reply)): Promise<string> {
+    try {
+      await run(createChatDb(fakeClient(reply).client));
+    } catch (err) {
+      expect(errorKind(err)).toBe((err as Error).name); // the handler's log `kind`
+      return (err as Error).name;
+    }
+    throw new Error('expected a rejection');
+  }
+  const begin = (db: ReturnType<typeof createChatDb>) => db.beginTurn(SESSION, 'h');
+  it('a PostgREST/database error result', async () => expect(await nameOf(begin, { error: { message: PAYLOAD, code: '42501' } })).toBe('ChatDbError.error'));
+  it('a timeout (the fetch wrapper rejects with TimeoutError)', async () => {
+    const timeout = () => {
+      throw Object.assign(new Error(PAYLOAD), { name: 'TimeoutError' });
+    };
+    expect(await nameOf(begin, timeout)).toBe('ChatDbError.timeout');
+    const abort = () => {
+      throw Object.assign(new Error(PAYLOAD), { name: 'AbortError' });
+    };
+    expect(await nameOf(begin, abort)).toBe('ChatDbError.timeout');
+  });
+  it('any other thrown error is a transport failure', async () => {
+    expect(await nameOf(begin, () => {
+      throw new TypeError(PAYLOAD);
+    })).toBe('ChatDbError.transport');
+  });
+  it('an unexpected result shape', async () => {
+    expect(await nameOf(begin, { data: { allowed: 'maybe' } })).toBe('ChatDbError.shape');
+    expect(await nameOf((db) => db.docs(VERSION), { data: [{ slug: 1 }] })).toBe('ChatDbError.shape');
+    expect(await nameOf((db) => db.reserve(1, 10), { data: 7 })).toBe('ChatDbError.shape');
+  });
+  it('the name is a log-safe identifier and carries no payload', () => {
+    for (const kind of ['error', 'transport', 'timeout', 'shape'] as const) {
+      const err = new ChatDbError('begin_turn', kind);
+      expect(err.name).toMatch(/^[\w.:-]{1,64}$/);
+      expect(err.message).not.toContain(PAYLOAD);
+    }
   });
 });
 
@@ -287,7 +331,7 @@ describe('createAnthropicClient', () => {
   it('disables SDK retries and sets a connection timeout within the turn limit; no baseURL', () => {
     const create = vi.fn(() => ({ beta: {} }) as never);
     createAnthropicClient('sk-ant-x', create as never);
-    expect(create).toHaveBeenCalledWith({ apiKey: 'sk-ant-x', maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS });
+    expect(create).toHaveBeenCalledWith({ apiKey: 'sk-ant-x', maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
     expect(MODEL_REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(LIMITS.modelTotalTimeoutMs);
     expect(Object.keys((create.mock.calls[0] as unknown[])[0] as object)).not.toContain('baseURL');
   });

@@ -23,13 +23,28 @@ export const DB_TIMEOUT_MS = 8000;
  */
 export const MODEL_REQUEST_TIMEOUT_MS = LIMITS.modelTotalTimeoutMs;
 
+/** What went wrong, coarse enough to be safe to log: a database error result, a client-side timeout, another transport failure, an unexpected result shape. */
+export type ChatDbErrorKind = 'error' | 'timeout' | 'transport' | 'shape';
+
+/**
+ * Carries the step and a kind, never a message or payload. `name` is `ChatDbError.<kind>`, which the handler's logs already
+ * print (`errorKind(err)`), so a timeout, a PostgREST error and a shape error can be told apart without touching the handler.
+ */
 export class ChatDbError extends Error {
   readonly step: string;
-  constructor(step: string) {
+  readonly kind: ChatDbErrorKind;
+  constructor(step: string, kind: ChatDbErrorKind = 'shape') {
     super(`chat db: ${step} failed`);
-    this.name = 'ChatDbError';
+    this.name = `ChatDbError.${kind}`;
     this.step = step;
+    this.kind = kind;
   }
+}
+
+/** A rejected client call: a TimeoutError/AbortError is our own fetch timeout (DB_TIMEOUT_MS); anything else is transport. */
+function rejectionKind(err: unknown): ChatDbErrorKind {
+  const name = typeof err === 'object' && err !== null ? (err as { name?: unknown }).name : undefined;
+  return name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'transport';
 }
 
 /** The slice of the supabase-js client the adapter uses (so tests can fake it). */
@@ -70,11 +85,11 @@ export function createServiceClient(
 /**
  * The Anthropic client. `maxRetries: 0` is load-bearing: the spend rules (settle at the reservation unless the call provably
  * never reached the billing stage) assume that one `stream()` call is one possibly-billed attempt; a hidden SDK retry would be
- * a second one. No `baseURL` is passed: the SDK honours `ANTHROPIC_BASE_URL` itself, which only tests set (env.ts refuses it
- * on the hosted platform).
+ * a second one. `logLevel: 'off'` keeps the SDK from writing to the console (all logging goes through `log()`). No `baseURL` is passed: the SDK honours `ANTHROPIC_BASE_URL` itself, which only tests set (env.ts accepts only a
+ * loopback value, and none on the hosted platform).
  */
 export function createAnthropicClient(apiKey: string, create: (opts: ConstructorParameters<typeof Anthropic>[0]) => Pick<Anthropic, 'beta'> = (o) => new Anthropic(o)): Pick<Anthropic, 'beta'> {
-  return create({ apiKey, maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS });
+  return create({ apiKey, maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
 }
 
 const REFUSALS: readonly ServerNotice[] = ['session_limit', 'rate_limited', 'busy', 'not_ready'];
@@ -140,10 +155,10 @@ export function createChatDb(client: DbClient, limits: typeof LIMITS = LIMITS): 
     let result: { data: unknown; error: unknown };
     try {
       result = await client.rpc(fn, args);
-    } catch {
-      throw new ChatDbError(step); // a rejected call (never include its message)
+    } catch (err) {
+      throw new ChatDbError(step, rejectionKind(err)); // a rejected call (never include its message)
     }
-    if (result.error) throw new ChatDbError(step);
+    if (result.error) throw new ChatDbError(step, 'error');
     return result.data;
   }
 
@@ -166,10 +181,10 @@ export function createChatDb(client: DbClient, limits: typeof LIMITS = LIMITS): 
       let result: { data: unknown; error: unknown };
       try {
         result = await client.from('corpus_documents').select('slug, type, title, url, frontmatter, body').eq('version_id', versionId).order('slug');
-      } catch {
-        throw new ChatDbError('docs');
+      } catch (err) {
+        throw new ChatDbError('docs', rejectionKind(err));
       }
-      if (result.error) throw new ChatDbError('docs');
+      if (result.error) throw new ChatDbError('docs', 'error');
       if (!Array.isArray(result.data)) throw new ChatDbError('docs_shape');
       return result.data.map(toCorpusDoc);
     },
@@ -185,10 +200,10 @@ export function createChatDb(client: DbClient, limits: typeof LIMITS = LIMITS): 
           corpus_version_id: turn.versionId,
           complete: turn.complete,
         });
-      } catch {
-        throw new ChatDbError('save_turn');
+      } catch (err) {
+        throw new ChatDbError('save_turn', rejectionKind(err));
       }
-      if (result.error) throw new ChatDbError('save_turn');
+      if (result.error) throw new ChatDbError('save_turn', 'error');
     },
 
     async reserve(amount, cap) {

@@ -28,12 +28,17 @@ export type GetEnv = (name: string) => string | undefined;
 
 export const MIN_SALT_LENGTH = 16;
 
+/** `http://127.0.0.1[:port]`, `http://localhost[:port]` or `http://[::1][:port]`, optionally with a single trailing slash. */
+const LOOPBACK_BASE_URL = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/?$/;
+
 /** A RegExp that never matches (not even the empty string): "no preview origins". */
 const MATCH_NOTHING = /(?!)/;
 
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 /**
  * `ALLOWED_ORIGINS`: comma-separated exact origins (`https://tan.dev,http://localhost:5173`). Each entry must be the canonical
- * origin of itself (scheme + host [+ non-default port]): no path, no trailing slash, no wildcard, no credentials, lower case.
+ * origin of itself (scheme + host [+ non-default port]; `http` only for loopback hosts): no path, no trailing slash, no wildcard, no credentials, lower case.
  */
 export function parseAllowedOrigins(raw: string | undefined): string[] {
   const entries = (raw ?? '')
@@ -51,25 +56,34 @@ export function parseAllowedOrigins(raw: string | undefined): string[] {
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== entry || entry.includes('*')) {
       throw new EnvError('ALLOWED_ORIGINS', 'entries must be exact http(s) origins (no wildcard, path, trailing slash or credentials)');
     }
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      throw new EnvError('ALLOWED_ORIGINS', 'http is allowed only for localhost, 127.0.0.1 and [::1]; use https');
+    }
   }
   return entries;
 }
 
+const SLUG = '[a-z0-9]+(?:-[a-z0-9]+)*';
+/** The ONE accepted spelling of PREVIEW_ORIGIN_PATTERN (the middle part must be exactly the text `[a-z0-9-]+`). */
+const PREVIEW_SHAPE = new RegExp(String.raw`^\^https://(${SLUG})-\[a-z0-9-\]\+-(${SLUG})\\\.vercel\\\.app\$$`);
+
 /**
- * `PREVIEW_ORIGIN_PATTERN` (Vercel preview deployments): unset or blank means NO preview origins. Otherwise the pattern must
- * be anchored (`^https://` ... `$`), name `\.vercel\.app`, and compile. The caller matches the whole origin against it.
+ * `PREVIEW_ORIGIN_PATTERN` (Vercel preview deployments): unset or blank means NO preview origins. Otherwise the TEXT must be
+ * exactly `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$` with literal lower-case slugs, e.g.
+ * `^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`. The text is parsed structurally and the matcher is REBUILT from the
+ * two extracted literals; the supplied string is never compiled, so alternation, lookaheads, wildcards or any other regex
+ * feature cannot get through. The caller matches the whole origin against the result.
  */
 export function parsePreviewPattern(raw: string | undefined): RegExp {
   const source = (raw ?? '').trim();
   if (source === '') return MATCH_NOTHING;
-  if (!source.startsWith('^https://') || !source.endsWith('$') || !source.includes(String.raw`\.vercel\.app`)) {
-    throw new EnvError('PREVIEW_ORIGIN_PATTERN', String.raw`must start with ^https://, end with $ and contain \.vercel\.app`);
+  const match = PREVIEW_SHAPE.exec(source);
+  if (match === null) {
+    throw new EnvError('PREVIEW_ORIGIN_PATTERN', String.raw`must be exactly ^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$ with literal lower-case project and team slugs`);
   }
-  try {
-    return new RegExp(source);
-  } catch {
-    throw new EnvError('PREVIEW_ORIGIN_PATTERN', 'is not a valid regular expression');
-  }
+  const [, project, team] = match;
+  // Slugs are [a-z0-9-] only (checked above), so nothing needs escaping.
+  return new RegExp(String.raw`^https://${project}-[a-z0-9-]+-${team}\.vercel\.app$`);
 }
 
 /** `IP_HASH_SALT`: an unsalted or short-salted IP hash can be reversed by enumeration (D18). */
@@ -114,10 +128,12 @@ export function resolveServiceKey(getEnv: GetEnv): string {
 export function readChatEnv(getEnv: GetEnv): ChatEnv {
   const supabaseUrl = nonEmpty(getEnv, 'SUPABASE_URL');
   if (!/^https?:\/\/[^\s]+$/.test(supabaseUrl)) throw new EnvError('SUPABASE_URL', 'must be an http(s) URL');
-  // The Anthropic SDK honours ANTHROPIC_BASE_URL by itself. Tests use that to talk to a fake server; in production it would
-  // redirect the paid API key. SB_REGION exists only on the hosted platform (docs), so refuse the combination.
-  if (getEnv('SB_REGION') !== undefined && getEnv('ANTHROPIC_BASE_URL') !== undefined) {
-    throw new EnvError('ANTHROPIC_BASE_URL', 'must not be set on the hosted platform');
+  // The Anthropic SDK honours ANTHROPIC_BASE_URL by itself. Tests use that to talk to a fake server on this machine; anywhere
+  // else it would redirect the paid API key. So it is accepted only when unset or a loopback http URL (whatever the platform
+  // markers say), and never on the hosted platform (SB_REGION exists only there, per the docs).
+  const baseUrl = getEnv('ANTHROPIC_BASE_URL');
+  if (baseUrl !== undefined && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
+    throw new EnvError('ANTHROPIC_BASE_URL', 'must be unset (it is only for local tests, with a loopback http URL, and never on the hosted platform)');
   }
   return {
     supabaseUrl,

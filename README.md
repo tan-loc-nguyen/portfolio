@@ -59,12 +59,13 @@ The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its
 
 ```sh
 pnpm supabase secrets set ANTHROPIC_API_KEY=... IP_HASH_SALT=<random, at least 16 characters> \
-  ALLOWED_ORIGINS=https://<site origin> PREVIEW_ORIGIN_PATTERN='^https://portfolio-[a-z0-9-]+-<scope>\.vercel\.app$'
+  ALLOWED_ORIGINS=https://<site origin> PREVIEW_ORIGIN_PATTERN='^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$'
 ```
 
-- `ALLOWED_ORIGINS`: comma-separated exact origins (`https://tan.dev`), no wildcard, no trailing slash. `PREVIEW_ORIGIN_PATTERN` is optional (unset means no preview origins); when set it must start with `^https://`, end with `$` and contain `\.vercel\.app`.
+- `ALLOWED_ORIGINS`: comma-separated exact origins (`https://tan.dev`), no wildcard, no trailing slash; `http://` only for `localhost`, `127.0.0.1` and `[::1]`.
+- `PREVIEW_ORIGIN_PATTERN` is optional (unset means no preview origins). When set it must be EXACTLY `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$` with literal lower-case slugs, e.g. `^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`. The function parses that text and rebuilds the matcher itself (the string is never compiled), so alternation, lookaheads, `.*` or a different middle part are rejected at startup (503 `server_misconfigured`).
 - `SUPABASE_URL` and the service key are provided by the platform (the function reads `SUPABASE_SECRET_KEYS`, falling back to `SUPABASE_SERVICE_ROLE_KEY`); secret names cannot start with `SUPABASE_`.
-- **Never set `ANTHROPIC_BASE_URL` in production**: the Anthropic SDK honours it and it would send the paid key elsewhere. It exists for tests and the local smoke only; the function refuses to start with it on the hosted platform.
+- **Never set `ANTHROPIC_BASE_URL` in production**: the Anthropic SDK honours it and it would send the paid key elsewhere. It exists for tests and the local smoke only; the function accepts it only when it is `http://127.0.0.1[:port]`, `http://localhost[:port]` or `http://[::1][:port]` (no credentials or path), and refuses any value at all on the hosted platform (`SB_REGION` present).
 - A missing or invalid variable does not crash the worker: the first request gets `503 {"error":"server_misconfigured"}` and the log has `chat.startup_error` naming the variable (never its value).
 
 **Deploy:** `pnpm supabase functions deploy chat` (the function's `verify_jwt = false` comes from `supabase/config.toml`; the web app sends no Supabase key).
@@ -82,5 +83,8 @@ pnpm supabase secrets set ANTHROPIC_API_KEY=... IP_HASH_SALT=<random, at least 1
 3. Send 21 requests within an hour while rotating forged `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` (valid Origin, fresh session ids): the 21st must be a `rate_limited` notice.
 4. `curl -i` a preflight and a POST with an allowed Origin: exactly one `Access-Control-Allow-Origin`, equal to that origin (not `*`, not duplicated by the gateway); a disallowed Origin gets 403 without one.
 5. Start a stream and kill the client mid-answer: the model call aborts, the partial turn is saved incomplete, `finish` ran once and the spend entry is settled.
-6. Confirm the function deployed with the workspace import (`@portfolio/shared/chat` is imported from outside `supabase/functions/`), `x-sb-edge-region` shows the database's region with `forceFunctionRegion`, and a stream longer than a minute is not cut by the gateway.
+6. `x-sb-edge-region` shows the database's region with `forceFunctionRegion`, and a stream longer than a minute is not cut by the gateway.
+7. After deploying with secrets, a POST from an allowed origin must return an SSE stream (`text/event-stream`), not `503 {"error":"server_misconfigured"}`: that proves the environment is valid AND the code bundled.
+
+**Bundling check (the function imports `@portfolio/shared/chat` from outside `supabase/functions/`).** Before the real deploy, deploy `chat` to a scratch project that has NO secrets set. The expected answer to any request is `503 {"error":"server_misconfigured"}` with a `chat.startup_error` log: it proves the whole module graph, including `@portfolio/shared/chat`, bundled and loaded. A `BOOT_ERROR`, `LOAD_FUNCTION_ERROR` or import error in the function logs means the bundle is broken. Also check the bundled size is under the 20 MB function limit (the deploy output / dashboard shows it). If the CLI cannot bundle the out-of-folder import, fall back to one of: (a) vendor the shared chat code under `supabase/functions/_shared/chat/` with a copy script and a CI step that fails when the copy differs from `packages/shared/src`, pointing `deno.json` at the copy; or (b) pre-bundle the function with `deno bundle` and deploy the single file.
 

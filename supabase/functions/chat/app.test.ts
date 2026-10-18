@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, logShutdown, resolveWaitUntil, shutdownKind } from './app.ts';
+import { createApp, handleServeError, handleUnhandledRejection, logShutdown, resolveWaitUntil, shutdownKind } from './app.ts';
 import { EnvError } from './env.ts';
 
 afterEach(() => vi.restoreAllMocks());
@@ -102,5 +102,33 @@ describe('shutdown logging', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     logShutdown({ detail: { reason: 'CPUTime' } });
     expect(spy.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([{ event: 'chat.shutdown', kind: 'CPUTime' }]);
+  });
+});
+
+describe('serve error and unhandled rejection handlers', () => {
+  it('handleServeError answers a generic 500 and logs the class name only (no message, no stack, no console.error)', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = handleServeError(new RangeError('boom with sk-ant-secret and 203.0.113.7'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'internal_error' });
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    expect(log.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([{ event: 'chat.model_error', step: 'serve', kind: 'RangeError' }]);
+    expect(error).not.toHaveBeenCalled();
+  });
+  it('handleServeError tolerates a non-error value', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(handleServeError('just a string').status).toBe(500);
+  });
+  it('handleUnhandledRejection prevents the default and logs the reason class', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const preventDefault = vi.fn();
+    handleUnhandledRejection({ preventDefault, reason: new TypeError('secret text') });
+    handleUnhandledRejection({ preventDefault, reason: 'free text reason' });
+    expect(preventDefault).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([
+      { event: 'chat.model_error', step: 'unhandled_rejection', kind: 'TypeError' },
+      { event: 'chat.model_error', step: 'unhandled_rejection', kind: 'unknown' },
+    ]);
   });
 });
