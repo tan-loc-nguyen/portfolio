@@ -30,11 +30,19 @@ file; if the run started the stack it also resets and stops it (a stack that was
 
 ## CI (Task 10.1)
 
-`ubuntu-latest` has Docker, but this suite uses the native runtime (`pnpm db:start` is `--runtime native`), which works on Linux
-too, so the fake server is on the runner's loopback and nothing needs `host.docker.internal`. If the job is ever switched to the
-Docker runtime, serve the function with host networking (or run `functions serve --runtime native`) rather than changing the
-loopback rule. Needs: Node 26, pnpm, the repo's `supabase` CLI (installed by `pnpm install`), network access for the first
-`db:start` (it downloads the native binaries and caches them under `~/.supabase`; cache that directory), and about 90 s.
+Use the native runtime (`pnpm db:start` is `--runtime native`) so the fake server is on the runner's loopback and nothing needs
+`host.docker.internal`; the loopback-only `ANTHROPIC_BASE_URL` guard in env.ts stays as it is. **Native on `ubuntu-latest` is
+not proven yet** (this suite has only run on macOS/arm64): try it first, and if it does not work serve the function with host
+networking instead of weakening the guard. Needs: Node 26, `pnpm install` (brings the pinned `supabase` CLI), **Deno** (for
+`pnpm deno:check`, a separate step), network for the first `db:start`, and a job timeout of 15 to 20 minutes (the suite is
+~90 s warm; the first start downloads the native binaries). Cache `~/.supabase` between runs. The harness's own limits: 10 min for
+`db:start`, 3 min for other commands, 2.5 min for the function to answer.
+
+## Teardown
+
+Children run in their own process group with a scrubbed environment (no `SUPABASE_*`, `ANTHROPIC_*`, `PG*`, `POSTGRES_*`,
+`DATABASE_URL` inherited; `--workdir` is passed explicitly). `afterAll`, SIGINT/SIGTERM and a failed start all run the same
+idempotent teardown (`teardown.ts`) over whatever exists at that moment.
 
 ## Ideas, not built
 

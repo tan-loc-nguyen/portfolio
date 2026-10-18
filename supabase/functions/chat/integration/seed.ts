@@ -10,7 +10,7 @@
 // it, so neither `supabase db reset` nor `db push` can ever apply it.
 //
 // Plain Node and `fetch` only (no workspace imports): it runs both under Vitest and under `node --import tsx`.
-import { spawn } from 'node:child_process';
+import { runCommand, scrubbedEnv } from './proc.ts';
 
 /** Thrown when asked to seed anything that is not the local stack. */
 export class NonLocalDatabaseError extends Error {
@@ -32,20 +32,6 @@ export function assertLocalSupabaseUrl(url: string): void {
   if (!loopback || parsed.protocol !== 'http:' || parsed.username !== '' || parsed.password !== '') throw new NonLocalDatabaseError();
 }
 
-type RunResult = { code: number | null; stdout: string; stderr: string };
-
-function run(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.once('error', reject);
-    child.once('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
-
 async function rest(apiUrl: string, key: string, path: string, init: RequestInit = {}): Promise<unknown> {
   const response = await fetch(`${apiUrl}/rest/v1/${path}`, {
     ...init,
@@ -65,10 +51,11 @@ export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string;
   assertLocalSupabaseUrl(o.apiUrl);
 
   // Not the `pnpm corpus` script: it loads .env.local, which this suite must never read.
-  const imported = await run(
+  // The child's environment is the scrubbed one plus exactly the loopback URL and the local key.
+  const imported = await runCommand(
     process.execPath,
     ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'evals/fixtures/corpus', '--note', 'TEST ONLY: fixture corpus for the chat integration suite'],
-    { cwd: o.repoRoot, env: { ...process.env, SUPABASE_URL: o.apiUrl, SUPABASE_SERVICE_ROLE_KEY: o.serviceKey } },
+    { cwd: o.repoRoot, env: { ...scrubbedEnv(), SUPABASE_URL: o.apiUrl, SUPABASE_SERVICE_ROLE_KEY: o.serviceKey }, timeoutMs: 120_000 },
   );
   const versionId = /as draft version ([0-9a-f-]{36})/.exec(imported.stdout)?.[1];
   if (imported.code !== 0 || versionId === undefined) {

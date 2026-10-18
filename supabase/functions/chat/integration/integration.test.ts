@@ -5,22 +5,23 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ChatEventSchema, LIMITS } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
-import { ALLOWED_ORIGIN, chatFetch, parseSse, randomIp, sleep, sql, startHarness, waitFor } from './harness.ts';
+import { ALLOWED_ORIGIN, WORST_CASE_START_MS, chatFetch, parseSse, randomIp, sleep, sql, startHarness, stopActiveHarness, waitFor } from './harness.ts';
 import type { ChatRequestOptions, Harness } from './harness.ts';
 
 const SAFE_CITED_QUESTION = 'What was Alex role at Acme?';
 
 describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration, local Supabase, fake Anthropic)', () => {
   let h: Harness;
-  let validatedEvents = 0;
 
+  // The hook timeout covers the harness's worst case (every command at its own limit), and `afterAll` stops whatever exists
+  // even if `beforeAll` failed or timed out and `h` was never assigned.
   beforeAll(async () => {
     h = await startHarness({ log: (line) => console.info(`[integration] ${line}`) });
-  }, 300_000);
+  }, WORST_CASE_START_MS + 30_000);
 
   afterAll(async () => {
-    await h?.stop();
-  }, 120_000);
+    await stopActiveHarness();
+  }, 420_000);
 
   beforeEach(async () => {
     h.fake.reset();
@@ -37,7 +38,9 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     const response = await chatFetch(h.functionUrl, o);
     const raw = await response.text();
     const events = parseSse(raw).map((event) => ChatEventSchema.parse(event));
-    validatedEvents += events.length;
+    // Every stream ends with exactly one `done`, and it is the last event.
+    expect(events.filter((e) => e.type === 'done')).toHaveLength(response.status === 200 ? 1 : 0);
+    if (response.status === 200) expect(events.at(-1)?.type).toBe('done');
     return { response, events };
   }
 
@@ -114,16 +117,18 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     const ip = randomIp();
     h.fake.script('slow_start');
     const first = chat({ sessionId: session, ip, message: SAFE_CITED_QUESTION });
-    await h.fake.waitForRequests(1); // the first request holds the lock and is waiting for the model
-    expect(await lockOf(session)).not.toBeNull();
+    try {
+      await h.fake.waitForRequests(1); // the first request holds the lock and is waiting for the model
+      expect(await lockOf(session)).not.toBeNull();
 
-    const second = await chat({ sessionId: session, ip, message: 'And another thing' });
-    expect(kinds(second.events)).toEqual(['notice:busy', 'done']);
-    expect(doneOf(second.events).complete).toBe(false);
-    expect(h.fake.requests).toHaveLength(1); // busy: no model call
-    expect(await lockOf(session)).not.toBeNull(); // busy did not release the first request's lock
-
-    h.fake.release();
+      const second = await chat({ sessionId: session, ip, message: 'And another thing' });
+      expect(kinds(second.events)).toEqual(['notice:busy', 'done']);
+      expect(doneOf(second.events).complete).toBe(false);
+      expect(h.fake.requests).toHaveLength(1); // busy: no model call
+      expect(await lockOf(session)).not.toBeNull(); // busy did not release the first request's lock
+    } finally {
+      h.fake.release(); // never leave the held model request waiting (also if an assertion above failed)
+    }
     const { events } = await first;
     expect(doneOf(events)).toMatchObject({ complete: true, visitorMessages: 1 });
     expect(await lockOf(session)).toBeNull();
@@ -252,9 +257,10 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
   });
 
   it('the 21st request from one IP in an hour is rate_limited; another IP is unaffected', async () => {
-    // The hourly window is a UTC hour: do not straddle its boundary.
+    // The hourly window is a UTC hour: do not straddle its boundary. The 21 requests take ~10 s, so with less than 45 s left
+    // in the hour wait for the next one (a sleep of at most ~46 s, inside this test's timeout).
     const toNextHour = 3_600_000 - (Date.now() % 3_600_000);
-    if (toNextHour < 120_000) await sleep(toNextHour + 1_000);
+    if (toNextHour < 45_000) await sleep(toNextHour + 1_000);
 
     const ip = randomIp();
     h.fake.script(...Array<'text_only'>(LIMITS.ipPerHour).fill('text_only'));
@@ -342,7 +348,12 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     expect(spend[0]?.actual).toBe(spend[0]?.reserved);
   });
 
-  it('every SSE event received in this suite validated against ChatEventSchema', () => {
-    expect(validatedEvents).toBeGreaterThan(100);
+  it('every event of a full cited answer validates against ChatEventSchema', async () => {
+    h.fake.script('cited');
+    const response = await chatFetch(h.functionUrl, {});
+    const frames = parseSse(await response.text());
+    expect(frames.length).toBeGreaterThan(10);
+    for (const frame of frames) expect(ChatEventSchema.safeParse(frame).success).toBe(true);
+    expect((frames.at(-1) as { type: string }).type).toBe('done');
   });
 });

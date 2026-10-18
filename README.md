@@ -21,6 +21,17 @@ pnpm build
 
 Copy `.env.example` to `.env.local` and fill in values locally. Never commit real values.
 
+### Testing
+
+```sh
+pnpm test               # unit tests; the integration suite is skipped
+pnpm deno:check         # type-checks the Edge Function under Deno (needs Deno installed)
+pnpm test:integration   # chat function end to end on the local stack with a fake Anthropic server (~90 s)
+pnpm record:sse         # re-records apps/web/e2e/fixtures/*.sse from the real function (~25 s)
+```
+
+`pnpm test:integration` and `pnpm record:sse` **wipe the local database** (`db:reset`), start the local stack if it is not running (and stop it again if they started it), and need no secrets and make no Anthropic calls. Details: `supabase/functions/chat/integration/README.md`.
+
 ## Database (Supabase, local, no Docker)
 
 Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs as native processes (no Docker) via the experimental `stack` backend (`[experimental] stack = true` in `supabase/config.toml`); it needs macOS on Apple silicon or Linux and downloads service archives on first start.

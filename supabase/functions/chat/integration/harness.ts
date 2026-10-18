@@ -5,6 +5,8 @@
 //
 // Plain Node, no workspace imports (runs under Vitest and under `node --import tsx`). Secrets (the local service key, the
 // random salt, the fake API key) live in memory and in the 0600 temp file only: never printed, never in an error message.
+// Every child process gets a scrubbed environment (proc.ts) and a timeout. Resources are recorded in a `Rig` the moment they
+// exist, so `stopActiveHarness()` (afterAll), SIGINT/SIGTERM and a failed start all clean up exactly what is there.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -14,11 +16,21 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeAnthropic } from './fakeAnthropic.ts';
 import type { FakeAnthropic } from './fakeAnthropic.ts';
+import { killGroup as killGroupNow, killInFlight, runCommand, scrubbedEnv } from './proc.ts';
 import { assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
+import { createTeardown, installSignalCleanup } from './teardown.ts';
+import type { Rig } from './teardown.ts';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 export const ALLOWED_ORIGIN = 'http://localhost:5173';
 const SUPABASE_BIN = join(REPO_ROOT, 'node_modules/.bin/supabase');
+// Explicit for every Supabase CLI call: it must never search upward for another project.
+const WORKDIR = ['--workdir', REPO_ROOT];
+
+/** Per-command timeouts (ms). `db:start` may download the native binaries on a first run. */
+export const TIMEOUTS = { command: 180_000, stackStart: 600_000, query: 60_000, status: 30_000 } as const;
+/** The longest a whole `startHarness` can take (every step at its limit, plus the readiness wait). Hook timeouts must cover it. */
+export const WORST_CASE_START_MS = TIMEOUTS.status * 2 + TIMEOUTS.stackStart + TIMEOUTS.command + 120_000 + 150_000;
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -34,19 +46,7 @@ export async function waitFor<T>(what: string, check: () => Promise<T | false | 
 }
 
 // ---------------------------------------------------------------------------------------------------------- processes
-type RunResult = { code: number | null; stdout: string; stderr: string };
-
-function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.once('error', reject);
-    child.once('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
+const run = (command: string, args: string[], timeoutMs: number = TIMEOUTS.command) => runCommand(command, args, { cwd: REPO_ROOT, timeoutMs });
 
 /** Local keys and JWTs look like this; anything echoed from a child process goes through here first. */
 export function scrub(text: string): string {
@@ -63,7 +63,7 @@ function jsonFrom(text: string): Record<string, unknown> {
 // ------------------------------------------------------------------------------------------------------------ database
 /** Runs SQL as the database owner on the LOCAL stack (`supabase db query`, local by default) and returns the rows. TEST ONLY. */
 export async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
-  const result = await run(SUPABASE_BIN, ['db', 'query', '-o', 'json', query]);
+  const result = await run(SUPABASE_BIN, ['db', 'query', '-o', 'json', ...WORKDIR, query], TIMEOUTS.query);
   if (result.code !== 0) throw new Error(`db query failed (exit ${result.code}): ${scrub(result.stderr || result.stdout).slice(-400)}`);
   const match = /\{\s*"boundary"/.exec(result.stdout);
   if (match === null) return [];
@@ -84,7 +84,7 @@ export type Harness = {
 };
 
 async function stackRunning(): Promise<boolean> {
-  const result = await run(SUPABASE_BIN, ['status']);
+  const result = await run(SUPABASE_BIN, ['status', ...WORKDIR], TIMEOUTS.status);
   if (result.code !== 0) return false;
   try {
     const status = jsonFrom(result.stdout);
@@ -95,7 +95,7 @@ async function stackRunning(): Promise<boolean> {
 }
 
 async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
-  const result = await run(SUPABASE_BIN, ['status', '--env']);
+  const result = await run(SUPABASE_BIN, ['status', '--env', ...WORKDIR], TIMEOUTS.status);
   if (result.code !== 0) throw new Error('supabase status --env failed: is the local stack running?');
   const env = jsonFrom(result.stdout);
   const apiUrl = env['API_URL'];
@@ -105,20 +105,13 @@ async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
 }
 
 /** SIGINT the whole process group (the CLI stops the function service on SIGINT), then SIGKILL if it lingers. */
-async function killGroup(child: ChildProcess): Promise<void> {
+async function killServe(child: ChildProcess): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(-(child.pid as number), name);
-    } catch {
-      // already gone
-    }
-  };
-  signal('SIGINT');
+  killGroupNow(child, 'SIGINT');
   await Promise.race([exited, sleep(10_000)]);
   if (child.exitCode === null && child.signalCode === null) {
-    signal('SIGKILL');
+    killGroupNow(child, 'SIGKILL');
     await Promise.race([exited, sleep(3_000)]);
   }
 }
@@ -131,62 +124,82 @@ export type StartOptions = {
   log?: (line: string) => void;
 };
 
+/** The teardown of the harness that is starting or running (at most one at a time). `afterAll` calls `stopActiveHarness`. */
+let activeTeardown: (() => Promise<void>) | undefined;
+
+/** Stops whatever the current (possibly half-started) harness has created. Safe when there is none, and safe to call twice. */
+export async function stopActiveHarness(): Promise<void> {
+  await activeTeardown?.();
+}
+
 /** Starts the whole rig. On any failure everything already started is stopped before the error is rethrown. */
 export async function startHarness(options: StartOptions = {}): Promise<Harness> {
+  if (activeTeardown !== undefined) throw new Error('a harness is already running in this process');
   const log = options.log ?? (() => undefined);
   const fakeHost = options.fakeHost ?? process.env['INTEGRATION_FAKE_HOST'] ?? '127.0.0.1';
-  let startedStack = false;
-  let fake: FakeAnthropic | undefined;
-  let serve: ChildProcess | undefined;
-  let envDir: string | undefined;
-  let stopped = false;
+  const rig: Rig = { startedStack: false, cancelled: false };
   const output: string[] = [];
 
-  const stop = async (): Promise<void> => {
-    if (stopped) return;
-    stopped = true;
-    if (serve !== undefined) await killGroup(serve);
-    if (fake !== undefined) await fake.close();
-    if (envDir !== undefined) rmSync(envDir, { recursive: true, force: true });
-    if (startedStack) {
+  const teardown = createTeardown(rig, {
+    killInFlight,
+    killServe: (serve) => killServe(serve as ChildProcess),
+    removeDir: (dir) => rmSync(dir, { recursive: true, force: true }),
+    stopStack: async () => {
       log('resetting and stopping the local stack (this run started it)');
-      await run('pnpm', ['--silent', 'db:reset']).catch(() => undefined);
-      await run('pnpm', ['--silent', 'db:stop']).catch(() => undefined);
-    }
-  };
+      await run('pnpm', ['--silent', 'db:reset', ...WORKDIR]).catch(() => undefined);
+      await run('pnpm', ['--silent', 'db:stop', ...WORKDIR]).catch(() => undefined);
+    },
+  });
+  activeTeardown = teardown;
+  const uninstallSignals = installSignalCleanup(teardown);
+  // Last resort (a normal exit with something still alive): synchronous only.
   const onExit = () => {
-    if (serve?.pid !== undefined) {
-      try {
-        process.kill(-serve.pid, 'SIGKILL');
-      } catch {
-        // already gone
-      }
-    }
-    if (envDir !== undefined) rmSync(envDir, { recursive: true, force: true });
+    killInFlight();
+    if (rig.serve?.pid !== undefined) killGroupNow(rig.serve as ChildProcess, 'SIGKILL');
+    if (rig.envDir !== undefined) rmSync(rig.envDir, { recursive: true, force: true });
   };
   process.once('exit', onExit);
+  const stop = async (): Promise<void> => {
+    await teardown();
+    uninstallSignals();
+    process.removeListener('exit', onExit);
+    if (activeTeardown === teardown) activeTeardown = undefined;
+  };
+  /** A teardown may have started while we awaited (afterAll after a hook timeout, a signal): stop creating things. */
+  const live = () => {
+    if (rig.cancelled) throw new Error('the harness was stopped while it was starting');
+  };
 
   try {
     // 1. Stack. `db:stop` at the end only when we are the ones who started it.
-    startedStack = !(await stackRunning());
-    if (startedStack) {
+    const alreadyRunning = await stackRunning();
+    live();
+    if (!alreadyRunning) {
+      rig.startedStack = true; // before the command: a half-started stack must still be stopped
       log('starting the local stack');
-      const started = await run('pnpm', ['--silent', 'db:start']);
+      const started = await run('pnpm', ['--silent', 'db:start', ...WORKDIR], TIMEOUTS.stackStart);
+      live();
       if (started.code !== 0) throw new Error(`pnpm db:start failed (exit ${started.code}): ${scrub(started.stderr).slice(-400)}`);
     }
     log('resetting the database');
-    const reset = await run('pnpm', ['--silent', 'db:reset']);
+    const reset = await run('pnpm', ['--silent', 'db:reset', ...WORKDIR]);
+    live();
     if (reset.code !== 0) throw new Error(`pnpm db:reset failed (exit ${reset.code}): ${scrub(reset.stderr).slice(-400)}`);
 
     // 2. Fixture corpus, active. The seed refuses anything but a loopback URL.
     const { apiUrl, serviceKey } = await stackEnv();
+    live();
     assertLocalSupabaseUrl(apiUrl);
     log('seeding the fixture corpus');
     const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT });
+    live();
 
     // 3. Fake Anthropic + the function's env file (os.tmpdir, 0600, never inside the repo).
-    fake = await startFakeAnthropic({ host: fakeHost });
-    envDir = mkdtempSync(join(tmpdir(), 'chat-it-'));
+    const fake = await startFakeAnthropic({ host: fakeHost });
+    rig.fake = fake;
+    live();
+    const envDir = mkdtempSync(join(tmpdir(), 'chat-it-'));
+    rig.envDir = envDir;
     const envFile = join(envDir, 'chat.env');
     // SUPABASE_* is not listed: `functions serve` supplies the URL and keys itself and skips such names in --env-file.
     const lines = [
@@ -200,17 +213,19 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
 
     // 4. The function, in its own process group so one signal stops the CLI and whatever it spawned.
     log('serving the chat function');
-    serve = spawn('pnpm', ['--silent', 'supabase', 'functions', 'serve', 'chat', '--env-file', envFile], {
+    const serve = spawn('pnpm', ['--silent', 'supabase', 'functions', 'serve', 'chat', '--env-file', envFile, ...WORKDIR], {
       cwd: REPO_ROOT,
+      env: scrubbedEnv(),
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    rig.serve = serve;
     const collect = (chunk: Buffer) => {
       output.push(...chunk.toString('utf8').split('\n').filter(Boolean));
       if (output.length > 200) output.splice(0, output.length - 200);
     };
-    serve.stdout?.on('data', collect);
-    serve.stderr?.on('data', collect);
+    serve.stdout.on('data', collect);
+    serve.stderr.on('data', collect);
     let serveExit: number | null | undefined;
     serve.once('exit', (code) => (serveExit = code));
 
@@ -218,6 +233,7 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     await waitFor(
       'the chat function to answer',
       async () => {
+        live();
         if (serveExit !== undefined) throw new Error(`functions serve exited early (code ${serveExit})`);
         try {
           const response = await fetch(functionUrl, {
@@ -239,7 +255,6 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
   } catch (error) {
     const tail = scrub(output.slice(-25).join('\n'));
     await stop();
-    process.removeListener('exit', onExit);
     if (tail !== '') (error as Error).message += `\n--- last functions serve output ---\n${tail}`;
     throw error;
   }
