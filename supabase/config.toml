@@ -376,6 +376,9 @@ enabled = true
 # Supported request policies: `oneshot`, `per_worker`.
 # `per_worker` (default) — enables hot reload during local development.
 # `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
+# The chat function needs `per_worker` locally: under `oneshot` the worker is killed when the response ends, which would cut
+# the settle/save/finish work that runs after a visitor disconnects (EdgeRuntime.waitUntil, Background Tasks docs). It only
+# affects `supabase functions serve`; a hosted deploy ignores it.
 policy = "per_worker"
 # The Deno major version to use.
 deno_version = 2
@@ -385,6 +388,9 @@ deno_version = 2
 
 # The chat endpoint is public (the website calls it from the browser, anonymous visitors): the platform JWT check is off,
 # and the function authorizes by Origin, session id and per-IP/spend limits itself (D18).
+# REGION: there is no config.toml or deploy-flag setting for the region a function runs in. Hosted functions run near the
+# caller unless the request says otherwise (`x-region` header or the `forceFunctionRegion` query parameter); the web app sends
+# `?forceFunctionRegion=<the database's region>` (a query parameter, because the header would need CORS allow-listing). See README.
 [functions.chat]
 verify_jwt = false
 

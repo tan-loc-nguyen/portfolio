@@ -6,7 +6,9 @@ export type LogEvent =
   | 'chat.model_error'
   | 'chat.db_error'
   | 'chat.client_abort'
-  | 'chat.done';
+  | 'chat.done'
+  | 'chat.shutdown'
+  | 'chat.startup_error';
 
 export type LogFields = {
   sessionId?: string;

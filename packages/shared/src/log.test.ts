@@ -104,4 +104,15 @@ describe('log', () => {
     expect(() => log('chat.done', { sessionId: 's1', question: 'x' } as any)).not.toThrow();
     expect(JSON.parse(spy.mock.calls[0]?.[0] as string)).toEqual({ event: 'chat.done', sessionId: 's1' });
   });
+
+  it('accepts the shutdown and startup_error events with identifier-like fields only', () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    log('chat.shutdown', { kind: 'WallClockTime' });
+    log('chat.startup_error', { step: 'env', kind: 'IP_HASH_SALT' });
+    expect(spy.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([
+      { event: 'chat.shutdown', kind: 'WallClockTime' },
+      { event: 'chat.startup_error', step: 'env', kind: 'IP_HASH_SALT' },
+    ]);
+    expect(() => log('chat.shutdown', { kind: 'free text reason' })).toThrow(/kind/);
+  });
 });

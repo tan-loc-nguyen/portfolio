@@ -20,3 +20,4 @@ export type { ModelId, Usage } from '../pricing.ts';
 export { CARD_NOTICES, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types.ts';
 export type { ChatEvent, HandoffReason, ServerNotice, StoredTurn } from './types.ts';
 export type { CorpusDoc } from '../corpus/schema.ts';
+export { isDocType } from '../corpus/schema.ts';

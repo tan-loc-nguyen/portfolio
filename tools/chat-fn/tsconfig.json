@@ -14,7 +14,13 @@
       ],
       "@anthropic-ai/sdk": [
         "./node_modules/@anthropic-ai/sdk"
+      ],
+      "@supabase/supabase-js": [
+        "./node_modules/@supabase/supabase-js"
       ]
     }
-  }
+  },
+  "exclude": [
+    "../../supabase/functions/chat/index.ts"
+  ]
 }

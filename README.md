@@ -50,3 +50,37 @@ CORPUS_READER_DATABASE_URL=postgresql://corpus_reader:<local password>@127.0.0.1
 ```
 
 To revoke access, run `alter role corpus_reader nologin` or change the password.
+
+## Chat function: secrets & deploy
+
+The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its code is checked with `pnpm deno:check` (needs Deno) and tested with `pnpm test`. Nothing here is deployed by CI yet.
+
+**Secrets** (set once per environment, no redeploy needed; never `VITE_`-prefixed, never in the web bundle):
+
+```sh
+pnpm supabase secrets set ANTHROPIC_API_KEY=... IP_HASH_SALT=<random, at least 16 characters> \
+  ALLOWED_ORIGINS=https://<site origin> PREVIEW_ORIGIN_PATTERN='^https://portfolio-[a-z0-9-]+-<scope>\.vercel\.app$'
+```
+
+- `ALLOWED_ORIGINS`: comma-separated exact origins (`https://tan.dev`), no wildcard, no trailing slash. `PREVIEW_ORIGIN_PATTERN` is optional (unset means no preview origins); when set it must start with `^https://`, end with `$` and contain `\.vercel\.app`.
+- `SUPABASE_URL` and the service key are provided by the platform (the function reads `SUPABASE_SECRET_KEYS`, falling back to `SUPABASE_SERVICE_ROLE_KEY`); secret names cannot start with `SUPABASE_`.
+- **Never set `ANTHROPIC_BASE_URL` in production**: the Anthropic SDK honours it and it would send the paid key elsewhere. It exists for tests and the local smoke only; the function refuses to start with it on the hosted platform.
+- A missing or invalid variable does not crash the worker: the first request gets `503 {"error":"server_misconfigured"}` and the log has `chat.startup_error` naming the variable (never its value).
+
+**Deploy:** `pnpm supabase functions deploy chat` (the function's `verify_jwt = false` comes from `supabase/config.toml`; the web app sends no Supabase key).
+
+**Region:** hosted functions run near the caller by default; to run next to the database, each request must carry `x-region: <region>` or `?forceFunctionRegion=<region>` (docs: Regional Invocations; there is no per-function region setting). The web app should call `<function url>?forceFunctionRegion=<database region>` (a query parameter, so no CORS header allow-listing is needed) and the response header `x-sb-edge-region` confirms where it ran. A forced region is not re-routed during that region's outage.
+
+**Runtime limits** (docs, hosted): worker wall clock 150 s free / 400 s paid, request idle timeout 150 s (504), CPU 2 s per request (async I/O excluded), memory 256 MB. The turn limits (`LIMITS.modelTotalTimeoutMs` 90 s, in-flight lock 120 s, 5 s heartbeat) sit inside them.
+
+**Local smoke** (no Anthropic spend): `pnpm db:start && pnpm db:reset`, import and release a corpus (the eval gate needs a passing `record_eval_pass`), then serve the function with an env file that has the four variables above plus `ANTHROPIC_BASE_URL` pointing at a local fake Anthropic server: `pnpm supabase functions serve chat --env-file <file outside the repo>`. The CLI supplies `SUPABASE_URL` and the keys itself. Call it with `curl -N -H 'Origin: http://localhost:5173' -H 'cf-connecting-ip: 127.0.0.1' -H 'content-type: application/json' -d '{"sessionId":"<uuid v4>","message":"..."}'` (locally there is no gateway, so the client-IP header must be added by hand). `pnpm db:start` excludes the functions service on purpose; `serve` runs the runtime separately.
+
+**Pre-launch gate (deployed verification, do before the site points at the function):**
+
+1. Forged-header echo: deploy a throwaway function that returns which of `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for` it receives (values only in the response to your own curl, never logged); send all three forged and confirm `cf-connecting-ip` is your real address. Delete the function afterwards.
+2. Repeat from a second network (phone hotspot): the observed address differs and matches that network's public IP (IPv6: expect the `/64` identity).
+3. Send 21 requests within an hour while rotating forged `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` (valid Origin, fresh session ids): the 21st must be a `rate_limited` notice.
+4. `curl -i` a preflight and a POST with an allowed Origin: exactly one `Access-Control-Allow-Origin`, equal to that origin (not `*`, not duplicated by the gateway); a disallowed Origin gets 403 without one.
+5. Start a stream and kill the client mid-answer: the model call aborts, the partial turn is saved incomplete, `finish` ran once and the spend entry is settled.
+6. Confirm the function deployed with the workspace import (`@portfolio/shared/chat` is imported from outside `supabase/functions/`), `x-sb-edge-region` shows the database's region with `forceFunctionRegion`, and a stream longer than a minute is not cut by the gateway.
+

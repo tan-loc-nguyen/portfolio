@@ -8,7 +8,7 @@ describe('entry points', () => {
   });
 
   it('the server chat entry also re-exports what the Edge Function needs (the Deno import map maps only this entry)', () => {
-    expect(Object.keys(chat)).toEqual(expect.arrayContaining(['LIMITS', 'log', 'redactPii', 'ChatEventSchema', 'SERVER_NOTICES', 'costUsd', 'worstCaseUsd', 'estimateTokens']));
+    expect(Object.keys(chat)).toEqual(expect.arrayContaining(['LIMITS', 'log', 'redactPii', 'ChatEventSchema', 'SERVER_NOTICES', 'costUsd', 'worstCaseUsd', 'estimateTokens', 'isDocType']));
   });
 
   it('the main entry (imported by the browser bundle) carries none of the prompt or request code', () => {
