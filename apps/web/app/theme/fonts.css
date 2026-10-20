@@ -1,0 +1,27 @@
+/*
+ * D5: self-hosted, Latin subset, woff2 (licences: public/fonts/LICENSES.md). `swap` shows the fallback at once.
+ * The two faces used above the fold (VT323 400, Atkinson 400) are also preloaded in root.tsx.
+ */
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/vt323-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/atkinson-hyperlegible-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/atkinson-hyperlegible-mono-latin-700-normal.woff2') format('woff2');
+}

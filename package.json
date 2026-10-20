@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "deno:check": "pnpm --filter @portfolio/chat-fn-tests check:deno",
     "build": "pnpm -r --if-present build",
+    "e2e": "pnpm --filter @portfolio/web e2e",
     "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
     "db:test": "supabase test db",
     "db:reset": "supabase db reset",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "supabase": "3.1.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

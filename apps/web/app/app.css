@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+@import './theme/tokens.css';
+@import './theme/fonts.css';
+
+/* `dark:` follows the data-theme attribute (D23), not the media query. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Colours only through the CSS variables (D23): the default Tailwind palette is removed on purpose. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-bg2: var(--bg2);
+  --color-fg: var(--fg);
+  --color-fg-strong: var(--fg-strong);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-fg-on-bg2: var(--fg-on-bg2);
+  --color-slime-outline: var(--slime-outline);
+  --color-slime-body: var(--slime-body);
+  --color-slime-shade: var(--slime-shade);
+  --color-slime-highlight: var(--slime-highlight);
+  --color-slime-eye: var(--slime-eye);
+
+  --font-heading: 'VT323', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-body: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-mono: var(--font-body);
+  --font-sans: var(--font-body);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    font-weight: 400;
+    color: var(--fg-strong);
+    line-height: 1;
+    margin: 0;
+  }
+
+  /* Visible focus on every interactive element. --fg-strong: 12:1 on --bg in both themes (the accent is only
+     2.97:1 on the light background). Outside the element, so no ancestor clip or pixel corner can hide it. */
+  :focus-visible {
+    outline: 3px solid var(--fg-strong);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * D7 pixel corners via a pseudo-element, not clip-path on the focusable element: the focus ring and any
+ * shadow stay fully visible. Interactive elements only. Task 7.3 builds the shared primitives on this idea.
+ */
+@layer components {
+  .px-corners {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+
+  .px-corners::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--px-fill, var(--bg2));
+    clip-path: polygon(
+      0 var(--px),
+      var(--px) var(--px),
+      var(--px) 0,
+      calc(100% - var(--px)) 0,
+      calc(100% - var(--px)) var(--px),
+      100% var(--px),
+      100% calc(100% - var(--px)),
+      calc(100% - var(--px)) calc(100% - var(--px)),
+      calc(100% - var(--px)) 100%,
+      var(--px) 100%,
+      var(--px) calc(100% - var(--px)),
+      0 calc(100% - var(--px))
+    );
+  }
+}
