@@ -33,6 +33,8 @@ export type SqlClient = {
 
 export type LoadDeps = {
   sql?: SqlClient;
+  /** Creates the database client from the URL; the default is `postgres`. Injectable so tests can see its options. */
+  connect?: (url: string, options: Record<string, unknown>) => SqlClient;
   env?: NodeJS.ProcessEnv;
   /** Build-time warnings (stderr). Never receives a URL or credentials. */
   warn?: (message: string) => void;
@@ -41,6 +43,11 @@ export type LoadDeps = {
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+/** An env flag that is set to something other than '', '0' or 'false' (so `CI=false` is not strict). */
+function isOn(value: string | undefined): boolean {
+  return value !== undefined && value !== '' && !/^(0|false)$/i.test(value);
+}
 
 class SafeError extends Error {
   override readonly name = 'SafeError';
@@ -105,23 +112,30 @@ function docsToContent(docs: CorpusDoc[], versionId: string | null, where: strin
 }
 
 async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void): Promise<SiteContent> {
-  const strict = Boolean(env['CI'] || env['VERCEL']);
+  // Opt-in: the build must have a real active corpus (set on Vercel production once the first corpus is released).
+  const requireActive = isOn(env['CORPUS_REQUIRE_ACTIVE']);
+  const strict = requireActive || isOn(env['CI']) || isOn(env['VERCEL']);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   let sql = deps.sql;
   if (sql === undefined) {
     const url = env['CORPUS_READER_DATABASE_URL'];
     if (url === undefined || url === '') {
+      if (requireActive) throw new SafeError('CORPUS_REQUIRE_ACTIVE is set but CORPUS_READER_DATABASE_URL is not');
       warn('CORPUS_READER_DATABASE_URL is not set: building the fallback page (hero and contact only).');
       return FALLBACK_CONTENT;
     }
-    sql = postgres(url, {
+    const options = {
       max: 1,
+      // Supabase's pooler in transaction mode (port 6543, what an IPv4-only builder such as Vercel needs) does not
+      // support prepared statements; the build runs one query, so preparing it buys nothing.
+      prepare: false,
       connect_timeout: Math.ceil(timeoutMs / 1000),
       idle_timeout: 5,
       connection: { statement_timeout: timeoutMs },
       onnotice: () => undefined,
-    }) as unknown as SqlClient;
+    };
+    sql = deps.connect ? deps.connect(url, options) : (postgres(url, options) as unknown as SqlClient);
   }
 
   try {
@@ -135,6 +149,7 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
       throw new SafeError(`could not read the active corpus (${describeError(error)})`);
     }
     if (rows.length === 0) {
+      if (requireActive) throw new SafeError('CORPUS_REQUIRE_ACTIVE is set but there is no active corpus version');
       warn('There is no active corpus version: building the fallback page (hero and contact only).');
       return FALLBACK_CONTENT;
     }
@@ -155,7 +170,7 @@ export async function loadSiteContent(
   deps: LoadDeps = {},
 ): Promise<SiteContent> {
   const env = deps.env ?? process.env;
-  const source = explicitSource ?? env['CORPUS_SOURCE'] ?? 'active';
+  const source = explicitSource || env['CORPUS_SOURCE'] || 'active'; // '' means unset
   const warn = deps.warn ?? ((message: string) => console.warn(`[site content] ${message}`));
   if (source === 'fixtures') {
     const dir = deps.fixtureDir ?? join(repoRoot(), 'evals/fixtures/corpus');
@@ -163,6 +178,26 @@ export async function loadSiteContent(
   }
   if (source !== 'active') throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'fixtures' or 'active')`);
   return loadFromActive(deps, env, warn);
+}
+
+const once = new Map<string, Promise<SiteContent>>();
+
+/**
+ * `loadSiteContent`, but at most once per source in this process: React Router prerenders `/` and its `.data` file
+ * separately, and both must come from one query (one corpus version, one connection).
+ */
+export function loadSiteContentOnce(explicitSource?: string, deps: LoadDeps = {}): Promise<SiteContent> {
+  const key = explicitSource || (deps.env ?? process.env)['CORPUS_SOURCE'] || 'active';
+  let pending = once.get(key);
+  if (pending === undefined) {
+    pending = loadSiteContent(key, deps);
+    once.set(key, pending);
+  }
+  return pending;
+}
+
+export function clearSiteContentCache(): void {
+  once.clear();
 }
 
 /** Public origin for og:url; null when unknown (no domain is invented). */

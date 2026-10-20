@@ -1,5 +1,5 @@
 import { FALLBACK_CONTENT } from '../content/fallback';
-import { loadSiteContent, resolveSiteUrl } from '../content/load.server';
+import { loadSiteContent, loadSiteContentOnce, resolveSiteUrl } from '../content/load.server';
 import type { Route } from './+types/home';
 import { Contact } from '../sections/Contact';
 import { Experience } from '../sections/Experience';
@@ -11,7 +11,9 @@ import { Skills } from '../sections/Skills';
 
 // Build-time (D21, D22): runs once while React Router prerenders `/`; nothing of it ships to the browser.
 export async function loader() {
-  return { content: await loadSiteContent(), siteUrl: resolveSiteUrl(), year: new Date().getFullYear() };
+  // Once per build; in dev every request re-reads, so edited fixtures show up.
+  const content = await (import.meta.env.DEV ? loadSiteContent() : loadSiteContentOnce());
+  return { content, siteUrl: resolveSiteUrl(), year: new Date().getFullYear() };
 }
 
 export const meta: Route.MetaFunction = ({ loaderData }) => {

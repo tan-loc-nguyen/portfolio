@@ -127,7 +127,7 @@ test.describe('structure and semantics', () => {
 });
 
 test.describe('no horizontal scroll (D3, mobile first)', () => {
-  for (const [width, height] of [[360, 740], [390, 844], [1280, 800]] as const) {
+  for (const [width, height] of [[320, 568], [360, 740], [390, 844], [1280, 800]] as const) {
     test(`at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto('/');
@@ -171,14 +171,89 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.describe(`${colorScheme} theme, ${label}`, () => {
       test.use({ colorScheme, viewport });
 
-      test('has no axe violations (wcag2a, wcag2aa, wcag21aa)', async ({ page }) => {
+      test('has no axe violations (wcag2a, wcag2aa, wcag21aa, wcag22aa)', async ({ page }) => {
         await page.goto('/');
-        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
         expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
       });
     });
   }
 }
+
+test.describe('touch targets (WCAG 2.5.8) and the narrow header', () => {
+  for (const width of [320, 360, 390, 1280]) {
+    test(`at ${width}px the toggle is at least 40x40 and every nav link at least 24x24`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/');
+      const toggle = (await page.getByRole('button', { name: /^Switch/ }).boundingBox())!;
+      expect(toggle.width).toBeGreaterThanOrEqual(40);
+      expect(toggle.height).toBeGreaterThanOrEqual(40);
+      for (const link of await page.getByRole('navigation', { name: 'Page sections' }).getByRole('link').all()) {
+        const box = (await link.boundingBox())!;
+        expect(box.width, await link.innerText()).toBeGreaterThanOrEqual(24);
+        expect(box.height).toBeGreaterThanOrEqual(24);
+      }
+      // nothing in the header is cut off on the right
+      const header = (await page.locator('header > div').boundingBox())!;
+      expect(toggle.x + toggle.width).toBeLessThanOrEqual(header.x + header.width);
+    });
+  }
+});
+
+test.describe('sticky header (WCAG 2.4.11)', () => {
+  test('a link that sits half under the header is scrolled clear of it when it gets focus', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 }); // short, so the page can scroll far enough
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    const headerBottom = (await page.locator('header').boundingBox())!.height;
+    for (const name of ['Resume (PDF)', 'Live project', 'Source code']) {
+      const link = page.getByRole('main').getByRole('link', { name }).first();
+      // 20px of the link is visible: inside the viewport (so no scroll is needed) but under the 56px header
+      await link.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 20, behavior: 'instant' }));
+      expect((await link.boundingBox())!.y, `${name} starts under the header`).toBeLessThan(headerBottom);
+      await link.focus();
+      // the focus scroll is smooth: wait until it has come to rest, then look
+      let last = -1;
+      await expect
+        .poll(async () => {
+          const now = await page.evaluate(() => window.scrollY);
+          const rested = now === last;
+          last = now;
+          return rested;
+        }, { message: name })
+        .toBe(true);
+      expect((await link.boundingBox())!.y, name).toBeGreaterThanOrEqual(headerBottom);
+    }
+  });
+
+  test('stepping backwards through the links keeps the focused one below the header', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    const headerBottom = (await page.locator('header').boundingBox())!.height;
+    await page.keyboard.press('End');
+    await page.locator('#contact').getByRole('link', { name: /@example\.com$/ }).focus();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(400); // smooth scroll, if the focus scroll animates
+      const y = await page.evaluate(() => document.activeElement!.getBoundingClientRect().y);
+      expect(y, `after ${i + 1} Shift+Tab`).toBeGreaterThanOrEqual(headerBottom);
+    }
+  });
+});
+
+test.describe('console', () => {
+  test('has no errors or warnings (a missing favicon is the only allowed 404)', async ({ page }) => {
+    const messages: string[] = [];
+    page.on('console', (m) => {
+      if (['error', 'warning'].includes(m.type()) && !/favicon/i.test(m.location().url + m.text())) messages.push(`${m.type()}: ${m.text()}`);
+    });
+    page.on('pageerror', (e) => messages.push(`pageerror: ${e.message}`));
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible(); // hydrated
+    expect(messages).toEqual([]);
+  });
+});
 
 const cursorOf = (page: Page) =>
   page.locator('.cursor').evaluate((e) => ({ animation: getComputedStyle(e).animationName, glow: getComputedStyle(e).boxShadow }));

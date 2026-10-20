@@ -110,6 +110,12 @@
     scroll-margin-top: var(--header-h);
   }
 
+  /* Anchors keep their own margin above; this one is for keyboard focus (also tabbing backwards): a focused link
+     is scrolled clear of the sticky header (WCAG 2.4.11). */
+  html {
+    scroll-padding-top: var(--header-h);
+  }
+
   /* Smooth scrolling only for visitors who did not ask for less motion (D10). */
   @media (prefers-reduced-motion: no-preference) {
     html {

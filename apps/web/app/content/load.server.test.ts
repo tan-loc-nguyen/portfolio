@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FALLBACK_CONTENT, loadSiteContent, resolveSiteUrl, type ActiveRow, type SqlClient } from './load.server';
+import { tmpdir } from 'node:os';
+import { FALLBACK_CONTENT, clearSiteContentCache, loadSiteContent, loadSiteContentOnce, resolveSiteUrl, type ActiveRow, type SqlClient } from './load.server';
 
 const SECRET_URL = 'postgresql://corpus_reader:hunter2@db.example.invalid:5432/postgres';
 
@@ -44,13 +45,15 @@ const goodRows: ActiveRow[] = [
 ];
 
 /** A fake `sql` tagged template client that records whether it was closed. */
-function fakeSql(result: ActiveRow[] | Error | 'hang'): SqlClient & { ended: number } {
+function fakeSql(result: ActiveRow[] | Error | 'hang'): SqlClient & { ended: number; queries: number } {
   const fn = (() => {
+    fn.queries += 1;
     if (result === 'hang') return new Promise<ActiveRow[]>(() => undefined);
     if (result instanceof Error) return Promise.reject(result);
     return Promise.resolve(result);
-  }) as unknown as SqlClient & { ended: number };
+  }) as unknown as SqlClient & { ended: number; queries: number };
   fn.ended = 0;
+  fn.queries = 0;
   fn.end = () => {
     fn.ended += 1;
     return Promise.resolve();
@@ -186,5 +189,74 @@ describe('resolveSiteUrl', () => {
     expect(resolveSiteUrl({} as NodeJS.ProcessEnv)).toBeNull();
     expect(resolveSiteUrl({ SITE_URL: 'javascript:alert(1)' } as NodeJS.ProcessEnv)).toBeNull();
     expect(resolveSiteUrl({ SITE_URL: 'not a url' } as NodeJS.ProcessEnv)).toBeNull();
+  });
+});
+
+describe('the postgres client (pooler-safe)', () => {
+  it('is created with prepare:false, one connection and timeouts (transaction-mode poolers reject prepared statements)', async () => {
+    const connect = vi.fn<(url: string, options: Record<string, unknown>) => SqlClient>(() => fakeSql(goodRows));
+    const env = { ...LOCAL, CORPUS_READER_DATABASE_URL: SECRET_URL } as NodeJS.ProcessEnv;
+    await loadSiteContent('active', { connect, env, warn: quiet() });
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(connect.mock.calls[0]?.[0]).toBe(SECRET_URL);
+    expect(connect.mock.calls[0]?.[1]).toMatchObject({ prepare: false, max: 1 });
+  });
+});
+
+describe('loadSiteContentOnce: one query per source per build', () => {
+  it('returns the same promise and queries the database once; sources are cached separately', async () => {
+    clearSiteContentCache();
+    const sql = fakeSql(goodRows);
+    const deps = { sql, warn: quiet(), env: LOCAL };
+    const [a, b] = await Promise.all([loadSiteContentOnce('active', deps), loadSiteContentOnce('active', deps)]);
+    expect(b).toBe(a);
+    await loadSiteContentOnce('active', deps);
+    expect(sql.queries).toBe(1);
+    const fixtures = await loadSiteContentOnce('fixtures', deps);
+    expect(fixtures.profile?.name).toBe('Alex Example');
+    expect(a.profile?.name).toBe('Sam Real');
+    clearSiteContentCache();
+  });
+});
+
+describe('source and strictness switches', () => {
+  it('an empty CORPUS_SOURCE means active; an unknown value still throws', async () => {
+    const warn = quiet();
+    expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
+    expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
+    await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE/);
+  });
+
+  it("CI=false and CI=0 are not strict", async () => {
+    const bad = [...goodRows, experienceRow({ slug: 'bad', fm: { type: 'experience', title: 'Bad', company: 'Bad' } })];
+    for (const ci of ['false', '0', 'FALSE']) {
+      const content = await loadSiteContent('active', { sql: fakeSql(bad), warn: quiet(), env: { CI: ci } as NodeJS.ProcessEnv });
+      expect(content).toEqual(FALLBACK_CONTENT);
+    }
+  });
+
+  it('CORPUS_REQUIRE_ACTIVE=1 fails the build instead of shipping the fallback', async () => {
+    const env = { CORPUS_REQUIRE_ACTIVE: '1' } as NodeJS.ProcessEnv;
+    await expect(loadSiteContent('active', { warn: quiet(), env })).rejects.toThrow(/CORPUS_READER_DATABASE_URL/);
+    const sql = fakeSql([]);
+    await expect(loadSiteContent('active', { sql, warn: quiet(), env })).rejects.toThrow(/no active corpus version/);
+    expect(sql.ended).toBe(1);
+    // off (or unset / "0"): the legitimate pre-launch fallback
+    for (const off of ['', '0', 'false']) {
+      expect(await loadSiteContent('active', { warn: quiet(), env: { CORPUS_REQUIRE_ACTIVE: off } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
+    }
+    // a good corpus still loads
+    expect((await loadSiteContent('active', { sql: fakeSql(goodRows), warn: quiet(), env })).profile?.name).toBe('Sam Real');
+  });
+});
+
+describe('fixtures path', () => {
+  it('resolves from any working directory', async () => {
+    for (const cwd of [tmpdir(), '/', new URL('.', import.meta.url).pathname]) {
+      vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+      const content = await loadSiteContent('fixtures', { warn: quiet() });
+      expect(content.profile?.name, cwd).toBe('Alex Example');
+      vi.restoreAllMocks();
+    }
   });
 });

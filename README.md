@@ -51,11 +51,13 @@ Environment variables (names only in `.env.example`; real values never in the re
 | Variable | Used by | Meaning |
 | --- | --- | --- |
 | `CORPUS_SOURCE` | build | `active` (default) reads the active corpus version; `fixtures` reads `evals/fixtures/corpus` |
+| `CORPUS_REQUIRE_ACTIVE` | build | `1` = the build fails (instead of shipping the fallback page) when `CORPUS_READER_DATABASE_URL` is missing or there is no active version. Set it on Vercel **production** once the first corpus is released (Phase 11 launch checklist) |
 | `CORPUS_READER_DATABASE_URL` | build only | read-only Postgres URL (see "Corpus reader role"); never `VITE_`-prefixed, never in the bundle |
 | `SITE_URL` | build | public origin for `og:url` (falls back to Vercel's own host variables; no `og:url` if unknown) |
 | `VITE_CHAT_ENDPOINT` | browser bundle | chat Edge Function URL. It MUST end with `?forceFunctionRegion=<db region>`, otherwise the function runs far from the database |
 
-- With `active`, a missing `CORPUS_READER_DATABASE_URL`, or no active version, builds the fallback page (hero and contact only, D29) with a warning. A database error or an invalid corpus **fails the build** when `CI` or `VERCEL` is set (a bad corpus must not ship a blank site) and falls back with a warning locally.
+- With `active`, a missing `CORPUS_READER_DATABASE_URL`, or no active version, builds the fallback page (hero and contact only, D29) with a warning, unless `CORPUS_REQUIRE_ACTIVE=1`. A database error or an invalid corpus **fails the build** when `CI` or `VERCEL` is set (not `false`/`0`; a bad corpus must not ship a blank site) and falls back with a warning locally. An empty `CORPUS_SOURCE` means `active`.
+- The page content is read once per build (the loader result is memoised), so the prerendered HTML and its `.data` file always come from the same corpus version.
 - Vite reads `.env.local` from `apps/web/` (not the repo root) and exposes only `VITE_*` names to the browser. `CORPUS_SOURCE` and `CORPUS_READER_DATABASE_URL` are read from the process environment by the build loader, so pass them on the command line (as above) or set them in Vercel; they are deliberately not loaded from the root `.env.local`, which also holds service keys.
 - `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
 
@@ -88,6 +90,8 @@ CORPUS_READER_DATABASE_URL=postgresql://corpus_reader:<local password>@127.0.0.1
 ```
 
 To revoke access, run `alter role corpus_reader nologin` or change the password.
+
+**Building on Vercel (IPv4 only).** Vercel's build machines have no IPv6, and Supabase's direct database host is IPv6-only unless you buy the IPv4 add-on, so use the pooler connection string from the Dashboard (Connect) for `CORPUS_READER_DATABASE_URL` there. In transaction mode (port 6543) the pooler does not support prepared statements; the loader opens the connection with `prepare: false` for that reason (session mode, port 5432, also works). The connection is TLS: if the driver refuses the handshake, append `?sslmode=require` to the URL. **Unverified:** how the pooler expects the user name of a custom role such as `corpus_reader` (usually `corpus_reader.<project-ref>`, as written above). Verify it on the first real connect (a failing build in CI or on Vercel names the error code, never the URL), and adjust the string if the pooler rejects it.
 
 ## Chat function: secrets & deploy
 

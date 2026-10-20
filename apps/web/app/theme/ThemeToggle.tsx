@@ -17,7 +17,7 @@ export function ThemeToggle() {
       onClick={toggleTheme}
       aria-label={label}
       title={label}
-      className="px-corners inline-flex h-10 w-10 cursor-pointer items-center justify-center border-0 p-0 text-fg-strong [--px-fill:var(--bg2)] hover:text-bg hover:[--px-fill:var(--fg-strong)]"
+      className="px-corners inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border-0 p-0 text-fg-strong [--px-fill:var(--bg2)] hover:text-bg hover:[--px-fill:var(--fg-strong)]"
     >
       {/* Both icons are in the prerendered HTML; CSS picks one from data-theme, so it is right before hydration. */}
       <span className="inline-flex dark:hidden">

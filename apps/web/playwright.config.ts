@@ -18,7 +18,16 @@ export default defineConfig({
   webServer: {
     command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
     // The fictional corpus (D29): e2e never reads a database and must not depend on one.
-    env: { CORPUS_SOURCE: 'fixtures' },
+    // The ambient variables that change the output are cleared, so the result does not depend on the machine
+    // (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
+    env: {
+      CORPUS_SOURCE: 'fixtures',
+      CORPUS_REQUIRE_ACTIVE: '',
+      SITE_URL: '',
+      VERCEL: '',
+      VERCEL_URL: '',
+      VERCEL_PROJECT_PRODUCTION_URL: '',
+    },
     url: `http://127.0.0.1:${PORT}`,
     timeout: 180_000,
     reuseExistingServer: false,
