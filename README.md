@@ -32,6 +32,33 @@ pnpm record:sse         # re-records apps/web/e2e/fixtures/*.sse from the real f
 
 `pnpm test:integration` and `pnpm record:sse` **wipe the local database** (`db:reset`), start the local stack if it is not running (and stop it again if they started it), and need no secrets and make no Anthropic calls. Details: `supabase/functions/chat/integration/README.md`.
 
+## Web app (`apps/web`)
+
+React Router 8 in framework mode, prerendered to static HTML at build time (`ssr: false`, `prerender: ['/']`), Vite, Tailwind v4. The page is built from the corpus: the build-time loader (`app/content/load.server.ts`) reads either the fictional fixture corpus or the active corpus version, so the page and the chat bot show the same version.
+
+```sh
+pnpm -F @portfolio/web dev                                   # dev server; without a database use the fixtures:
+CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev
+CORPUS_SOURCE=fixtures pnpm -F @portfolio/web build          # prerendered site in apps/web/build/client
+pnpm -F @portfolio/web preview                               # serve that build
+pnpm -F @portfolio/web size                                  # gzipped initial JS of index.html vs the 130 KB budget (after a build)
+pnpm exec playwright install chromium                        # once (from apps/web, or `pnpm -F @portfolio/web exec ...`)
+pnpm e2e                                                     # builds with CORPUS_SOURCE=fixtures, serves it, runs Playwright + axe
+```
+
+Environment variables (names only in `.env.example`; real values never in the repo):
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `CORPUS_SOURCE` | build | `active` (default) reads the active corpus version; `fixtures` reads `evals/fixtures/corpus` |
+| `CORPUS_READER_DATABASE_URL` | build only | read-only Postgres URL (see "Corpus reader role"); never `VITE_`-prefixed, never in the bundle |
+| `SITE_URL` | build | public origin for `og:url` (falls back to Vercel's own host variables; no `og:url` if unknown) |
+| `VITE_CHAT_ENDPOINT` | browser bundle | chat Edge Function URL. It MUST end with `?forceFunctionRegion=<db region>`, otherwise the function runs far from the database |
+
+- With `active`, a missing `CORPUS_READER_DATABASE_URL`, or no active version, builds the fallback page (hero and contact only, D29) with a warning. A database error or an invalid corpus **fails the build** when `CI` or `VERCEL` is set (a bad corpus must not ship a blank site) and falls back with a warning locally.
+- Vite reads `.env.local` from `apps/web/` (not the repo root) and exposes only `VITE_*` names to the browser. `CORPUS_SOURCE` and `CORPUS_READER_DATABASE_URL` are read from the process environment by the build loader, so pass them on the command line (as above) or set them in Vercel; they are deliberately not loaded from the root `.env.local`, which also holds service keys.
+- `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
+
 ## Database (Supabase, local, no Docker)
 
 Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs as native processes (no Docker) via the experimental `stack` backend (`[experimental] stack = true` in `supabase/config.toml`); it needs macOS on Apple silicon or Linux and downloads service archives on first start.

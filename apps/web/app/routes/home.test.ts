@@ -1,0 +1,65 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { FALLBACK_CONTENT } from '../content/fallback';
+import { loadSiteContent } from '../content/load.server';
+import type { SiteContent } from '../content/types';
+import Home, { meta } from './home';
+
+type Props = Parameters<typeof Home>[0];
+const render = (content: SiteContent, siteUrl: string | null = null) =>
+  renderToStaticMarkup(createElement(Home, { loaderData: { content, siteUrl, year: 2026 } } as unknown as Props));
+
+describe('Home with FALLBACK_CONTENT (D29): hero and contact only', () => {
+  const html = render(FALLBACK_CONTENT);
+  it('renders the name, the links and the contact section', () => {
+    expect(html).toContain('Tan Nguyen');
+    expect(html).toContain('href="mailto:hello@example.com"');
+    expect(html).toContain('href="/resume.pdf"');
+    expect(html).toContain('id="top"');
+    expect(html).toContain('id="contact"');
+  });
+  it('leaves out the empty sections and their nav links, and says so honestly', () => {
+    for (const id of ['experience', 'skills', 'projects']) {
+      expect(html).not.toContain(`id="${id}"`);
+      expect(html).not.toContain(`href="#${id}"`);
+    }
+    expect(html).toContain('href="#contact"');
+    expect(html).toContain('The full profile is not published yet.');
+  });
+  it('still has exactly one h1, a skip link, and the landmarks', () => {
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toContain('Skip to content');
+    for (const tag of ['<header', '<main', '<footer', '<nav aria-label="Page sections"']) expect(html).toContain(tag);
+  });
+});
+
+describe('Home with the fixture corpus', () => {
+  it('renders every section and every item anchor, newest experience first', async () => {
+    const html = render(await loadSiteContent('fixtures', { warn: () => undefined }));
+    for (const id of ['top', 'experience', 'skills', 'projects', 'contact', 'experience-acme', 'experience-globex', 'project-wishlists'])
+      expect(html).toContain(`id="${id}"`);
+    expect(html.indexOf('experience-acme')).toBeLessThan(html.indexOf('experience-globex'));
+    expect(html).toContain('Jan 2023 – present');
+    expect(html).not.toContain('The full profile is not published yet.');
+  });
+});
+
+describe('meta()', () => {
+  const run = (loaderData: Parameters<typeof meta>[0]['loaderData']) =>
+    (meta as unknown as (a: { loaderData: typeof loaderData }) => Record<string, string>[])({ loaderData });
+  const content = { ...FALLBACK_CONTENT };
+
+  it('has title, description, Open Graph and Twitter tags', () => {
+    const tags = run({ content, siteUrl: null, year: 2026 });
+    const get = (key: string, value: string) => tags.find((t) => t[key] === value);
+    expect(tags.find((t) => 'title' in t)?.['title']).toContain('Tan Nguyen');
+    expect(get('name', 'description')?.['content']).toBeTruthy();
+    for (const p of ['og:title', 'og:description', 'og:type']) expect(get('property', p)?.['content']).toBeTruthy();
+    expect(get('name', 'twitter:card')?.['content']).toBe('summary');
+  });
+  it('adds og:url only when the site URL is known', () => {
+    expect(run({ content, siteUrl: null, year: 2026 }).some((t) => t['property'] === 'og:url')).toBe(false);
+    expect(run({ content, siteUrl: 'https://tan.dev', year: 2026 }).find((t) => t['property'] === 'og:url')?.['content']).toBe('https://tan.dev');
+  });
+});

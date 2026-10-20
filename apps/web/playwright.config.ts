@@ -17,6 +17,8 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    // The fictional corpus (D29): e2e never reads a database and must not depend on one.
+    env: { CORPUS_SOURCE: 'fixtures' },
     url: `http://127.0.0.1:${PORT}`,
     timeout: 180_000,
     reuseExistingServer: false,

@@ -66,4 +66,24 @@ test.describe('prerendered output (D22)', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  // D28: `postgres` and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules
+  // from the client build; this proves it on the real output. The control reads the package's own source, so the
+  // markers are known to be real identifiers of the library (a typo would otherwise make the absence check vacuous).
+  test('the postgres client and the corpus reader never reach the client output', () => {
+    const PKG = fileURLToPath(new URL('../node_modules/postgres/src/', import.meta.url));
+    const MARKERS = ['PostgresError', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT', 'UNDEFINED_VALUE', 'MAX_PARAMETERS_EXCEEDED', 'NOT_TAGGED_CALL'];
+    const pkgSource = walk(PKG).map((p) => readFileSync(p, 'utf8')).join('\n');
+    for (const marker of MARKERS) expect(pkgSource, `control: ${marker} is in the postgres package`).toContain(marker);
+
+    const client = walk(CLIENT)
+      .filter((p) => /\.(html|js|css|data|json)$/.test(p))
+      .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
+    expect(client.length).toBeGreaterThan(3);
+    const offenders: string[] = [];
+    for (const { p, text } of client)
+      for (const marker of [...MARKERS, 'active_corpus', 'parseCorpusDir', 'public.active', 'statement_timeout'])
+        if (text.includes(marker)) offenders.push(`${p.slice(CLIENT.length)} contains ${marker}`);
+    expect(offenders).toEqual([]);
+  });
 });

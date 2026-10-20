@@ -4,6 +4,7 @@
     "app",
     "e2e",
     "test-support",
+    "scripts",
     ".react-router/types/**/*",
     "*.ts"
   ],

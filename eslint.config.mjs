@@ -75,6 +75,8 @@ export default defineConfig(
             { name: '@anthropic-ai/sdk', message: 'The Anthropic SDK and its key stay in the Edge Function (D28).' },
             { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only (D28).' },
           ],
+          // A flat-config override replaces the rule's options, so the patterns of the block above are repeated here.
+          patterns: [{ group: ['@anthropic-ai/sdk/*', '@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' }],
         },
       ],
     },

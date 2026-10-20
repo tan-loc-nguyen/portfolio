@@ -98,3 +98,61 @@
     );
   }
 }
+
+/* Page chrome (Task 7.2). */
+@layer base {
+  :root {
+    /* Sticky header (3.5rem) plus breathing room: anchors never hide under it. */
+    --header-h: 4.75rem;
+  }
+
+  [id] {
+    scroll-margin-top: var(--header-h);
+  }
+
+  /* Smooth scrolling only for visitors who did not ask for less motion (D10). */
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
+@layer components {
+  /* D5: the blinking `_` after the name, soft glow in dark only (--glow is transparent in light). Drawn as a bar
+     (no glyph), so it is decoration with no text to fail a contrast check. */
+  .cursor {
+    display: inline-block;
+    width: 0.46em;
+    height: 0.08em;
+    margin-left: 0.08em;
+    background: var(--accent);
+    box-shadow: 0 0 0.16em 0.02em var(--glow);
+    animation: cursor-blink var(--blink) infinite;
+  }
+
+  @keyframes cursor-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cursor {
+      animation: none;
+    }
+  }
+
+  /* D5 pixel ground line between sections: a dashed 3px rule, drawn with hard colour stops (no blur, no boxes). */
+  .ground-top {
+    position: relative;
+  }
+
+  .ground-top::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--px);
+    background: repeating-linear-gradient(90deg, var(--line) 0 12px, transparent 12px 15px);
+  }
+}

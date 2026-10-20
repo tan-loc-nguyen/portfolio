@@ -71,7 +71,8 @@ test.describe('toggle', () => {
   test('is keyboard operable with a visible focus ring', async ({ page }) => {
     await page.goto('/');
     const button = toggle(page, 'Switch to light theme');
-    await page.keyboard.press('Tab');
+    // the skip link and the section links come first in the tab order (Task 7.2): Tab until the toggle has focus
+    for (let i = 0; i < 8 && !(await button.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(button).toBeFocused();
     const outline = await button.evaluate((el) => {
       const s = getComputedStyle(el);

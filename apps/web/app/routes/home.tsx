@@ -1,38 +1,70 @@
+import { FALLBACK_CONTENT } from '../content/fallback';
+import { loadSiteContent, resolveSiteUrl } from '../content/load.server';
 import type { Route } from './+types/home';
-import { ThemeToggle } from '../theme/ThemeToggle';
+import { Contact } from '../sections/Contact';
+import { Experience } from '../sections/Experience';
+import { Footer } from '../sections/Footer';
+import { Header, type NavItem } from '../sections/Header';
+import { Hero } from '../sections/Hero';
+import { Projects } from '../sections/Projects';
+import { Skills } from '../sections/Skills';
 
-export const meta: Route.MetaFunction = () => [
-  { title: 'Portfolio' },
-  { name: 'description', content: 'Portfolio.' },
-];
+// Build-time (D21, D22): runs once while React Router prerenders `/`; nothing of it ships to the browser.
+export async function loader() {
+  return { content: await loadSiteContent(), siteUrl: resolveSiteUrl(), year: new Date().getFullYear() };
+}
 
-// Placeholder: Task 7.2 replaces this with the corpus-driven sections.
-export default function Home() {
+export const meta: Route.MetaFunction = ({ loaderData }) => {
+  const profile = (loaderData?.content.profile ?? FALLBACK_CONTENT.profile)!;
+  const title = `${profile.name}: ${profile.tagline.replace(/\.$/, '')}`;
+  return [
+    { title },
+    { name: 'description', content: profile.tagline },
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: profile.tagline },
+    { property: 'og:type', content: 'website' },
+    ...(loaderData?.siteUrl ? [{ property: 'og:url', content: loaderData.siteUrl }] : []),
+    { name: 'twitter:card', content: 'summary' },
+    { name: 'twitter:title', content: title },
+    { name: 'twitter:description', content: profile.tagline },
+  ];
+};
+
+export default function Home({ loaderData }: Route.ComponentProps) {
+  const { content, year } = loaderData;
+  const profile = (content.profile ?? FALLBACK_CONTENT.profile)!;
+  const hasExperience = content.experience.length > 0;
+  const hasSkills = content.skills !== null;
+  const hasProjects = content.projects.length > 0;
+
+  // Sections without content are left out, and so are their nav links (D29: hero and contact only).
+  const nav: NavItem[] = [
+    ...(hasExperience ? [{ href: '#experience', label: 'experience' }] : []),
+    ...(hasSkills ? [{ href: '#skills', label: 'skills' }] : []),
+    ...(hasProjects ? [{ href: '#projects', label: 'projects' }] : []),
+    { href: '#contact', label: 'contact' },
+  ];
+
   return (
     <>
-      <header className="border-b-2 border-line">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3">
-          <span className="font-heading text-2xl text-fg-strong">
-            <span className="text-accent" aria-hidden="true">
-              &gt;
-            </span>{' '}
-            portfolio
-          </span>
-          <ThemeToggle />
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl px-5 py-12">
-        <h1 className="text-7xl [text-shadow:0_0_6px_var(--glow)]">Portfolio</h1>
-        <p className="mt-4 max-w-[52ch] text-base">
-          Work in progress. This page only proves the foundation: Solarized tokens, two self-hosted fonts and a theme
-          that follows your system until you choose.
-        </p>
-        <section className="mt-8 bg-bg2 p-4 text-fg-on-bg2" aria-label="Placeholder">
-          <h2 className="text-3xl">Ask</h2>
-          <p className="mt-2 text-sm">Text on a panel uses the panel colour, which keeps AA contrast.</p>
-        </section>
-        <p className="mt-4 text-sm text-muted">Secondary text sits on the page background only.</p>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-20 focus:bg-fg-strong focus:px-4 focus:py-2 focus:font-bold focus:text-bg"
+      >
+        Skip to content
+      </a>
+      <Header name={profile.name} items={nav} />
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 outline-none sm:px-8">
+        <Hero profile={profile} isEmpty={!hasExperience && !hasSkills && !hasProjects} />
+        {/* Task 8.2 inserts the ask section here, between the hero and experience (D6). */}
+        {hasExperience ? <Experience items={content.experience} /> : null}
+        {content.skills ? <Skills skills={content.skills} /> : null}
+        {hasProjects ? <Projects items={content.projects} /> : null}
+        <Contact profile={profile} />
       </main>
+      <div className="mx-auto max-w-4xl px-5 sm:px-8">
+        <Footer name={profile.name} year={year} />
+      </div>
     </>
   );
 }
