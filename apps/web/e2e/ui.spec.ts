@@ -21,6 +21,50 @@ async function restAfterSmoothScroll(page: Page) {
   }
 }
 
+async function expectVisibleRing(el: Locator, ringRgb: string) {
+  const info = await el.evaluate((node) => {
+    const cs = getComputedStyle(node);
+    const box = node.getBoundingClientRect();
+    const grow = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth);
+    const ring = { left: box.left - grow, top: box.top - grow, right: box.right + grow, bottom: box.bottom + grow };
+    // anything above it that clips (clip-path, or overflow that does not contain the ring) hides the ring
+    const clippers: string[] = [];
+    for (let a = node.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.clipPath !== 'none') clippers.push(`${a.tagName} clip-path ${s.clipPath}`);
+      if (s.maskImage !== 'none') clippers.push(`${a.tagName} mask`);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+        const r = a.getBoundingClientRect();
+        const contains = ring.left >= r.left && ring.top >= r.top && ring.right <= r.right && ring.bottom <= r.bottom;
+        if (!contains && a !== document.documentElement) clippers.push(`${a.tagName}.${a.className} overflow ${s.overflowX}/${s.overflowY}`);
+      }
+    }
+    return {
+      style: cs.outlineStyle,
+      width: cs.outlineWidth,
+      color: cs.outlineColor,
+      offset: parseFloat(cs.outlineOffset),
+      ownClip: cs.clipPath,
+      ownMask: cs.maskImage,
+      clippers,
+      ring,
+      vw: document.documentElement.clientWidth,
+      vh: window.innerHeight,
+    };
+  });
+  expect(info.style).toBe('solid');
+  expect(info.width).toBe('3px');
+  expect(info.color).toBe(ringRgb);
+  expect(info.offset).toBeGreaterThanOrEqual(2);
+  expect(info.ownClip).toBe('none'); // never clip-path on the focusable element (D7)
+  expect(info.ownMask).toBe('none');
+  expect(info.clippers).toEqual([]);
+  expect(info.ring.left).toBeGreaterThanOrEqual(0);
+  expect(info.ring.top).toBeGreaterThanOrEqual(0);
+  expect(info.ring.right).toBeLessThanOrEqual(info.vw);
+  expect(info.ring.bottom).toBeLessThanOrEqual(info.vh);
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   const t = tokens[colorScheme];
   const ringRgb = toComputedRgb(resolve(t, '--fg-strong'));
@@ -133,49 +177,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
         for (let i = 0; i < 40 && !(await el.evaluate((n) => n === document.activeElement)); i++) await page.keyboard.press('Tab');
         await expect(el).toBeFocused();
         await restAfterSmoothScroll(page); // the focus scroll is smooth (7.2): measure when it has stopped
-        const info = await el.evaluate((node) => {
-          const cs = getComputedStyle(node);
-          const box = node.getBoundingClientRect();
-          const grow = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth);
-          const ring = { left: box.left - grow, top: box.top - grow, right: box.right + grow, bottom: box.bottom + grow };
-          // anything above it that clips (clip-path, or overflow that does not contain the ring) hides the ring
-          const clippers: string[] = [];
-          for (let a = node.parentElement; a; a = a.parentElement) {
-            const s = getComputedStyle(a);
-            if (s.clipPath !== 'none') clippers.push(`${a.tagName} clip-path ${s.clipPath}`);
-            if (s.maskImage !== 'none') clippers.push(`${a.tagName} mask`);
-            if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
-              const r = a.getBoundingClientRect();
-              const contains = ring.left >= r.left && ring.top >= r.top && ring.right <= r.right && ring.bottom <= r.bottom;
-              if (!contains && a !== document.documentElement) clippers.push(`${a.tagName}.${a.className} overflow ${s.overflowX}/${s.overflowY}`);
-            }
-          }
-          return {
-            style: cs.outlineStyle,
-            width: cs.outlineWidth,
-            color: cs.outlineColor,
-            offset: parseFloat(cs.outlineOffset),
-            ownClip: cs.clipPath,
-            ownMask: cs.maskImage,
-            clippers,
-            ring,
-            vw: document.documentElement.clientWidth,
-            vh: window.innerHeight,
-          };
-        });
-        expect(info.style).toBe('solid');
-        expect(info.width).toBe('3px');
-        expect(info.color).toBe(ringRgb);
-        expect(info.offset).toBeGreaterThanOrEqual(2);
-        expect(info.ownClip).toBe('none'); // never clip-path on the focusable element (D7)
-        expect(info.ownMask).toBe('none');
-        expect(info.clippers).toEqual([]);
-        expect(info.ring.left).toBeGreaterThanOrEqual(0);
-        expect(info.ring.top).toBeGreaterThanOrEqual(0);
-        expect(info.ring.right).toBeLessThanOrEqual(info.vw);
-        expect(info.ring.bottom).toBeLessThanOrEqual(info.vh);
+        await expectVisibleRing(el, ringRgb);
       });
     }
+
+    test('focus ring of the Close button inside an open sheet is visible and not clipped by the panel', async ({ page }) => {
+      for (const trigger of ['Open side panel', 'Open full screen']) {
+        const opener = page.getByRole('button', { name: trigger });
+        await opener.focus();
+        await restAfterSmoothScroll(page);
+        await page.keyboard.press('Enter'); // keyboard modality: :focus-visible matches
+        const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
+        await expect(close).toBeVisible();
+        await page.waitForTimeout(400); // the stepped slide-in
+        await close.focus();
+        await expectVisibleRing(close, ringRgb);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
+    });
 
     test('ring colour is at least 3:1 against the page and the --bg2 panel (computed from the tokens)', () => {
       expect(contrastRatio(resolve(t, '--fg-strong'), resolve(t, '--bg'))).toBeGreaterThanOrEqual(3);
@@ -303,6 +323,72 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(SHOTS!, `ui-sheet-right-${colorScheme}.png`) });
+    });
+  });
+}
+
+// Windows High Contrast (forced colors) erases every background, and the pixel border/fill are backgrounds on
+// pseudo-elements: the controls need a real border there (WCAG 1.4.11).
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`forced colors, ${colorScheme} scheme`, () => {
+    test.use({ colorScheme });
+
+    test('every button, chip and field has a real, visible border; disabled differs; sheet edge survives', async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active' });
+      await page.goto('/__ui/');
+      await page.getByRole('button', { name: 'Primary', exact: true }).click();
+      await page.mouse.move(0, 0);
+      const info = await page.evaluate(() => {
+        const surface = (el: Element) => {
+          for (let n: Element | null = el.parentElement; n; n = n.parentElement) {
+            const bg = getComputedStyle(n).backgroundColor;
+            if (!bg.endsWith(', 0)') && bg !== 'transparent') return bg; // not fully transparent
+          }
+          return getComputedStyle(document.documentElement).backgroundColor;
+        };
+        const read = (el: Element) => {
+          const cs = getComputedStyle(el);
+          return {
+            what: `${el.tagName.toLowerCase()}.${el.className}`.slice(0, 60),
+            width: parseFloat(cs.borderTopWidth),
+            style: cs.borderTopStyle,
+            border: cs.borderTopColor,
+            surface: surface(el),
+            text: cs.color,
+            pseudo: [getComputedStyle(el, '::before').display, getComputedStyle(el, '::after').display],
+          };
+        };
+        const controls = [...document.querySelectorAll('.px-btn, .px-chip, .px-field')].map(read);
+        const byName = (name: string) => read([...document.querySelectorAll('button')].find((b) => b.textContent === name)!);
+        return { controls, primary: byName('Primary'), def: byName('Default'), disabled: byName('Default disabled'), chipDisabled: byName('Chip disabled'), chip: byName('Which stack does Alex use?') };
+      });
+      expect(info.controls.length).toBeGreaterThan(12);
+      for (const c of info.controls) {
+        expect(c.width, c.what).toBeGreaterThanOrEqual(2);
+        expect(c.style, c.what).toBe('solid');
+        expect(c.border, `${c.what}: border colour is not the surface`).not.toBe(c.surface);
+        expect(c.pseudo, c.what).toEqual(['none', 'none']); // the pseudo layers are off: nothing double-draws
+      }
+      // disabled is told apart by more than opacity: a different (GrayText) border and text colour
+      expect(info.disabled.border).not.toBe(info.def.border);
+      expect(info.disabled.text).not.toBe(info.def.text);
+      expect(info.chipDisabled.border).not.toBe(info.chip.border);
+      // primary stays distinguishable from default (heavier border)
+      expect(info.primary.width).toBeGreaterThan(info.def.width);
+
+      await page.getByRole('button', { name: 'Open side panel' }).click();
+      const panel = page.getByRole('dialog', { name: 'Side panel' });
+      await expect(panel).toBeVisible();
+      expect(await panel.evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe('3px');
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.locator('#buttons').screenshot({ path: join(SHOTS, `ui-forced-buttons-${colorScheme}.png`) });
+        await page.locator('#chips').screenshot({ path: join(SHOTS, `ui-forced-chips-${colorScheme}.png`) });
+        await page.locator('#fields').screenshot({ path: join(SHOTS, `ui-forced-fields-${colorScheme}.png`) });
+      }
     });
   });
 }
@@ -482,6 +568,18 @@ test.describe('Sheet (D8, D20): a true modal dialog', () => {
       await page.goto('/__ui/');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     });
+  });
+});
+
+test.describe('page chrome', () => {
+  test('the document reserves the scrollbar gutter, so locking the scroll cannot shift the layout', async ({ page }) => {
+    await page.goto('/__ui/');
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter)).toBe('stable');
+    await page.getByRole('button', { name: 'Primary', exact: true }).click();
+    const x = (await page.getByRole('heading', { level: 1 }).boundingBox())!.x;
+    await page.getByRole('button', { name: 'Open side panel' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect((await page.locator('h1').boundingBox())!.x).toBe(x);
   });
 });
 

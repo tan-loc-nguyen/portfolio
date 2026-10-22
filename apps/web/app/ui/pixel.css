@@ -128,10 +128,13 @@
     color: var(--fg-strong);
   }
 
-  /* D10: hover and press are feedback, so instant: no transition anywhere in this file. */
-  .px-btn:not(:disabled):not([aria-disabled='true']):hover {
-    --px-fill: var(--fg-strong);
-    color: var(--bg);
+  /* D10: hover and press are feedback, so instant: no transition anywhere in this file. Hover only where there is a
+     real hover (a tap on a touch screen would leave the inverted look stuck). */
+  @media (hover: hover) {
+    .px-btn:not(:disabled):not([aria-disabled='true']):hover {
+      --px-fill: var(--fg-strong);
+      color: var(--bg);
+    }
   }
 
   /* Pressed: the shadow collapses. */
@@ -174,10 +177,12 @@
     cursor: pointer;
   }
 
-  .px-chip:hover:not(:disabled) {
-    --px-fill: var(--fg-strong);
-    --px-border: var(--fg-strong);
-    color: var(--bg);
+  @media (hover: hover) {
+    .px-chip:hover:not(:disabled) {
+      --px-fill: var(--fg-strong);
+      --px-border: var(--fg-strong);
+      color: var(--bg);
+    }
   }
 
   .px-chip:disabled {
@@ -327,6 +332,74 @@
   @media (prefers-reduced-motion: reduce) {
     .px-sheet {
       animation: none !important;
+    }
+  }
+
+  /*
+   * Forced colors (Windows High Contrast): the UA erases every background, and our border and fill are backgrounds
+   * on pseudo-elements, so without this the controls would be bare text (WCAG 1.4.11). Here the pseudo layers are off
+   * and the controls get a real border in system colours (keywords, not literals). The focus outline and the
+   * sheet's real border-left are untouched by forced colors; the hard shadow is dropped.
+   */
+  @media (forced-colors: active) {
+    .px-corners::before,
+    .px-corners::after,
+    .px-field::before,
+    .px-field::after {
+      display: none;
+    }
+
+    .px-btn,
+    .px-chip,
+    .px-field {
+      border: 2px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    /* primary = a heavier border (3px). A Highlight fill is not an option: the UA draws a Canvas backplate behind the
+       text and HighlightText on it is unreadable. */
+    .px-btn-primary {
+      border-width: 3px;
+    }
+
+    .px-btn:disabled,
+    .px-btn[aria-disabled='true'],
+    .px-chip:disabled {
+      border-color: GrayText;
+      background: ButtonFace;
+      color: GrayText;
+    }
+
+    .px-field:has(:disabled) {
+      border-color: GrayText;
+    }
+
+    .px-field input,
+    .px-field textarea {
+      color: FieldText;
+    }
+
+    .px-field input:disabled,
+    .px-field textarea:disabled,
+    .px-field-counter {
+      color: GrayText;
+    }
+
+    /* hover: the border turns Highlight, like a native button */
+    @media (hover: hover) {
+      .px-btn:not(:disabled):not([aria-disabled='true']):hover,
+      .px-chip:hover:not(:disabled) {
+        border-color: Highlight;
+      }
+    }
+
+    .px-sheet[data-side='right'] {
+      border-left: 3px solid CanvasText;
+    }
+
+    .px-sheet[data-side='fullscreen'] {
+      border: 3px solid CanvasText;
     }
   }
 }

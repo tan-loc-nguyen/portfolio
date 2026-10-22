@@ -34,6 +34,9 @@
 
 @layer base {
   html {
+    /* The gutter is always reserved: opening a modal locks the scroll (the scrollbar disappears) and must not shift
+       the page sideways. */
+    scrollbar-gutter: stable;
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-body);

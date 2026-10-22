@@ -4,7 +4,24 @@ import { describe, expect, it } from 'vitest';
 import { contrastRatio, readTokens, resolve, type ThemeName } from '../../test-support/tokens';
 
 // Reads the REAL pixel.css and tokens.css: the contrast of every control state is checked on what ships.
-const CSS = readFileSync(fileURLToPath(new URL('./pixel.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const ALL = readFileSync(fileURLToPath(new URL('./pixel.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** The body of the first `@media <query> { ... }` block (brace matched), or null. */
+function mediaBlock(css: string, query: string): string | null {
+  const start = css.indexOf(`@media ${query}`);
+  if (start < 0) return null;
+  const open = css.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === '{') depth++;
+    if (css[i] === '}' && --depth === 0) return css.slice(open + 1, i);
+  }
+  return null;
+}
+
+const FORCED = mediaBlock(ALL, '(forced-colors: active)');
+// The colour tests below read the normal cascade; the forced-colors block uses system colour keywords on purpose.
+const CSS = FORCED ? ALL.replace(FORCED, '') : ALL;
 const themes = readTokens();
 const HOVER = ".px-btn:not(:disabled):not([aria-disabled='true']):hover";
 
@@ -91,6 +108,46 @@ describe.each(['light', 'dark'] as const)('%s: control colours (WCAG 1.4.3 text 
   it('placeholder and counter text (--muted) are at least 4.5:1 on the field fill', () => {
     expect(rule('.px-field input::placeholder')['color']).toBe('var(--muted)');
     expect(contrastRatio(hex('--muted'), fill(states['field']!))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('forced colors (Windows High Contrast, WCAG 1.4.11)', () => {
+  it('has a forced-colors block', () => expect(FORCED).not.toBeNull());
+
+  // Border and fill are backgrounds on pseudo-elements, which forced colors erase: the controls need a real border.
+  it.each(['.px-btn', '.px-chip', '.px-field'])('%s gets a real 2px solid system-colour border', (selector) => {
+    const re = new RegExp(`(^|[\\s,}])${selector.replace('.', '\\.')}[^{}]*\\{([^{}]*)\\}`, 'g');
+    const bodies = [...(FORCED ?? '').matchAll(re)].map((m) => m[2]!);
+    expect(bodies.some((b) => /border:\s*2px solid (ButtonText|CanvasText)/.test(b)), selector).toBe(true);
+  });
+
+  it('hides the pseudo-element layers so nothing is drawn twice', () => {
+    expect(FORCED).toMatch(/\.px-corners::before[^{}]*\{[^{}]*display:\s*none/);
+    expect(FORCED).toMatch(/\.px-corners::after[^{}]*\{[^{}]*display:\s*none/);
+    expect(FORCED).toMatch(/\.px-field::before[^{}]*\{[^{}]*display:\s*none/);
+  });
+
+  it('marks disabled with GrayText and keeps a 3px real border on the sheet', () => {
+    expect(FORCED).toMatch(/:disabled[^{}]*\{[^{}]*GrayText/);
+    expect(FORCED).toMatch(/\.px-sheet[^{}]*\{[^{}]*border[^;]*3px solid/);
+  });
+
+  it('uses system colour keywords only (no hex, no colour functions)', () => {
+    expect(FORCED).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(|var\(--/);
+  });
+});
+
+describe('touch: no sticky hover', () => {
+  it('every :hover rule is inside @media (hover: hover)', () => {
+    let rest = ALL;
+    let blocks = 0;
+    for (let block = mediaBlock(rest, '(hover: hover)'); block !== null; block = mediaBlock(rest, '(hover: hover)')) {
+      expect(block).toContain(':hover');
+      rest = rest.replace(`@media (hover: hover) {${block}}`, '');
+      blocks++;
+    }
+    expect(blocks).toBeGreaterThanOrEqual(3); // button, chip, and the forced-colors twin
+    expect(rest).not.toContain(':hover');
   });
 });
 
