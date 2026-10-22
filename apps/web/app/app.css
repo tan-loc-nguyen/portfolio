@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './theme/tokens.css';
 @import './theme/fonts.css';
+@import './ui/pixel.css';
 
 /* `dark:` follows the data-theme attribute (D23), not the media query. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -55,47 +56,6 @@
     color: var(--fg-strong);
     line-height: 1;
     margin: 0;
-  }
-
-  /* Visible focus on every interactive element. --fg-strong: 12:1 on --bg in both themes (the accent is only
-     2.97:1 on the light background). Outside the element, so no ancestor clip or pixel corner can hide it. */
-  :focus-visible {
-    outline: 3px solid var(--fg-strong);
-    outline-offset: 2px;
-  }
-}
-
-/*
- * D7 pixel corners via a pseudo-element, not clip-path on the focusable element: the focus ring and any
- * shadow stay fully visible. Interactive elements only. Task 7.3 builds the shared primitives on this idea.
- */
-@layer components {
-  .px-corners {
-    position: relative;
-    isolation: isolate;
-    background: transparent;
-  }
-
-  .px-corners::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: var(--px-fill, var(--bg2));
-    clip-path: polygon(
-      0 var(--px),
-      var(--px) var(--px),
-      var(--px) 0,
-      calc(100% - var(--px)) 0,
-      calc(100% - var(--px)) var(--px),
-      100% var(--px),
-      100% calc(100% - var(--px)),
-      calc(100% - var(--px)) calc(100% - var(--px)),
-      calc(100% - var(--px)) 100%,
-      var(--px) 100%,
-      var(--px) calc(100% - var(--px)),
-      0 calc(100% - var(--px))
-    );
   }
 }
 

@@ -61,6 +61,14 @@ Environment variables (names only in `.env.example`; real values never in the re
 - Vite reads `.env.local` from `apps/web/` (not the repo root) and exposes only `VITE_*` names to the browser. `CORPUS_SOURCE` and `CORPUS_READER_DATABASE_URL` are read from the process environment by the build loader, so pass them on the command line (as above) or set them in Vercel; they are deliberately not loaded from the root `.env.local`, which also holds service keys.
 - `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
 
+**UI primitives and the `/__ui` showcase.** `app/ui/` holds the pixel-style primitives (`Button`, `Chip`, `Input`/`Textarea`, `Sheet`; styling in `app/ui/pixel.css`, config for the shadcn CLI in `components.json`). The `Sheet` is the only module that imports the dialog library (Radix); the prerendered page never imports it, so the chat UI loads it lazily on first open. `/__ui` shows every primitive in every state and is a **test route**: it exists only when `UI_SHOWCASE=1`.
+
+```sh
+UI_SHOWCASE=1 CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev   # open http://localhost:5173/__ui
+```
+
+`pnpm e2e` builds twice: the production site (`build/`, port 4173, everything except `e2e/ui.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, written to `build-showcase/`, port 4174, only `e2e/ui.spec.ts`). The production build is asserted to contain no `/__ui` page, no showcase code and no dialog library. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
+
 ## Database (Supabase, local, no Docker)
 
 Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs as native processes (no Docker) via the experimental `stack` backend (`[experimental] stack = true` in `supabase/config.toml`); it needs macOS on Apple silicon or Linux and downloads service archives on first start.

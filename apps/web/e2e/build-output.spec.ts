@@ -87,3 +87,42 @@ test.describe('prerendered output (D22)', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// Task 7.3: /__ui (the UI showcase) is a test route. The production build must not contain it; the showcase build is
+// the one place it exists, and even there the home page must not load the dialog library (Task 8.2 lazy-loads the
+// Sheet on first open: initial JS stays within budget).
+const SHOWCASE = fileURLToPath(new URL('../build-showcase/client/', import.meta.url));
+
+test.describe('the UI showcase route (Task 7.3)', () => {
+  test('the production build has no /__ui page, no showcase code and no dialog library', () => {
+    expect(existsSync(join(CLIENT, '__ui'))).toBe(false);
+    expect(existsSync(join(CLIENT, '__ui.html'))).toBe(false);
+    const everything = walk(CLIENT)
+      .filter((p) => /\.(html|css|js|data|json)$/.test(p))
+      .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
+    const offenders = everything
+      .filter(({ text }) => /__ui\b|showcase-marker|data-scroll-locked/.test(text))
+      .map(({ p }) => p.slice(CLIENT.length));
+    expect(offenders).toEqual([]);
+  });
+
+  test('control: the showcase build does contain the page, the marker and the dialog library', () => {
+    expect(existsSync(join(SHOWCASE, '__ui/index.html'))).toBe(true);
+    const js = walk(join(SHOWCASE, 'assets')).filter((p) => p.endsWith('.js')).map((p) => ({ p, text: readFileSync(p, 'utf8') }));
+    expect(js.some(({ text }) => text.includes('showcase-marker'))).toBe(true);
+    expect(js.some(({ text }) => text.includes('data-scroll-locked'))).toBe(true);
+  });
+
+  test('in the showcase build the initial chunks of / have neither the dialog library nor the showcase code', () => {
+    const html = readFileSync(join(SHOWCASE, 'index.html'), 'utf8');
+    const initial = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]!);
+    expect(initial.length).toBeGreaterThan(2);
+    for (const path of initial) {
+      const text = readFileSync(join(SHOWCASE, path), 'utf8');
+      expect(text, path).not.toContain('data-scroll-locked');
+      expect(text, path).not.toContain('showcase-marker');
+    }
+    // and the showcase page's own HTML is the only place that names its route chunk
+    expect(html).not.toContain('ui-showcase');
+  });
+});

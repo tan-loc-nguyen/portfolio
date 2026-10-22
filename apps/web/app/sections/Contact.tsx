@@ -1,4 +1,5 @@
 import type { ProfileFm } from '../content/types';
+import { Button } from '../ui/button';
 import { TextLink } from './ExternalLink';
 import { SectionHeading } from './SectionHeading';
 
@@ -10,12 +11,9 @@ export function Contact({ profile }: { profile: ProfileFm }) {
       <p className="mt-6 max-w-[52ch]">Email is the quickest way to reach {first}.</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}
       <p className="m-0 mt-6">
-        <a
-          href={`mailto:${profile.email}`}
-          className="px-corners inline-block break-all px-5 py-2.5 font-bold text-on-accent [--px-fill:var(--accent)] hover:text-bg hover:[--px-fill:var(--fg-strong)]"
-        >
+        <Button href={`mailto:${profile.email}`} variant="primary" className="break-all">
           {profile.email}
-        </a>
+        </Button>
       </p>
       <ul className="m-0 mt-6 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
         <li>

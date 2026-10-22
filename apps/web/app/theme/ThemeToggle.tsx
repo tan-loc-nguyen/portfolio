@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { Button } from '../ui/button';
 import { PixelIcon } from './PixelIcon';
 import { getServerThemeSnapshot, getThemeSnapshot, subscribeTheme, toggleTheme } from './theme';
 
@@ -12,12 +13,13 @@ export function ThemeToggle() {
   const label = theme === null ? 'Switch theme' : `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`;
 
   return (
-    <button
+    <Button
       type="button"
+      size="icon"
       onClick={toggleTheme}
       aria-label={label}
       title={label}
-      className="px-corners inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border-0 p-0 text-fg-strong [--px-fill:var(--bg2)] hover:text-bg hover:[--px-fill:var(--fg-strong)]"
+      className="shrink-0"
     >
       {/* Both icons are in the prerendered HTML; CSS picks one from data-theme, so it is right before hydration. */}
       <span className="inline-flex dark:hidden">
@@ -26,6 +28,6 @@ export function ThemeToggle() {
       <span className="hidden dark:inline-flex">
         <PixelIcon name="sun" />
       </span>
-    </button>
+    </Button>
   );
 }

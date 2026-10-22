@@ -1,0 +1,119 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { contrastRatio, readTokens, resolve, type ThemeName } from '../../test-support/tokens';
+
+// Reads the REAL pixel.css and tokens.css: the contrast of every control state is checked on what ships.
+const CSS = readFileSync(fileURLToPath(new URL('./pixel.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const themes = readTokens();
+const HOVER = ".px-btn:not(:disabled):not([aria-disabled='true']):hover";
+
+/** Declarations of every rule that has exactly this selector (in a selector list, whitespace-normalised). */
+function rule(selector: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' '));
+    if (!selectors.includes(selector)) continue;
+    for (const d of m[2]!.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)) out[d[1]!] = d[2]!.trim();
+  }
+  if (Object.keys(out).length === 0) throw new Error(`no rule for ${selector} in pixel.css`);
+  return out;
+}
+
+/** `var(--x)` -> the theme's hex. Anything else (a literal colour) is a failure: colours come from tokens only. */
+function colour(theme: ThemeName, value: string | undefined, label: string): string {
+  const m = /^var\((--[\w-]+)\)$/.exec(value ?? '');
+  if (!m) throw new Error(`${label} must be a token reference, got ${value}`);
+  return resolve(themes[theme], m[1]!);
+}
+
+/** The declarations of `selector` on top of its base rules (later ones win), like the cascade does for one state. */
+const state = (...selectors: string[]) => Object.assign({}, ...selectors.map(rule));
+
+describe.each(['light', 'dark'] as const)('%s: control colours (WCAG 1.4.3 text 4.5:1, 1.4.11 non-text 3:1)', (theme) => {
+  const map = themes[theme];
+  const hex = (name: string) => resolve(map, name);
+  const text = (s: Record<string, string>) => colour(theme, s['color'], 'color');
+  const fill = (s: Record<string, string>) => colour(theme, s['--px-fill'], '--px-fill');
+  const border = (s: Record<string, string>) => colour(theme, s['--px-border'], '--px-border');
+
+  const states: Record<string, Record<string, string>> = {
+    'button primary': state('.px-btn', '.px-btn-primary'),
+    'button primary hover': state('.px-btn', '.px-btn-primary', HOVER),
+    'button default': state('.px-btn', '.px-btn-default'),
+    'button default hover': state('.px-btn', '.px-btn-default', HOVER),
+    'button disabled': state('.px-btn', '.px-btn-default', '.px-btn:disabled'),
+    chip: state('.px-chip'),
+    'chip hover': state('.px-chip', '.px-chip:hover:not(:disabled)'),
+    'chip disabled': state('.px-chip', '.px-chip:disabled'),
+    field: state('.px-field'),
+  };
+
+  it.each(Object.keys(states))('%s: text on its fill is at least 4.5:1', (name) => {
+    const s = states[name]!;
+    expect(contrastRatio(text(s), fill(s))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The boundary of a control sits on the page (--bg) or on a --bg2 panel (the ask section, the sheet).
+  it.each(Object.keys(states).filter((n) => !n.includes('hover')))('%s: border is at least 3:1 on --bg and on --bg2', (name) => {
+    const s = states[name]!;
+    expect(contrastRatio(border(s), hex('--bg'))).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(border(s), hex('--bg2'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('borders are --fg / --fg-strong (--muted when disabled), never --line', () => {
+    for (const [name, s] of Object.entries(states)) {
+      expect(['var(--fg)', 'var(--fg-strong)', 'var(--muted)'], name).toContain(s['--px-border']);
+    }
+    expect(CSS).not.toMatch(/var\(--line\)/);
+  });
+
+  it('shadow is the border colour and one --px offset (D7); only the primary and default buttons have one', () => {
+    expect(rule('.px-btn')['--sd']).toBe('var(--px)');
+    expect(states['chip']!['--sd']).toBeUndefined();
+    expect(rule('.px-btn:disabled')['--sd']).toBe('0px');
+  });
+
+  it('focus ring (--fg-strong) is at least 3:1 on --bg and on --bg2', () => {
+    expect(rule(':focus-visible')['outline']).toBe('3px solid var(--fg-strong)');
+    expect(contrastRatio(hex('--fg-strong'), hex('--bg'))).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(hex('--fg-strong'), hex('--bg2'))).toBeGreaterThanOrEqual(3);
+    // the accent would not be: 2.97:1 on the light page (WCAG 1.4.11)
+    if (theme === 'light') expect(contrastRatio(hex('--accent'), hex('--bg'))).toBeLessThan(3);
+  });
+
+  it('text on a --bg2 panel (sheet, ask section) uses --fg-on-bg2 and is at least 4.5:1', () => {
+    expect(contrastRatio(hex('--fg-on-bg2'), hex('--bg2'))).toBeGreaterThanOrEqual(4.5);
+    expect(colour(theme, rule('.px-sheet')['color'], 'sheet color')).toBe(hex('--fg-on-bg2'));
+    expect(colour(theme, rule('.px-sheet')['background'], 'sheet background')).toBe(hex('--bg2'));
+  });
+
+  it('placeholder and counter text (--muted) are at least 4.5:1 on the field fill', () => {
+    expect(rule('.px-field input::placeholder')['color']).toBe('var(--muted)');
+    expect(contrastRatio(hex('--muted'), fill(states['field']!))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('motion and shape', () => {
+  it('uses only the motion tokens: the sheet slides with var(--move), nothing has an ad-hoc duration', () => {
+    expect(CSS).toMatch(/animation:[^;]*var\(--move\)/);
+    expect(CSS).not.toMatch(/\d+m?s\b(?!\s*steps)/); // a literal duration / delay (the tokens live in tokens.css)
+    expect(CSS).not.toMatch(/\btransition\b/);
+  });
+
+  it('is instant under prefers-reduced-motion', () => {
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*animation:\s*none/);
+  });
+
+  it('has no hex or colour function (colours only through tokens)', () => {
+    expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(CSS).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/);
+  });
+
+  it('puts clip-path on pseudo-elements only, never on the focusable element', () => {
+    for (const m of CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/clip-path/.test(m[2]!)) continue;
+      for (const sel of m[1]!.split(',')) expect(sel.trim(), 'clip-path selector').toMatch(/::(before|after)$/);
+    }
+  });
+});

@@ -1,0 +1,332 @@
+/*
+ * Pixel UI primitives (Task 7.3; D7 pixel corners on interactive things only, D10 motion, D20 shadcn-style
+ * components). Colours only through the tokens in theme/tokens.css (no-hex test); the contrast of every state below is
+ * checked from this file by pixel.test.ts.
+ *
+ * Corners and hard shadow are drawn by TWO PSEUDO-ELEMENTS, never by clip-path on the focusable element (that
+ * clips the focus ring, D7 build note). The element itself stays an ordinary rectangle with a transparent
+ * background, so its outline is drawn outside it and nothing can crop it.
+ *
+ *   ::after   back layer, z -2: border colour; the stepped box plus the hard shadow as one stepped silhouette
+ *   ::before  fill layer, z -1: fill colour, inset by the border width `--bw`, stepped corners
+ *
+ * The shadow has the border colour (as in the arcade mockups). Custom properties a component sets:
+ *   --px-fill    fill (default --bg2, so a bare .px-corners looks like the 7.1 toggle: a flat stepped tile)
+ *   --px-border  border/shadow colour (default: the fill, i.e. no border)
+ *   --bw         border width (default 0)
+ *   --sd         hard-shadow offset: 0px or var(--px) (the back-layer silhouette is only valid for those two)
+ */
+
+/* Visible focus on every interactive element (WCAG 2.4.7, 1.4.11). --fg-strong is 12:1 on --bg in both themes; the
+   accent would be 2.97:1 on the light page. The ring is an outline OUTSIDE the element: no ancestor clip or pixel
+   corner can hide it. */
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--fg-strong);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .px-corners,
+  .px-field {
+    --sd: 0px;
+    --bw: 0px;
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+
+  .px-corners::before,
+  .px-field::before {
+    content: '';
+    position: absolute;
+    inset: var(--bw);
+    z-index: -1;
+    background: var(--px-fill, var(--bg2));
+    clip-path: polygon(
+      0 var(--px),
+      var(--px) var(--px),
+      var(--px) 0,
+      calc(100% - var(--px)) 0,
+      calc(100% - var(--px)) var(--px),
+      100% var(--px),
+      100% calc(100% - var(--px)),
+      calc(100% - var(--px)) calc(100% - var(--px)),
+      calc(100% - var(--px)) 100%,
+      var(--px) 100%,
+      var(--px) calc(100% - var(--px)),
+      0 calc(100% - var(--px))
+    );
+  }
+
+  /* The box plus its shadow is one stepped silhouette (the box shape and the same shape moved by --sd): 16 corners.
+     --sd: 0px collapses it to the box shape. The layer is --sd wider and taller than the element. */
+  .px-corners::after,
+  .px-field::after {
+    --w: calc(100% - var(--sd));
+    content: '';
+    position: absolute;
+    inset: 0 calc(-1 * var(--sd)) calc(-1 * var(--sd)) 0;
+    z-index: -2;
+    background: var(--px-border, var(--px-fill, var(--bg2)));
+    clip-path: polygon(
+      0 var(--px),
+      var(--px) var(--px),
+      var(--px) 0,
+      calc(var(--w) - var(--px)) 0,
+      calc(var(--w) - var(--px)) var(--px),
+      var(--w) var(--px),
+      var(--w) calc(var(--px) + var(--sd)),
+      100% calc(var(--px) + var(--sd)),
+      100% calc(100% - var(--px)),
+      calc(100% - var(--px)) calc(100% - var(--px)),
+      calc(100% - var(--px)) 100%,
+      calc(var(--px) + var(--sd)) 100%,
+      calc(var(--px) + var(--sd)) var(--w),
+      var(--px) var(--w),
+      var(--px) calc(var(--w) - var(--px)),
+      0 calc(var(--w) - var(--px))
+    );
+  }
+
+  /* ---- Button (primary | default) ---- */
+  .px-btn {
+    --bw: 2px;
+    --sd: var(--px);
+    --px-border: var(--fg-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    margin: 0;
+    padding: 0.25rem 1rem;
+    border: 0;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .px-btn-icon {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  /* D5: accent is for button backgrounds, with --on-accent text (4.69:1). */
+  .px-btn-primary {
+    --px-fill: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .px-btn-default {
+    --px-fill: var(--bg);
+    color: var(--fg-strong);
+  }
+
+  /* D10: hover and press are feedback, so instant: no transition anywhere in this file. */
+  .px-btn:not(:disabled):not([aria-disabled='true']):hover {
+    --px-fill: var(--fg-strong);
+    color: var(--bg);
+  }
+
+  /* Pressed: the shadow collapses. */
+  .px-btn:not(:disabled):not([aria-disabled='true']):active {
+    --sd: 0px;
+  }
+
+  /* The ring clears the hard shadow on every side. */
+  .px-btn:focus-visible {
+    outline-offset: calc(var(--sd) + 2px);
+  }
+
+  /* Disabled: flat (no shadow), muted text and border, still readable (4.7:1) and a visible boundary (3:1+). */
+  .px-btn:disabled,
+  .px-btn[aria-disabled='true'] {
+    --sd: 0px;
+    --px-fill: var(--bg);
+    --px-border: var(--muted);
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  /* ---- Chip: the suggestion chip that sends its question (D9). Corners, border, no shadow. ---- */
+  .px-chip {
+    --bw: 2px;
+    --px-fill: var(--bg);
+    /* --fg, not --line: 3:1 or more on --bg AND on the --bg2 ask panel (--line is about 2.7:1 there) */
+    --px-border: var(--fg);
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+    border: 0;
+    color: var(--fg-strong);
+    font-family: var(--font-body);
+    font-size: 0.875rem;
+    line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .px-chip:hover:not(:disabled) {
+    --px-fill: var(--fg-strong);
+    --px-border: var(--fg-strong);
+    color: var(--bg);
+  }
+
+  .px-chip:disabled {
+    --px-border: var(--muted);
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  /* ---- Field (input / textarea): the wrapper carries corners and border, the control inside takes the focus ---- */
+  .px-field {
+    --bw: 2px;
+    --px-fill: var(--bg);
+    --px-border: var(--fg-strong);
+    display: flex;
+    align-items: stretch;
+    min-height: 2.5rem;
+    color: var(--fg-strong);
+  }
+
+  .px-field input,
+  .px-field textarea {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font-family: var(--font-body);
+    /* 16px: iOS Safari zooms the page into any smaller field on focus */
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .px-field textarea {
+    resize: none;
+  }
+
+  .px-field input::placeholder,
+  .px-field textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  /* The control spans the whole wrapper (the counter floats over its padding), so its focus ring is drawn around the
+     bordered box, 2px outside it, like on a button, and never crosses the border. */
+  .px-field-counter {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .px-field:has(.px-field-counter) input,
+  .px-field:has(.px-field-counter) textarea {
+    padding-right: 5rem;
+  }
+
+  .px-field:has(:disabled) {
+    --px-border: var(--muted);
+  }
+
+  .px-field input:disabled,
+  .px-field textarea:disabled {
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  /* ---- Sheet (D8): a modal panel on --bg2. Text on it is --fg-on-bg2 (the plain --fg is 4.39:1 there in light). ---- */
+  .px-sheet-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+  }
+
+  .px-sheet {
+    position: fixed;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--bg2);
+    color: var(--fg-on-bg2);
+    outline: none;
+  }
+
+  .px-sheet[data-side='right'] {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(30rem, 100vw);
+    border-left: 3px solid var(--fg-strong);
+  }
+
+  .px-sheet[data-side='fullscreen'] {
+    inset: 0;
+  }
+
+  /* D10: the move is one stepped slide (--move = 240ms steps(6)); the same token closes it. */
+  .px-sheet[data-side='right'][data-state='open'] {
+    animation: px-sheet-in-right var(--move) both;
+  }
+
+  .px-sheet[data-side='right'][data-state='closed'] {
+    animation: px-sheet-out-right var(--move) both;
+  }
+
+  .px-sheet[data-side='fullscreen'][data-state='open'] {
+    animation: px-sheet-in-up var(--move) both;
+  }
+
+  .px-sheet[data-side='fullscreen'][data-state='closed'] {
+    animation: px-sheet-out-up var(--move) both;
+  }
+
+  @keyframes px-sheet-in-right {
+    from {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes px-sheet-out-right {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes px-sheet-in-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes px-sheet-out-up {
+    to {
+      transform: translateY(100%);
+    }
+  }
+
+  /* D10: no motion at all (not a zero-length animation: the dialog must not wait for an animationend). */
+  @media (prefers-reduced-motion: reduce) {
+    .px-sheet {
+      animation: none !important;
+    }
+  }
+}

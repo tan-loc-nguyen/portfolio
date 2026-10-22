@@ -23,7 +23,19 @@ const MOON = [
   '....XXX..',
 ];
 
-const BITMAPS = { sun: SUN, moon: MOON } as const;
+const X = [
+  'XX.....XX',
+  '.XX...XX.',
+  '..XX.XX..',
+  '...XXX...',
+  '....X....',
+  '...XXX...',
+  '..XX.XX..',
+  '.XX...XX.',
+  'XX.....XX',
+];
+
+const BITMAPS = { sun: SUN, moon: MOON, x: X } as const;
 
 export function PixelIcon({ name, size = 18 }: { name: keyof typeof BITMAPS; size?: number }) {
   const rects: { x: number; y: number; w: number }[] = [];

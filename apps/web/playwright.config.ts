@@ -1,8 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// The e2e suite runs against the PRODUCTION output (prerendered build/client served by `vite preview`), the thing
-// that ships, so the inline-script-before-first-paint behaviour is tested for real. Not part of `pnpm test`.
+// The e2e suite runs against BUILT output served by `vite preview`, the thing that ships, so the
+// inline-script-before-first-paint behaviour is tested for real. Not part of `pnpm test`.
+//  - 4173: the production build (build/client): everything except ui.spec.ts.
+//  - 4174: the showcase build (build-showcase/client, UI_SHOWCASE=1): the same site plus the /__ui test route that
+//    ui.spec.ts needs. It is a separate build directory so the production output can never contain the route.
 const PORT = 4173;
+const SHOWCASE_PORT = 4174;
+
+// The fictional corpus (D29): e2e never reads a database and must not depend on one.
+// The ambient variables that change the output are cleared, so the result does not depend on the machine
+// (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
+const buildEnv = {
+  CORPUS_SOURCE: 'fixtures',
+  CORPUS_REQUIRE_ACTIVE: '',
+  SITE_URL: '',
+  VERCEL: '',
+  VERCEL_URL: '',
+  VERCEL_PROJECT_PRODUCTION_URL: '',
+};
 
 export default defineConfig({
   testDir: 'e2e',
@@ -10,26 +26,27 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
-    trace: 'retain-on-failure',
-  },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
-    // The fictional corpus (D29): e2e never reads a database and must not depend on one.
-    // The ambient variables that change the output are cleared, so the result does not depend on the machine
-    // (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
-    env: {
-      CORPUS_SOURCE: 'fixtures',
-      CORPUS_REQUIRE_ACTIVE: '',
-      SITE_URL: '',
-      VERCEL: '',
-      VERCEL_URL: '',
-      VERCEL_PROJECT_PRODUCTION_URL: '',
+  use: { trace: 'retain-on-failure' },
+  projects: [
+    { name: 'chromium', testIgnore: /ui\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
+    { name: 'showcase', testMatch: /ui\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SHOWCASE_PORT}` } },
+  ],
+  webServer: [
+    {
+      command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+      env: buildEnv,
+      url: `http://127.0.0.1:${PORT}`,
+      timeout: 180_000,
+      reuseExistingServer: false,
     },
-    url: `http://127.0.0.1:${PORT}`,
-    timeout: 180_000,
-    reuseExistingServer: false,
-  },
+    {
+      // Waits for the production build to finish (its server answers only after `pnpm build`): two builds at once
+      // would share .react-router/ and the Vite cache.
+      command: `node scripts/wait-for.ts http://127.0.0.1:${PORT} && UI_SHOWCASE=1 pnpm build && UI_SHOWCASE=1 pnpm preview --host 127.0.0.1 --port ${SHOWCASE_PORT} --strictPort`,
+      env: buildEnv,
+      url: `http://127.0.0.1:${SHOWCASE_PORT}`,
+      timeout: 300_000,
+      reuseExistingServer: false,
+    },
+  ],
 });

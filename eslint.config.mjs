@@ -10,6 +10,7 @@ export default defineConfig(
       '**/node_modules/**',
       '**/dist/**',
       '**/build/**',
+      '**/build-showcase/**',
       '.superpowers/**',
       '.playwright-mcp/**',
       'docs/**',
