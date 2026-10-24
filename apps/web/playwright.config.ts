@@ -18,6 +18,9 @@ const buildEnv = {
   VERCEL: '',
   VERCEL_URL: '',
   VERCEL_PROJECT_PRODUCTION_URL: '',
+  // Task 8.2: a fake endpoint on the page's own origin; chat.spec.ts answers it with `page.route`. Wiring it at build
+  // time is what shows the ask section and the chat entry points (without it the page offers the contact card only).
+  VITE_CHAT_ENDPOINT: `http://127.0.0.1:${PORT}/__fake-chat?forceFunctionRegion=fake`,
 };
 
 export default defineConfig({

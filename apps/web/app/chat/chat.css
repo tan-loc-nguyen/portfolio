@@ -1,0 +1,512 @@
+/*
+ * Ask section, chat panel, hand-off card (Task 8.2; D4, D6-D10, D16). Colours only through the tokens, motion only
+ * through the --move/--ping/--blink/--flash/--nudge tokens (D10); the contrast pairs follow pixel.css: text on the
+ * --bg2 panel is --fg-on-bg2 or --fg-strong (never --muted, never plain --fg in light).
+ */
+
+:root {
+  /* Width of the desktop panel; the page is pushed by the same amount. */
+  --chat-w: 26rem;
+}
+
+/* D4/D8: at 1024px and up the panel PUSHES the page: the body gives up the panel's width and everything reflows
+   left (no overlay, no scroll lock, the page stays usable). The change is one stepped move, like the panel. */
+@media (min-width: 1024px) {
+  body {
+    transition: padding-right var(--move);
+  }
+
+  html[data-chat='open'] body {
+    padding-right: var(--chat-w);
+  }
+}
+
+/* With the panel open the page is only (viewport - 26rem) wide; between 1024px and 1139px the sticky header needs the
+   room the brand takes (nav + ask + theme toggle stay, no overflow under the panel). Unlayered: beats the utilities. */
+@media (min-width: 1024px) and (max-width: 1139px) {
+  html[data-chat='open'] .site-brand {
+    display: none;
+  }
+}
+
+@layer components {
+  /* ---------------- ask section (D6, D9) ---------------- */
+  .ask {
+    --px-fill: var(--bg2);
+    padding: 1rem;
+    color: var(--fg-on-bg2);
+  }
+
+  @media (min-width: 640px) {
+    .ask {
+      padding: 1.25rem;
+    }
+  }
+
+  /* The terminal-prompt button. A real <button>: Enter/Space/click open the panel. */
+  .ask-prompt {
+    --bw: 2px;
+    --sd: var(--px);
+    --px-fill: var(--bg);
+    --px-border: var(--fg-strong);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 3rem;
+    margin: 0;
+    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+    border: 0;
+    color: var(--fg-strong);
+    font-family: var(--font-body);
+    font-size: 1rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .ask-glyph {
+    flex: none;
+    font-family: var(--font-heading);
+    font-size: 1.75rem;
+    line-height: 1;
+  }
+
+  .ask-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* The blinking `_` (D5) uses the same bar as the hero cursor. */
+  .ask-text .cursor {
+    margin-left: 0.15em;
+  }
+
+  /* The "[ask]" tag: an accent button face (D5: accent for button backgrounds, --on-accent text). */
+  .ask-cta {
+    flex: none;
+    padding: 0.125rem 0.75rem;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 700;
+  }
+
+  @media (hover: hover) {
+    .ask-prompt:hover {
+      --px-fill: var(--fg-strong);
+      color: var(--bg);
+    }
+  }
+
+  .ask-prompt:active {
+    --sd: 0px;
+  }
+
+  .ask-prompt:focus-visible {
+    outline-offset: calc(var(--sd) + 2px);
+  }
+
+  .ask-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ask-note {
+    margin: 0.875rem 0 0;
+    font-size: 0.875rem;
+    color: var(--fg-on-bg2);
+  }
+
+  /* D9 hand-off cue: while the panel is open the section is a dashed placeholder pointing at it. */
+  .ask-open {
+    display: none;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.875rem;
+  }
+
+  .ask[data-open='true'] {
+    --px-fill: transparent;
+    outline: 2px dashed var(--fg);
+    outline-offset: -2px;
+  }
+
+  .ask[data-open='true'] .ask-open {
+    display: flex;
+  }
+
+  .ask[data-open='true'] .ask-idle {
+    display: none;
+  }
+
+  .ask-open-line {
+    margin: 0;
+    color: var(--fg-strong);
+  }
+
+  /* The arrow nudges toward the panel 3 times (--nudge), then rests. */
+  .ask-arrow {
+    margin-left: auto;
+    font-family: var(--font-heading);
+    font-size: 1.75rem;
+    line-height: 1;
+    color: var(--fg-strong);
+    animation: ask-nudge var(--nudge);
+  }
+
+  @keyframes ask-nudge {
+    50% {
+      transform: translateX(6px);
+    }
+  }
+
+  /* ---------------- the panel (D4, D8) ---------------- */
+  .chat-aside {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    width: var(--chat-w);
+    max-width: 100vw;
+    background: var(--bg2);
+    color: var(--fg-on-bg2);
+    border-left: 3px solid var(--fg-strong);
+  }
+
+  .chat-aside:focus {
+    outline: none;
+  }
+
+  /* The placeholder shown while the chunk loads on a narrow screen is the sheet's size. */
+  .chat-aside[data-mode='sheet'] {
+    inset: 0;
+    width: auto;
+    border-left: 0;
+  }
+
+  /* D10: one stepped slide (--move). Closed = slid out and hidden from sight and from the tab order. */
+  .chat-aside[data-state='open'] {
+    animation: chat-in var(--move) both;
+  }
+
+  .chat-aside[data-state='open'][data-instant] {
+    animation: none;
+  }
+
+  .chat-aside[data-state='closed'] {
+    visibility: hidden;
+    animation: chat-out var(--move) both;
+  }
+
+  @keyframes chat-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes chat-out {
+    from {
+      visibility: visible;
+    }
+
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  .chat-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    color: var(--fg-strong);
+  }
+
+  .chat-title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: 1.75rem;
+    line-height: 1;
+    color: inherit;
+  }
+
+  /* D9: the header blinks the accent twice when the panel opens (--ping). */
+  .chat-aside[data-state='open']:not([data-instant]) > .chat-header,
+  .px-sheet[data-chat-sheet][data-state='open']:not([data-instant]) > header {
+    animation: chat-ping var(--ping);
+  }
+
+  @keyframes chat-ping {
+    50% {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+
+  .px-sheet[data-chat-sheet][data-instant] {
+    animation: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chat-aside,
+    .chat-aside > .chat-header,
+    .px-sheet[data-chat-sheet] > header,
+    .ask-arrow,
+    .chat-cursor {
+      animation: none !important;
+    }
+  }
+
+  /* ---------------- conversation ---------------- */
+  .chat-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .chat-log {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.5rem 1rem 1rem;
+  }
+
+  .chat-small {
+    margin: 0 0 1rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* No bubbles (D7): the visitor's line is a prompt line, the answer is plain output beneath it. */
+  .chat-msg {
+    margin: 0 0 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-user {
+    display: flex;
+    gap: 0.75ch;
+    color: var(--fg-strong);
+    font-weight: 700;
+  }
+
+  .chat-user-glyph {
+    flex: none;
+  }
+
+  .chat-answer {
+    white-space: pre-wrap;
+    color: var(--fg-on-bg2);
+  }
+
+  /* D8: a blinking block cursor while the answer is on its way. */
+  .chat-cursor {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.1em;
+    vertical-align: -0.2em;
+    background: var(--accent);
+    animation: cursor-blink var(--blink) infinite;
+  }
+
+  .chat-cut {
+    margin: 0.5rem 0 0;
+    font-size: 0.875rem;
+  }
+
+  .chat-sources {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.625rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chat-sources-label {
+    font-size: 0.875rem;
+  }
+
+  /* A [n] source button: pixel corners (it is pressable, D7), 28px or more for the touch target (WCAG 2.5.8). */
+  .chat-cite {
+    --bw: 2px;
+    --px-fill: var(--bg);
+    --px-border: var(--fg-strong);
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    margin: 0;
+    padding: 0 0.5rem;
+    border: 0;
+    color: var(--fg-strong);
+    font-family: var(--font-body);
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .chat-cite[aria-expanded='true'] {
+    --px-fill: var(--fg-strong);
+    color: var(--bg);
+  }
+
+  @media (hover: hover) {
+    .chat-cite:hover {
+      --px-fill: var(--fg-strong);
+      color: var(--bg);
+    }
+  }
+
+  /* The cited text of a source that has no place on the page (how-i-work): a quote with a rule, not a box. */
+  .chat-quote {
+    margin: 0.625rem 0 0;
+    padding: 0.25rem 0 0.25rem 0.75rem;
+    border-left: 3px solid var(--fg-strong);
+    color: var(--fg-strong);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .chat-notice {
+    margin: 0 0 1.25rem;
+    padding-left: 0.75rem;
+    border-left: 3px dashed var(--fg);
+    color: var(--fg-strong);
+  }
+
+  .chat-notice p {
+    margin: 0;
+  }
+
+  .chat-notice p + p,
+  .chat-notice .chat-retry {
+    margin-top: 0.5rem;
+  }
+
+  .chat-retry p {
+    margin: 0 0 0.625rem;
+  }
+
+  /* ---------------- hand-off card (D16): a ground line and the contact options, no box ---------------- */
+  .chat-card {
+    margin: 0 0 1.25rem;
+    padding-top: 0.875rem;
+    border-top: 2px dashed var(--fg);
+    color: var(--fg-strong);
+  }
+
+  .chat-card-lead {
+    margin: 0 0 0.75rem;
+    font-weight: 700;
+  }
+
+  .chat-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+  }
+
+  .chat-card-email {
+    margin: 0.75rem 0 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-card-status {
+    margin: 0.5rem 0 0;
+    min-height: 1.5rem;
+    font-size: 0.875rem;
+  }
+
+  /* ---------------- composer ---------------- */
+  .chat-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0.75rem 1rem 1rem;
+    border-top: 2px dashed var(--fg);
+  }
+
+  .chat-composer .px-field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chat-composer textarea {
+    min-height: 4.5rem;
+  }
+
+  /* ---------------- citation flash (D4, D10) ---------------- */
+  @keyframes chat-flash {
+    0%,
+    50% {
+      background-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    }
+
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  [data-chat-flash] {
+    animation: chat-flash var(--flash);
+  }
+
+  /* Reduced motion: no flash, a static outline instead, so the target is still pointed out. */
+  @media (prefers-reduced-motion: reduce) {
+    [data-chat-flash] {
+      animation: none;
+      outline: 3px solid var(--fg-strong);
+      outline-offset: 4px;
+    }
+  }
+
+  /* ---------------- forced colors ---------------- */
+  @media (forced-colors: active) {
+    .ask-prompt {
+      border: 2px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    .ask {
+      border: 2px solid CanvasText;
+    }
+
+    .ask[data-open='true'] {
+      border: 2px dashed CanvasText;
+    }
+
+    .ask-cta {
+      border: 2px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    .chat-cite {
+      border: 2px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    .chat-cursor {
+      background: CanvasText;
+    }
+
+    [data-chat-flash] {
+      outline: 3px solid Highlight;
+    }
+  }
+}

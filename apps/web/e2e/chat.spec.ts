@@ -1,0 +1,953 @@
+import AxeBuilder from '@axe-core/playwright';
+import { ChatEventSchema, type ChatEvent } from '@portfolio/shared';
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Task 8.2: the ask section, the panel (desktop aside / mobile sheet), the hand-off card. The endpoint is a fake one
+// (playwright.config.ts builds with VITE_CHAT_ENDPOINT=http://127.0.0.1:4173/__fake-chat...) answered with `page.route`
+// REPLAYING the recorded transcripts of Task 6.4 (fixtures/*.sse). Notices with no transcript are written by hand, and
+// every hand-written event is validated against ChatEventSchema before it is served. `route.fulfill` delivers the whole
+// body at once (no chunking): the timing of a stream is covered by the 8.1 unit tests.
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sse`, import.meta.url), 'utf8');
+const CITED = fixture('cited-answer');
+const HANDOFF = fixture('handoff');
+const SESSION_LIMIT = fixture('session-limit');
+
+const frames = (events: ChatEvent[]) => events.map((e) => `data: ${JSON.stringify(ChatEventSchema.parse(e))}\n\n`).join('');
+const done = (over: Partial<Extract<ChatEvent, { type: 'done' }>> = {}): ChatEvent => ({ type: 'done', complete: true, retryable: false, visitorMessages: 1, ...over });
+const notice = (kind: Extract<ChatEvent, { type: 'notice' }>['kind'], over: Partial<Extract<ChatEvent, { type: 'done' }>> = {}) =>
+  frames([{ type: 'notice', kind }, done({ complete: false, ...over })]);
+
+const OWNER = 'Alex';
+const ASIDE = `Chat with ${OWNER}'s assistant`;
+const CHIP = 'What did Alex do on the Wishlists migration?';
+const SHOT_DIR = process.env['CHAT_SHOT_DIR'];
+const shot = async (page: Page, name: string) => {
+  if (!SHOT_DIR) return;
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, `${name}.png`) });
+};
+
+type Call = { sessionId: string; message: string };
+type Reply = string | ((n: number) => string);
+
+/** Answers the fake endpoint. Returns the requests it received (parsed bodies). */
+async function mockChat(page: Page, reply: Reply, { delayMs = 0, status = 200 }: { delayMs?: number; status?: number } = {}) {
+  const calls: Call[] = [];
+  await page.route('**/__fake-chat**', async (route) => {
+    calls.push(JSON.parse(route.request().postData() ?? '{}') as Call);
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+    await route.fulfill({
+      status,
+      headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' },
+      body: typeof reply === 'function' ? reply(calls.length) : reply,
+    });
+  });
+  return calls;
+}
+
+async function ready(page: Page) {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible(); // hydrated
+}
+
+const askButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^ask anything about ${OWNER}'s work$`, 'i') });
+const chip = (page: Page) => page.getByRole('button', { name: CHIP });
+const panel = (page: Page) => page.getByRole('complementary', { name: ASIDE });
+const sheet = (page: Page) => page.getByRole('dialog', { name: ASIDE });
+const input = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
+const live = (page: Page) => page.locator('[aria-live="polite"]');
+
+async function ask(page: Page, text: string) {
+  await input(page).fill(text);
+  await input(page).press('Enter');
+}
+
+/** Waits for the stepped open animations to finish (axe and screenshots must not see a half-painted header). */
+const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().filter((a) => a.playState !== 'finished' && a.effect?.getTiming().iterations !== Infinity).length === 0);
+
+test.describe('static page: the ask section and the lazy chunk (ruling 1)', () => {
+  test('the ask section sits right after the hero, with the spec strings', async ({ page }) => {
+    await ready(page);
+    const order = await page.evaluate(() => {
+      const ids = ['top', 'ask', 'experience'].map((id) => document.getElementById(id));
+      return ids.map((el, i) => (i === 0 ? true : !!(ids[i - 1]!.compareDocumentPosition(el!) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    });
+    expect(order).toEqual([true, true, true]);
+    await expect(askButton(page)).toBeVisible();
+    await expect(page.locator('#ask')).toContainText("Answers come only from Alex's resume and project notes, with sources.");
+    const chips = page.locator('#ask .px-chip');
+    await expect(chips).toHaveText([CHIP, 'What kind of work does Alex do best?', 'Where is Alex less experienced?']);
+    // the ask section is prerendered: it is in the HTML without JavaScript
+    const html = await (await page.request.get('/')).text();
+    expect(html).toContain('ask anything about Alex');
+    expect(html).toContain('Answers come only from Alex');
+  });
+
+  test('the chat chunk is NOT requested on load, and IS requested on hover of the ask button', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (r) => urls.push(r.url()));
+    await ready(page);
+    await page.waitForLoadState('networkidle');
+    const chunk = (u: string) => /\/assets\/ChatRoot-[\w-]+\.js/.test(u);
+    expect(urls.filter(chunk)).toEqual([]);
+    expect(urls.filter((u) => u.includes('__fake-chat'))).toEqual([]);
+    await askButton(page).hover();
+    await expect.poll(() => urls.filter(chunk).length).toBe(1);
+  });
+
+  test('a chip, the nav ask button and keyboard focus start the download too (and once)', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (r) => urls.push(r.url()));
+    await ready(page);
+    await page.waitForLoadState('networkidle');
+    const chunks = () => urls.filter((u) => /\/assets\/ChatRoot-[\w-]+\.js/.test(u));
+    await chip(page).focus();
+    await expect.poll(() => chunks().length).toBe(1);
+    await page.getByRole('button', { name: 'ask', exact: true }).hover();
+    await askButton(page).hover();
+    await page.waitForTimeout(200);
+    expect(chunks().length).toBe(1);
+  });
+
+  test('touchstart on an opener starts the download too (a tap has no hover)', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (r) => urls.push(r.url()));
+    await ready(page);
+    await page.waitForLoadState('networkidle');
+    await askButton(page).dispatchEvent('touchstart');
+    await expect.poll(() => urls.filter((u) => /\/assets\/ChatRoot-[\w-]+\.js/.test(u)).length).toBe(1);
+  });
+
+  test('the nav has an ask button that opens the panel', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await page.getByRole('banner').getByRole('button', { name: 'ask', exact: true }).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(input(page)).toBeFocused();
+  });
+});
+
+test.describe('opening: chips, focus, focus return (D8, D9)', () => {
+  test('a chip opens the panel at once with its question pending, then the streamed answer follows', async ({ page }) => {
+    const calls = await mockChat(page, CITED, { delayMs: 500 });
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toBeVisible();
+    // the user's question comes first, with the blinking cursor while the answer is on its way
+    await expect(panel(page).locator('.chat-user').first()).toContainText(CHIP);
+    await expect(page.getByTestId('chat-cursor')).toBeVisible();
+    await shot(page, 'waiting');
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await expect(page.getByTestId('chat-cursor')).toHaveCount(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.message).toBe(CHIP);
+    expect(calls[0]!.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test('a COLD open (chunk not yet loaded) shows the placeholder with the pending question, loses no click and sends once', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', async (route) => {
+      await new Promise((r) => setTimeout(r, 1800));
+      await route.continue();
+    });
+    await ready(page);
+    await chip(page).click();
+    // before the chunk arrives: a placeholder in the same frame, the question shown, nothing sent yet
+    const placeholder = page.locator('[data-chat-placeholder]');
+    await expect(placeholder).toBeVisible();
+    await expect(placeholder).toContainText(CHIP);
+    expect(calls).toHaveLength(0);
+    await settled(page);
+    const before = await placeholder.boundingBox();
+    // then the real panel: same place and size (no layout jump), the question sent exactly once
+    await expect(placeholder).toHaveCount(0, { timeout: 8000 });
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    const after = await panel(page).boundingBox();
+    expect(after!.x).toBeCloseTo(before!.x, 0);
+    expect(after!.width).toBeCloseTo(before!.width, 0);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('after a cold open the slide plays again on the next open (the instant swap is for the first one only)', async ({ page }) => {
+    await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', async (route) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      await route.continue();
+    });
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme', { timeout: 8000 });
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeHidden();
+    await settled(page);
+    await askButton(page).click();
+    expect(await panel(page).evaluate((el) => el.getAnimations().some((a) => (a as CSSAnimation).animationName === 'chat-in'))).toBe(true);
+  });
+
+  test('if the chat chunk cannot be downloaded: an honest message, the contact card, and Try again works', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', (route) => route.abort());
+    await ready(page);
+    await chip(page).click();
+    const failure = page.getByRole('alert');
+    await expect(failure).toContainText('The chat could not be loaded');
+    await expect(page.getByTestId('handoff-card')).toBeVisible();
+    expect(calls).toHaveLength(0);
+    // it can be closed (and reopened) even in this state
+    await page.getByRole('button', { name: 'Close chat' }).click();
+    await expect(failure).toHaveCount(0);
+    await chip(page).click();
+    await expect(failure).toBeVisible();
+    await page.unroute('**/assets/ChatRoot-*.js');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    // the question of the chip that was clicked is still sent once the chat is there (no lost click)
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme', { timeout: 8000 });
+    expect(calls.map((c) => c.message)).toEqual([CHIP]);
+  });
+
+  test('double-clicking a chip sends exactly one request (Review Focus 1)', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).dblclick();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await page.waitForTimeout(300);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('Enter on a focused chip opens the panel and sends its question once (keyboard)', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await expect(input(page)).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('double-clicking the ask prompt opens once and sends nothing', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await askButton(page).dblclick();
+    await expect(panel(page)).toBeVisible();
+    await page.waitForTimeout(200);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('the ask button opens the panel with focus in the input; Esc closes it and returns focus to the ask button', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await askButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeHidden();
+    await expect(askButton(page)).toBeFocused();
+  });
+
+  test('Esc after a chip returns focus to the chip (the section was swapped while the panel was open)', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).click();
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeHidden();
+    await expect(chip(page)).toBeFocused();
+  });
+
+  test('the nav ask button gets its focus back too; the close button also closes', async ({ page }) => {
+    await ready(page);
+    const nav = page.getByRole('banner').getByRole('button', { name: 'ask', exact: true });
+    await nav.click();
+    await panel(page).getByRole('button', { name: 'Close chat' }).click();
+    await expect(panel(page)).toBeHidden();
+    await expect(nav).toBeFocused();
+  });
+
+  test('when the opener is gone ("go to chat"), focus goes to the restored ask button, never <body>', async ({ page }) => {
+    await ready(page);
+    await askButton(page).click();
+    await expect(page.getByRole('button', { name: 'go to chat' })).toBeVisible();
+    await page.getByRole('button', { name: 'go to chat' }).click();
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(askButton(page)).toBeFocused();
+  });
+
+  test('opening never happens on focus alone (WCAG 3.2.1)', async ({ page }) => {
+    await ready(page);
+    await askButton(page).focus();
+    await page.waitForTimeout(250);
+    await expect(page.locator('aside[aria-label]')).toHaveCount(0);
+  });
+});
+
+test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3)', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the page is pushed (no overlap), stays usable, nothing is trapped or locked, and the ask section turns dashed', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    const mainBefore = (await page.locator('main').boundingBox())!;
+    await askButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    await settled(page);
+    const aside = (await panel(page).boundingBox())!;
+    const mainAfter = (await page.locator('main').boundingBox())!;
+    expect(mainAfter.width).toBeLessThan(mainBefore.width);
+    expect(mainAfter.x + mainAfter.width).toBeLessThanOrEqual(aside.x + 1); // no overlap
+    expect(aside.x + aside.width).toBeCloseTo(1280 - (await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth)), 0);
+    expect(aside.height).toBeCloseTo(800, 0);
+
+    // no modal: no aria-hidden page, no scroll lock, no dialog role, the page scrolls with the wheel
+    expect(await page.locator('[aria-hidden="true"][data-aria-hidden]').count()).toBe(0);
+    expect(await page.evaluate(() => document.body.hasAttribute('data-scroll-locked'))).toBe(false);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.mouse.move(300, 400);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    // the page behind is clickable: a nav link scrolls to its section while the chat stays open
+    await page.getByRole('navigation', { name: 'Page sections' }).getByRole('link', { name: 'skills' }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+    await expect(panel(page)).toBeVisible();
+
+    // no focus trap: Tab from the last control of the panel leaves it
+    await input(page).focus();
+    await page.getByRole('button', { name: 'ask', exact: true }).last().focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('aside[aria-label]'))).toBe(false);
+
+    // the ask section is in its dashed "open" state
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const ask = page.locator('#ask');
+    await expect(ask).toContainText('chat is open in the panel');
+    await expect(ask.getByRole('button', { name: 'go to chat' })).toBeVisible();
+    expect(await ask.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('dashed');
+    await shot(page, 'desktop-open-empty');
+  });
+
+  test('closing restores the page width and the ask section', async ({ page }) => {
+    await ready(page);
+    const before = (await page.locator('main').boundingBox())!.width;
+    await askButton(page).click();
+    await settled(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await page.locator('main').boundingBox())!.width).toBeCloseTo(before, 0);
+    await expect(page.locator('#ask .ask-open')).toBeHidden();
+    await expect(page.locator('#ask .ask-idle')).toBeVisible();
+    await expect(panel(page)).toBeHidden();
+    expect(await page.locator('aside[aria-label]').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+  });
+
+  test('the header pings twice, the arrow nudges three times, the panel moves with --move (stepped)', async ({ page }) => {
+    await ready(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __anims: [string, number, string][] };
+      w.__anims = [];
+      document.addEventListener(
+        'animationstart',
+        (e) => {
+          const a = (e.target as Element).getAnimations().find((x) => (x as CSSAnimation).animationName === e.animationName);
+          const t = a?.effect?.getComputedTiming();
+          w.__anims.push([e.animationName, t?.iterations ?? 0, getComputedStyle(e.target as Element).animationTimingFunction]);
+        },
+        true,
+      );
+    });
+    await askButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    await settled(page);
+    const anims = await page.evaluate(() => (window as unknown as { __anims: [string, number, string][] }).__anims);
+    const by = (name: string) => anims.find((a) => a[0] === name);
+    expect(by('chat-in')?.[1]).toBe(1);
+    expect(by('chat-in')?.[2]).toMatch(/steps\(6/);
+    expect(by('chat-ping')?.[1]).toBe(2);
+    expect(by('ask-nudge')?.[1]).toBe(3);
+    expect(by('ask-nudge')?.[2]).toMatch(/steps\(2/);
+  });
+
+  test('reduced motion: nothing animates on the panel, the arrow or the header', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await ready(page);
+    await askButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    expect(await panel(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+    expect(await page.locator('.ask-arrow').evaluate((el) => el.getAnimations().length)).toBe(0);
+    expect(await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).length)).toBe(0);
+  });
+
+  test('control: with motion allowed the panel does animate', async ({ page }) => {
+    await ready(page);
+    await askButton(page).click();
+    expect(await panel(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBeGreaterThan(0);
+  });
+
+  for (const width of [1024, 1280]) {
+    test(`no horizontal scroll with the panel open at ${width}px (light and dark)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockChat(page, CITED);
+      await ready(page);
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
+        await page.evaluate((t) => (document.documentElement.dataset['theme'] = t), theme);
+        if (theme === 'light') {
+          await chip(page).click();
+          await expect(panel(page)).toContainText('Senior Software Engineer');
+        }
+        await settled(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), theme).toBe(true);
+      }
+    });
+  }
+});
+
+test.describe('conversation: citations, announcements, persistence (D8, D15)', () => {
+  test('citation buttons are named "Source n: slug", scroll to the section and flash it', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    const sources = panel(page).getByRole('list', { name: 'Sources' }).getByRole('button');
+    await expect(sources).toHaveCount(4);
+    await expect(sources.first()).toHaveAccessibleName('Source 1: experience-acme');
+    await shot(page, 'desktop-answer-citations');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await sources.first().click();
+    const target = page.locator('#experience-acme');
+    await expect(target).toHaveAttribute('data-chat-flash', '');
+    await expect.poll(async () => page.evaluate(() => Math.round(document.getElementById('experience-acme')!.getBoundingClientRect().top))).toBeLessThan(200);
+    expect(await page.evaluate(() => document.getElementById('experience-acme')!.getBoundingClientRect().top)).toBeGreaterThan(40); // below the sticky header
+    await expect(panel(page)).toBeVisible(); // the panel stays open on desktop
+    await shot(page, 'citation-flash');
+    await expect(target).not.toHaveAttribute('data-chat-flash', '', { timeout: 4000 });
+  });
+
+  test('reduced motion: the flash is a static outline, scrolling is instant', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).click();
+    await panel(page).getByRole('button', { name: 'Source 1: experience-acme' }).click();
+    const target = page.locator('#experience-acme');
+    await expect(target).toHaveAttribute('data-chat-flash', '');
+    expect(await target.evaluate((el) => ({ n: el.getAnimations().length, outline: getComputedStyle(el).outlineStyle }))).toEqual({ n: 0, outline: 'solid' });
+  });
+
+  test('a source with no place on the page (anchor null) shows its cited text in an accessible disclosure; Esc closes it first', async ({ page }) => {
+    const quote = 'Alex prefers small, reviewed changes and writes the design down first.';
+    await mockChat(page, frames([{ type: 'text', text: 'Alex prefers small changes.' }, { type: 'citation', n: 1, slug: 'how-i-work', anchor: null, citedText: quote }, done()]));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'How does Alex work?');
+    const cite = panel(page).getByRole('button', { name: 'Source 1: how-i-work' });
+    await expect(cite).toHaveAttribute('aria-expanded', 'false');
+    await cite.click();
+    await expect(cite).toHaveAttribute('aria-expanded', 'true');
+    const q = page.getByTestId('citation-quote');
+    await expect(q).toContainText(quote);
+    expect(await cite.getAttribute('aria-controls')).toBe(await q.getAttribute('id'));
+    await shot(page, 'citation-tooltip');
+    await page.keyboard.press('Escape'); // closes the quote first
+    await expect(q).toHaveCount(0);
+    await expect(cite).toBeFocused();
+    await expect(panel(page)).toBeVisible();
+    await page.keyboard.press('Escape'); // then the panel
+    await expect(panel(page)).toBeHidden();
+  });
+
+  test('the answer is announced once, by a polite live region, when the turn is done', async ({ page }) => {
+    await mockChat(page, CITED, { delayMs: 300 });
+    await ready(page);
+    await chip(page).click();
+    await expect(live(page)).toHaveText('', { timeout: 200 }).catch(() => undefined);
+    await expect(page.getByTestId('chat-cursor')).toBeVisible();
+    expect(await live(page).first().innerText()).toBe(''); // nothing announced while it waits
+    await expect(page.getByTestId('chat-cursor')).toHaveCount(0);
+    const text = (await panel(page).locator('.chat-answer').innerText()).replace(/^Assistant:\s*/, '').trim();
+    expect(text).toContain('Senior Software Engineer at Acme');
+    await expect(live(page).first()).toHaveText(text);
+    expect(await panel(page).locator('.chat-log').getAttribute('aria-live')).toBeNull(); // the log itself is not live
+  });
+
+  test('Enter sends, Shift+Enter is a new line, the counter counts code points, maxlength is the server limit', async ({ page }) => {
+    const calls = await mockChat(page, frames([{ type: 'text', text: 'ok' }, done()]));
+    await ready(page);
+    await askButton(page).click();
+    await expect(input(page)).toHaveAttribute('maxlength', '500');
+    await expect(input(page)).toHaveAttribute('enterkeyhint', 'send');
+    await input(page).pressSequentially('line one');
+    await input(page).press('Shift+Enter');
+    await input(page).pressSequentially('😀 two');
+    expect(calls).toHaveLength(0);
+    await expect(panel(page)).toContainText('/500');
+    await expect(panel(page).locator('.px-field-counter')).toHaveText(`${[...'line one\n😀 two'].length}/500`);
+    await input(page).press('Enter');
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0]!.message).toBe('line one\n😀 two');
+    await expect(input(page)).toHaveValue('');
+    await expect(input(page)).toBeFocused();
+  });
+
+  test('the disclosure line and the aside name use the owner', async ({ page }) => {
+    await ready(page);
+    await askButton(page).click();
+    await expect(panel(page)).toContainText('Chats are kept for 7 days and unanswered questions are saved anonymously so Alex can improve this assistant.');
+  });
+
+  test('the conversation persists across close and reopen (D8) and a close during streaming does not abort the answer (ruling 2)', async ({ page }) => {
+    const calls = await mockChat(page, CITED, { delayMs: 800 });
+    await ready(page);
+    await chip(page).click();
+    await expect(page.getByTestId('chat-cursor')).toBeVisible();
+    await page.keyboard.press('Escape'); // close WHILE the answer is on its way
+    await expect(panel(page)).toBeHidden();
+    await page.waitForTimeout(1200);
+    await askButton(page).click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await expect(panel(page).getByRole('list', { name: 'Sources' }).getByRole('button')).toHaveCount(4);
+    // a cancelled run would leave a cut-off or missing answer and an "unavailable" notice
+    await expect(panel(page).locator('.chat-cut, .chat-notice')).toHaveCount(0);
+    expect(calls).toHaveLength(1);
+    // the next question appends to the same conversation
+    await ask(page, 'And before that?');
+    await expect.poll(() => calls.length).toBe(2);
+    await expect(panel(page).locator('.chat-user')).toHaveCount(2);
+  });
+
+  test('a chip clicked while the panel is closed appends to the conversation', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'What kind of work does Alex do best?' }).click();
+    await expect.poll(() => calls.length).toBe(2);
+    await expect(panel(page).locator('.chat-user')).toHaveCount(2);
+  });
+});
+
+test.describe('XSS (Review Focus 4): model and corpus text is only ever text', () => {
+  test('markup, markdown and javascript: links in an answer render literally', async ({ page }) => {
+    const dialogs: string[] = [];
+    page.on('dialog', async (d) => {
+      dialogs.push(d.message());
+      await d.dismiss();
+    });
+    const img = '<img src=x onerror=alert(1)>';
+    const md = '[x](javascript:alert(1))';
+    await mockChat(
+      page,
+      frames([
+        { type: 'text', text: `${img} and ` },
+        { type: 'text', text: md },
+        { type: 'citation', n: 1, slug: '<b>bold</b>', anchor: 'x" onmouseover="alert(1)', citedText: '<script>alert(2)</script> <a href="javascript:alert(3)">z</a>' },
+        { type: 'citation', n: 2, slug: 'profile', anchor: '<img src=x onerror=alert(4)>', citedText: '<svg onload=alert(5)>' },
+        done(),
+      ]),
+    );
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, `${img} ${md}`);
+    await expect(panel(page)).toContainText(img);
+    await expect(panel(page)).toContainText(md);
+    // the visitor's own text is a text node too
+    await expect(panel(page).locator('.chat-user')).toContainText(img);
+    // an invalid anchor never reaches the DOM as anything but a quote: no scroll target, text shown literally
+    await panel(page).getByRole('button', { name: 'Source 1: <b>bold</b>' }).click();
+    await expect(page.getByTestId('citation-quote')).toContainText('<script>alert(2)</script>');
+    await page.keyboard.press('Escape');
+    await panel(page).getByRole('button', { name: 'Source 2: profile' }).click();
+    await expect(page.getByTestId('citation-quote')).toContainText('<svg onload=alert(5)>');
+    await shot(page, 'xss-literal');
+
+    expect(await page.locator('img').count()).toBe(0);
+    expect(await page.locator('a[href^="javascript" i]').count()).toBe(0);
+    expect(await page.locator('script:not([src]):has-text("alert")').count()).toBe(0);
+    expect(await page.locator('svg[onload], [onerror], [onmouseover]').count()).toBe(0);
+    expect(await page.evaluate(() => document.querySelector('aside')!.querySelectorAll('*').length)).toBeLessThan(200);
+    await page.waitForTimeout(300);
+    expect(dialogs).toEqual([]);
+  });
+});
+
+test.describe('hand-off card, notices and limits (D16)', () => {
+  test('a handoff event shows ONE card: mailto with the subject and the encoded question, copy email, LinkedIn', async ({ page }) => {
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).click();
+    const question = 'Did Alex work at Google? 100% & more';
+    await ask(page, question);
+    const card = panel(page).getByTestId('handoff-card');
+    await expect(card).toBeVisible();
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(1);
+    const email = card.getByRole('link', { name: `Email ${OWNER}` });
+    const href = (await email.getAttribute('href'))!;
+    expect(href.startsWith('mailto:alex@example.com?')).toBe(true);
+    expect(href).toContain('subject=Question%20from%20your%20portfolio');
+    expect(href).toContain(`body=${encodeURIComponent(question)}`);
+    expect(href).toContain('%26'); // the & of the question is encoded, so it cannot start another header
+    const linkedin = card.getByRole('link', { name: 'LinkedIn' });
+    await expect(linkedin).toHaveAttribute('href', 'https://example.com/alex-example/linkedin');
+    await expect(linkedin).toHaveAttribute('rel', /noopener/);
+    await expect(linkedin).toHaveAttribute('rel', /noreferrer/);
+    await shot(page, 'handoff-card');
+  });
+
+  test('copy email: copies with the clipboard API and says so; without it the address is selected and the status says what to do', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Google?');
+    await panel(page).getByRole('button', { name: 'Copy email' }).click();
+    await expect(panel(page).getByTestId('handoff-card').getByRole('status')).toHaveText('Email address copied.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('alex@example.com');
+
+    // no clipboard API (insecure context / denied): never silent
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+    await page.evaluate(() => (document.execCommand = () => false));
+    await panel(page).getByRole('button', { name: 'Copy email' }).click();
+    await expect(panel(page).getByTestId('handoff-card').getByRole('status')).toContainText('The address is selected');
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('alex@example.com');
+  });
+
+  test('a handoff event AND an unavailable notice in one turn still show one card', async ({ page }) => {
+    await mockChat(page, frames([{ type: 'handoff', reason: 'judgement' }, { type: 'notice', kind: 'unavailable' }, done({ complete: false, retryable: false })]));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Is Alex senior?');
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(1);
+  });
+
+  test('session_limit (recorded): input disabled, the limit message, the card', async ({ page }) => {
+    await mockChat(page, SESSION_LIMIT);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'one more?');
+    await expect(input(page)).toBeDisabled();
+    await expect(panel(page).getByRole('button', { name: 'ask', exact: true })).toBeDisabled();
+    await expect(panel(page)).toContainText('This chat has reached its limit. Please reach Alex directly.');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await shot(page, 'notice-session-limit');
+  });
+
+  test('after the limit the focus stays in the panel (the disabled input hands it to the conversation), also when reopened', async ({ page }) => {
+    await mockChat(page, SESSION_LIMIT);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'one more?');
+    await expect(input(page)).toBeDisabled();
+    await expect(panel(page).getByRole('region', { name: 'Conversation' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(askButton(page)).toBeFocused();
+    await askButton(page).click();
+    await expect(panel(page).getByRole('region', { name: 'Conversation' })).toBeFocused();
+  });
+
+  test('spend_cap: paused message, closed input, card', async ({ page }) => {
+    await mockChat(page, notice('spend_cap'));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'hello?');
+    await expect(panel(page)).toContainText('The chat has paused for now. Please reach Alex directly.');
+    await expect(input(page)).toBeDisabled();
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+  });
+
+  test('rate_limited is NOT closed: notice, the contact line, the input enabled, the question put back', async ({ page }) => {
+    await mockChat(page, notice('rate_limited'));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'What does Alex do?');
+    await expect(panel(page)).toContainText('too many questions from your network');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await expect(input(page)).toBeEnabled();
+    await expect(input(page)).toHaveValue('What does Alex do?');
+    await expect(panel(page).locator('.chat-user')).toHaveCount(0); // the rejected bubble is gone
+    await shot(page, 'notice-rate-limited');
+  });
+
+  test('busy: "Still answering your last question…", the draft is kept in the input, no card', async ({ page }) => {
+    await mockChat(page, notice('busy'));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Second question');
+    await expect(panel(page)).toContainText('Still answering your last question…');
+    await expect(input(page)).toHaveValue('Second question');
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(0);
+  });
+
+  test('unavailable and retryable: a Retry button whose copy says it uses a message; the retry is user-initiated only', async ({ page }) => {
+    const calls = await mockChat(page, (n) => (n === 1 ? notice('unavailable', { retryable: true }) : CITED));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'What did Alex do on the Wishlists migration?');
+    const retry = panel(page).getByRole('button', { name: /Retry/ });
+    await expect(retry).toBeVisible();
+    await expect(retry).toContainText('uses one message');
+    await expect(panel(page)).toContainText('counts as one of your messages');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(calls).toHaveLength(1); // nothing retried on its own
+    await shot(page, 'notice-unavailable');
+    await retry.click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.message).toBe(calls[0]!.message);
+  });
+
+  test('an HTTP failure is "unavailable" too (a 503 offers Retry), a 403 does not', async ({ page }) => {
+    await mockChat(page, '', { status: 503 });
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'hello there');
+    await expect(panel(page).getByRole('button', { name: /Retry/ })).toBeVisible();
+    await page.unrouteAll();
+    await mockChat(page, '', { status: 403 });
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await askButton(page).click();
+    await ask(page, 'hello there');
+    await expect(panel(page)).toContainText('The assistant could not answer that just now. Please reach Alex directly.');
+    await expect(panel(page).getByRole('button', { name: /Retry/ })).toHaveCount(0);
+  });
+
+  test('the nudge (6th message) adds a gentle contact line and the card, and answers continue', async ({ page }) => {
+    await mockChat(page, frames([{ type: 'text', text: 'Sixth answer.' }, { type: 'notice', kind: 'nudge' }, done({ visitorMessages: 6 })]));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'sixth');
+    await expect(panel(page)).toContainText('Sixth answer.');
+    await expect(panel(page)).toContainText('For anything deeper, Alex is happy to chat directly.');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await expect(input(page)).toBeEnabled();
+  });
+
+  test('not_ready: honest message and the card', async ({ page }) => {
+    await mockChat(page, notice('not_ready'));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'hi there');
+    await expect(panel(page)).toContainText('The assistant is not ready yet.');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+  });
+
+  test('too_long: a local notice, nothing is sent, the text stays in the input', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await askButton(page).click();
+    await expect(input(page)).toBeEnabled(); // the real panel, not the placeholder
+    // the maxlength attribute stops typing at 500; this simulates text that got past it (a script-set value)
+    await input(page).evaluate((el: HTMLTextAreaElement) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'x'.repeat(501));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await input(page).press('Enter');
+    await expect(panel(page)).toContainText('That question is too long. Please keep it to 500 characters or fewer.');
+    await expect(input(page)).toHaveValue('x'.repeat(501));
+    expect(calls).toHaveLength(0);
+  });
+});
+
+test.describe('mobile: the modal full-screen sheet with a history entry (D8, ruling 3)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('opens full screen as a modal dialog with the input focused; the page behind is aria-hidden', async ({ page }) => {
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await settled(page);
+    const box = (await sheet(page).boundingBox())!;
+    expect(Math.round(box.width)).toBe(390);
+    expect(Math.round(box.height)).toBe(844);
+    await expect(input(page)).toBeFocused();
+    await expect(sheet(page)).toHaveAttribute('aria-modal', 'true');
+    expect(await page.evaluate(() => document.getElementById('main')?.closest('[aria-hidden="true"]') !== null)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await shot(page, 'mobile-sheet-empty');
+    await ask(page, 'Did Alex work at Google?');
+    await expect(sheet(page).getByTestId('handoff-card')).toBeVisible();
+    await settled(page);
+    await shot(page, 'mobile-sheet-handoff');
+  });
+
+  test('the Back gesture closes it without leaving the page', async ({ page }) => {
+    await ready(page);
+    const start = page.url();
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe('#chat');
+    await page.goBack();
+    await expect(sheet(page)).toBeHidden();
+    expect(page.url()).toBe(start);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(askButton(page)).toBeFocused();
+    // and it can be opened again
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+  });
+
+  test('the close button closes and pops its entry: going back afterwards leaves the page, not a ghost #chat', async ({ page }) => {
+    await page.goto('about:blank');
+    await ready(page);
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await sheet(page).getByRole('button', { name: 'Close chat' }).tap();
+    await expect(sheet(page)).toBeHidden();
+    expect(new URL(page.url()).hash).toBe('');
+    await expect(askButton(page)).toBeFocused();
+    await page.goBack();
+    expect(page.url()).toBe('about:blank');
+  });
+
+  test('Esc closes the sheet and returns focus to the chip', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).tap();
+    await expect(sheet(page)).toContainText('Senior Software Engineer at Acme');
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toBeHidden();
+    await expect(chip(page)).toBeFocused();
+    expect(new URL(page.url()).hash).toBe('');
+  });
+
+  test('a citation on mobile closes the sheet first, then scrolls to the section and flashes it', async ({ page }) => {
+    await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).tap();
+    await expect(sheet(page)).toContainText('Senior Software Engineer at Acme');
+    await sheet(page).getByRole('button', { name: 'Source 1: experience-acme' }).tap();
+    await expect(sheet(page)).toBeHidden();
+    await expect(page.locator('#experience-acme')).toHaveAttribute('data-chat-flash', '');
+    await expect.poll(() => page.evaluate(() => Math.round(document.getElementById('experience-acme')!.getBoundingClientRect().top))).toBeLessThan(260);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  });
+
+  test('crossing 1024px while open switches mode and keeps the messages and the draft', async ({ page }) => {
+    const calls = await mockChat(page, CITED);
+    await ready(page);
+    await chip(page).tap();
+    await expect(sheet(page)).toContainText('Senior Software Engineer at Acme');
+    await input(page).fill('a half-typed question');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(panel(page)).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await expect(input(page)).toHaveValue('a half-typed question');
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(sheet(page)).toBeVisible();
+    await expect(sheet(page)).toContainText('Senior Software Engineer at Acme');
+    await expect(input(page)).toHaveValue('a half-typed question');
+    expect(calls).toHaveLength(1);
+    // closing in the sheet mode after the crossing still works and leaves no ghost entry
+    await sheet(page).getByRole('button', { name: 'Close chat' }).tap();
+    await expect(sheet(page)).toBeHidden();
+    expect(new URL(page.url()).hash).toBe('');
+  });
+});
+
+test.describe('forced colors (Windows High Contrast)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the ask prompt, the sources and the field keep a real border (${colorScheme})`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      await mockChat(page, CITED);
+      await ready(page);
+      const border = (sel: string) => page.locator(sel).first().evaluate((el) => ({ w: parseFloat(getComputedStyle(el).borderTopWidth), style: getComputedStyle(el).borderTopStyle, pseudo: getComputedStyle(el, '::before').display }));
+      expect(await border('.ask-prompt')).toMatchObject({ style: 'solid', pseudo: 'none' });
+      expect((await border('.ask-prompt')).w).toBeGreaterThanOrEqual(2);
+      expect((await border('#ask')).w).toBeGreaterThanOrEqual(2);
+      await chip(page).click();
+      await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+      expect((await border('.chat-cite')).w).toBeGreaterThanOrEqual(2);
+      expect((await border('.chat-composer .px-field')).w).toBeGreaterThanOrEqual(2);
+      expect(await panel(page).evaluate((el) => parseFloat(getComputedStyle(el).borderLeftWidth))).toBe(3);
+    });
+  }
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`axe with the panel open (${colorScheme})`, () => {
+    test.use({ colorScheme });
+    const audit = async (page: Page) => {
+      await settled(page);
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+      return results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+    };
+
+    test('the page with the ask section', async ({ page }) => {
+      await ready(page);
+      expect(await audit(page)).toEqual([]);
+    });
+
+    test('desktop: empty panel, then answer + sources + card + notice', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await mockChat(page, (n) => (n === 1 ? HANDOFF : notice('rate_limited')));
+      await ready(page);
+      await askButton(page).click();
+      await expect(panel(page)).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+      await shot(page, `desktop-open-${colorScheme}`);
+      await ask(page, 'Did Alex work at Google?');
+      await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+      await panel(page).getByRole('button', { name: /^Source 1/ }).click();
+      expect(await audit(page)).toEqual([]);
+      await shot(page, `desktop-answer-card-${colorScheme}`);
+      await ask(page, 'one more');
+      await expect(panel(page)).toContainText('too many questions');
+      expect(await audit(page)).toEqual([]);
+    });
+
+    test('desktop: closed (aside slid out and inert) with an answer in the conversation', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await mockChat(page, CITED);
+      await ready(page);
+      await chip(page).click();
+      await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toBeHidden();
+      expect(await audit(page)).toEqual([]);
+      await shot(page, `desktop-closed-${colorScheme}`);
+    });
+
+    test('mobile: the sheet with answer + card', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockChat(page, HANDOFF);
+      await ready(page);
+      await askButton(page).click();
+      await ask(page, 'Did Alex work at Google?');
+      await expect(sheet(page).getByTestId('handoff-card')).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+      await shot(page, `mobile-sheet-${colorScheme}`);
+    });
+  });
+}
+
+test.describe('console', () => {
+  test('a full chat flow logs no errors or warnings', async ({ page }) => {
+    const messages: string[] = [];
+    page.on('console', (m) => {
+      if (['error', 'warning'].includes(m.type()) && !/favicon/i.test(m.location().url + m.text())) messages.push(`${m.type()}: ${m.text()}`);
+    });
+    page.on('pageerror', (e) => messages.push(`pageerror: ${e.message}`));
+    await mockChat(page, (n) => (n === 1 ? CITED : HANDOFF));
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    await panel(page).getByRole('button', { name: 'Source 1: experience-acme' }).click();
+    await page.keyboard.press('Escape');
+    await askButton(page).click();
+    await ask(page, 'Google?');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(sheet(page)).toBeVisible();
+    await page.goBack();
+    expect(messages).toEqual([]);
+  });
+});

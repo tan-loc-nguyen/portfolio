@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -30,4 +30,15 @@ export function measure(clientDir: string, budgetBytes = BUDGET_BYTES): SizeRepo
   }));
   const totalBytes = files.reduce((sum, f) => sum + f.gzipBytes, 0);
   return { files, totalBytes, budgetBytes, ok: files.length > 0 && totalBytes <= budgetBytes };
+}
+
+/** The JS the page does NOT load up front (lazy chunks such as the chat, Task 8.2): reported, never part of the budget. */
+export function measureLazy(clientDir: string, initialPaths: string[]): { path: string; gzipBytes: number }[] {
+  const initial = new Set(initialPaths);
+  const assets = join(clientDir, 'assets');
+  if (!existsSync(assets)) return [];
+  return readdirSync(assets)
+    .filter((name) => name.endsWith('.js') && !initial.has(`/assets/${name}`))
+    .sort()
+    .map((name) => ({ path: `/assets/${name}`, gzipBytes: gzipSync(readFileSync(join(assets, name))).length }));
 }

@@ -89,17 +89,18 @@ test.describe('structure and semantics', () => {
     expect(clip.every((c) => c === 'none')).toBe(true);
   });
 
-  test('keyboard order: skip link, the nav links, then the theme toggle', async ({ page }) => {
+  test('keyboard order: skip link, the nav links, the ask button, then the theme toggle', async ({ page }) => {
     await page.goto('/');
     // wait for hydration: the toggle's name changes from "Switch theme" once the theme is known
     await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible();
     const order: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       await page.keyboard.press('Tab');
       order.push(await page.evaluate(() => (document.activeElement as HTMLElement).getAttribute('aria-label') ?? document.activeElement!.textContent!.trim()));
     }
     expect(order.slice(0, 5)).toEqual(['Skip to content', 'experience', 'skills', 'projects', 'contact']);
-    expect(order[5]).toMatch(/^Switch to (light|dark) theme$/);
+    expect(order[5]).toBe('ask'); // Task 8.2: the nav ask button (D4), visible from 768px
+    expect(order[6]).toMatch(/^Switch to (light|dark) theme$/);
   });
 
   test('the skip link is hidden until focused, then visible with a focus ring', async ({ page }) => {
@@ -256,7 +257,7 @@ test.describe('console', () => {
 });
 
 const cursorOf = (page: Page) =>
-  page.locator('.cursor').evaluate((e) => ({ animation: getComputedStyle(e).animationName, glow: getComputedStyle(e).boxShadow }));
+  page.locator('h1 .cursor').evaluate((e) => ({ animation: getComputedStyle(e).animationName, glow: getComputedStyle(e).boxShadow }));
 const scrollBehavior = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
 
 test.describe('motion (D5, D10)', () => {
@@ -272,7 +273,7 @@ test.describe('motion (D5, D10)', () => {
       await page.goto('/');
       expect((await cursorOf(page)).animation).toBe('none');
       expect(await scrollBehavior(page)).toBe('auto');
-      await expect(page.locator('.cursor')).toBeVisible();
+      await expect(page.locator('h1 .cursor')).toBeVisible();
     });
   });
 

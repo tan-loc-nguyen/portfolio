@@ -1,13 +1,16 @@
+import { openStore } from '../chat/openStore';
+import { prefetchProps } from '../chat/prefetch';
 import { ThemeToggle } from '../theme/ThemeToggle';
+import { Button } from '../ui/button';
 
 export type NavItem = { href: string; label: string };
 
-/** Sticky header: plain anchor links (work without JS), then the theme toggle. The "ask" button joins in Task 8.2. */
-export function Header({ name, items }: { name: string; items: NavItem[] }) {
+/** Sticky header: plain anchor links (work without JS), the "ask" button (D4, only when the chat is wired up), then the theme toggle. */
+export function Header({ name, items, chatEnabled = false }: { name: string; items: NavItem[]; chatEnabled?: boolean }) {
   return (
     <header className="sticky top-0 z-10 border-b-2 border-line bg-bg">
       <div className="mx-auto flex h-14 max-w-4xl items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8">
-        <span className="hidden font-heading text-2xl text-fg-strong min-[400px]:inline">
+        <span className="site-brand hidden font-heading text-2xl text-fg-strong min-[400px]:inline">
           <span className="text-accent" aria-hidden="true">
             &gt;
           </span>
@@ -27,6 +30,16 @@ export function Header({ name, items }: { name: string; items: NavItem[] }) {
             ))}
           </ul>
         </nav>
+        {chatEnabled ? (
+          <Button
+            data-chat-opener="nav"
+            className="hidden shrink-0 min-h-10! px-3! font-heading text-xl! md:inline-flex"
+            {...prefetchProps}
+            onClick={(e) => openStore.open(e.currentTarget)}
+          >
+            ask
+          </Button>
+        ) : null}
         <ThemeToggle />
       </div>
     </header>

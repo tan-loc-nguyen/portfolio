@@ -94,16 +94,34 @@ test.describe('prerendered output (D22)', () => {
 const SHOWCASE = fileURLToPath(new URL('../build-showcase/client/', import.meta.url));
 
 test.describe('the UI showcase route (Task 7.3)', () => {
-  test('the production build has no /__ui page, no showcase code and no dialog library', () => {
+  test('the production build has no /__ui page and no showcase code; the dialog library is only in the lazy chat chunk', () => {
     expect(existsSync(join(CLIENT, '__ui'))).toBe(false);
     expect(existsSync(join(CLIENT, '__ui.html'))).toBe(false);
     const everything = walk(CLIENT)
       .filter((p) => /\.(html|css|js|data|json)$/.test(p))
       .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
-    const offenders = everything
-      .filter(({ text }) => /__ui\b|showcase-marker|data-scroll-locked/.test(text))
-      .map(({ p }) => p.slice(CLIENT.length));
+    const offenders = everything.filter(({ text }) => /__ui\b|showcase-marker/.test(text)).map(({ p }) => p.slice(CLIENT.length));
     expect(offenders).toEqual([]);
+    // Task 8.2: the Sheet (Radix Dialog) is now part of the chat. It must be in exactly the lazy ChatRoot chunk, never in
+    // a chunk index.html loads up front (the budget test in `pnpm size` checks the bytes, this checks the placement).
+    const withDialog = everything.filter(({ text }) => text.includes('data-scroll-locked')).map(({ p }) => p.slice(CLIENT.length));
+    expect(withDialog).toHaveLength(1);
+    expect(withDialog[0]).toMatch(/assets\/ChatRoot-[\w-]+\.js$/);
+  });
+
+  test('the initial chunks of / contain neither the dialog library, the chat client nor zod (control: the chat chunk has all three)', () => {
+    const MARKERS = ['data-scroll-locked', 'portfolio.chat.session', '$ZodError'];
+    const chat = walk(join(CLIENT, 'assets')).find((p) => /ChatRoot-[\w-]+\.js$/.test(p));
+    expect(chat, 'the lazy chat chunk exists').toBeTruthy();
+    const chatText = readFileSync(chat!, 'utf8');
+    for (const m of MARKERS) expect(chatText, `control: ${m} is in the chat chunk`).toContain(m);
+    const initial = [...html().matchAll(/(?:href|src)="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]!);
+    expect(initial.length).toBeGreaterThan(2);
+    for (const path of initial) {
+      const text = readFileSync(join(CLIENT, path), 'utf8');
+      for (const m of MARKERS) expect(text, `${path} must not contain ${m}`).not.toContain(m);
+      expect(path).not.toMatch(/ChatRoot/);
+    }
   });
 
   test('control: the showcase build does contain the page, the marker and the dialog library', () => {

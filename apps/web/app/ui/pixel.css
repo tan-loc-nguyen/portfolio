@@ -29,7 +29,8 @@
 
 @layer components {
   .px-corners,
-  .px-field {
+  .px-field,
+  .px-panel {
     --sd: 0px;
     --bw: 0px;
     position: relative;
@@ -38,7 +39,8 @@
   }
 
   .px-corners::before,
-  .px-field::before {
+  .px-field::before,
+  .px-panel::before {
     content: '';
     position: absolute;
     inset: var(--bw);
@@ -63,7 +65,8 @@
   /* The box plus its shadow is one stepped silhouette (the box shape and the same shape moved by --sd): 16 corners.
      --sd: 0px collapses it to the box shape. The layer is --sd wider and taller than the element. */
   .px-corners::after,
-  .px-field::after {
+  .px-field::after,
+  .px-panel::after {
     --w: calc(100% - var(--sd));
     content: '';
     position: absolute;
@@ -345,7 +348,9 @@
     .px-corners::before,
     .px-corners::after,
     .px-field::before,
-    .px-field::after {
+    .px-field::after,
+    .px-panel::before,
+    .px-panel::after {
       display: none;
     }
 

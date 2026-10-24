@@ -1,6 +1,10 @@
+import { chatEnabled } from '../chat/config';
+import { ChatHost } from '../chat/ChatHost';
+import { firstName } from '../chat/copy';
 import { FALLBACK_CONTENT } from '../content/fallback';
 import { loadSiteContent, loadSiteContentOnce, resolveSiteUrl } from '../content/load.server';
 import type { Route } from './+types/home';
+import { AskSection } from '../sections/AskSection';
 import { Contact } from '../sections/Contact';
 import { Experience } from '../sections/Experience';
 import { Footer } from '../sections/Footer';
@@ -38,6 +42,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const hasExperience = content.experience.length > 0;
   const hasSkills = content.skills !== null;
   const hasProjects = content.projects.length > 0;
+  const chat = chatEnabled();
 
   // Sections without content are left out, and so are their nav links (D29: hero and contact only).
   const nav: NavItem[] = [
@@ -55,10 +60,10 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       >
         Skip to content
       </a>
-      <Header name={profile.name} items={nav} />
+      <Header name={profile.name} items={nav} chatEnabled={chat} />
       <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 outline-none sm:px-8">
         <Hero profile={profile} isEmpty={!hasExperience && !hasSkills && !hasProjects} />
-        {/* Task 8.2 inserts the ask section here, between the hero and experience (D6). */}
+        <AskSection profile={profile} chatEnabled={chat} />
         {hasExperience ? <Experience items={content.experience} /> : null}
         {content.skills ? <Skills skills={content.skills} /> : null}
         {hasProjects ? <Projects items={content.projects} /> : null}
@@ -67,6 +72,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       <div className="mx-auto max-w-4xl px-5 sm:px-8">
         <Footer name={profile.name} year={year} />
       </div>
+      {/* The chat itself is a separate chunk, mounted on the first open (D8) and kept mounted after. */}
+      {chat ? <ChatHost info={{ first: firstName(profile.name), email: profile.email, linkedin: profile.links.linkedin }} /> : null}
     </>
   );
 }

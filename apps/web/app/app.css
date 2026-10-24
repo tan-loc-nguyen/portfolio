@@ -2,6 +2,7 @@
 @import './theme/tokens.css';
 @import './theme/fonts.css';
 @import './ui/pixel.css';
+@import './chat/chat.css';
 
 /* `dark:` follows the data-theme attribute (D23), not the media query. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));

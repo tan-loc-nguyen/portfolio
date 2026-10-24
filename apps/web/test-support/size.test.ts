@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUDGET_BYTES, collectScriptPaths, measure } from './size';
+import { BUDGET_BYTES, collectScriptPaths, measure, measureLazy } from './size';
 
 const HTML = `<head><link rel="modulepreload" href="/assets/a.js"/><link href="/assets/b.js" rel="modulepreload"/>
 <link rel="stylesheet" href="/assets/x.css"/></head><body>
@@ -35,6 +35,17 @@ describe('measure', () => {
     const dir = mkdtempSync(join(tmpdir(), 'size-'));
     writeFileSync(join(dir, 'index.html'), '<html></html>');
     expect(measure(dir).ok).toBe(false);
+  });
+  it('lazy chunks are listed but never part of the total or the verdict', () => {
+    const dir = site(1000);
+    writeFileSync(join(dir, 'assets/ChatRoot-x.js'), randomBytes(50_000));
+    writeFileSync(join(dir, 'assets/style.css'), 'a{}');
+    const report = measure(dir, 5000);
+    expect(report.ok).toBe(true);
+    expect(report.totalBytes).toBeLessThan(2000);
+    const lazy = measureLazy(dir, report.files.map((f) => f.path));
+    expect(lazy.map((f) => f.path)).toEqual(['/assets/ChatRoot-x.js']);
+    expect(lazy[0]!.gzipBytes).toBeGreaterThan(40_000);
   });
   it('the budget is 130 KB', () => expect(BUDGET_BYTES).toBe(133120));
 });

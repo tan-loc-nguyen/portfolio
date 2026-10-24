@@ -1,0 +1,73 @@
+import { isValidAnchor } from './anchor';
+import { useChatApi } from './ChatContext';
+import type { Citation, UiMessage } from './chatReducer';
+
+const quoteKey = (messageId: string, c: Citation) => `${messageId}:${c.n}`;
+
+/**
+ * One line of the conversation. Everything the model or the corpus supplied is rendered as a React TEXT NODE: no
+ * markup, no markdown, no auto-linking, no dangerouslySetInnerHTML (Review Focus 4). The model's [n] markers are not in
+ * the text (citations arrive as their own events), so the sources are buttons built from `message.citations`.
+ */
+export function Message({ message, streaming }: { message: UiMessage; streaming: boolean }) {
+  const { goToCitation, openQuote, toggleQuote } = useChatApi();
+
+  if (message.role === 'user') {
+    return (
+      <div className="chat-msg chat-user">
+        <span className="chat-user-glyph" aria-hidden="true">
+          &gt;
+        </span>
+        <p className="m-0">
+          <span className="sr-only">You asked: </span>
+          {message.text}
+        </p>
+      </div>
+    );
+  }
+
+  const waiting = streaming && !message.complete;
+  const quoted = message.citations.find((c) => quoteKey(message.id, c) === openQuote);
+  return (
+    <div className="chat-msg">
+      <p className="chat-answer m-0">
+        <span className="sr-only">Assistant: </span>
+        {message.text}
+        {waiting ? <span className="chat-cursor" aria-hidden="true" data-testid="chat-cursor" /> : null}
+      </p>
+      {!waiting && !message.complete && message.text ? <p className="chat-cut">This answer was cut off.</p> : null}
+      {message.citations.length > 0 ? (
+        <ul className="chat-sources" aria-label="Sources">
+          {message.citations.map((c) => {
+            const key = quoteKey(message.id, c);
+            // A source with no place on the page shows its text instead: a disclosure button (aria-expanded).
+            const disclosure = !isValidAnchor(c.anchor) || openQuote === key;
+            return (
+              <li key={c.n}>
+                <button
+                  type="button"
+                  className="px-corners chat-cite"
+                  aria-label={`Source ${c.n}: ${c.slug}`}
+                  data-cite-key={key}
+                  aria-expanded={disclosure ? openQuote === key : undefined}
+                  aria-controls={disclosure ? `quote-${key}` : undefined}
+                  onClick={() => {
+                    if (!goToCitation(c)) toggleQuote(key);
+                  }}
+                >
+                  [{c.n}]
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {quoted ? (
+        <blockquote id={`quote-${quoteKey(message.id, quoted)}`} className="chat-quote" data-testid="citation-quote">
+          <span className="sr-only">{`Source ${quoted.n}, ${quoted.slug}: `}</span>
+          {quoted.citedText}
+        </blockquote>
+      ) : null}
+    </div>
+  );
+}

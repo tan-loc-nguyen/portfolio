@@ -25,9 +25,13 @@ export type SheetContentProps = Omit<ComponentProps<typeof Dialog.Content>, 'tit
   title: ReactNode;
   /** Optional accessible description (aria-describedby), shown under the header. */
   description?: ReactNode;
+  /** The accessible name of the close button (default "Close"). */
+  closeLabel?: string;
+  /** Replaces the default padding of the body (a body that lays itself out edge to edge). */
+  bodyClassName?: string;
 };
 
-export function SheetContent({ side = 'right', title, description, className, children, ...props }: SheetContentProps) {
+export function SheetContent({ side = 'right', title, description, closeLabel = 'Close', bodyClassName, className, children, ...props }: SheetContentProps) {
   return (
     <Dialog.Portal>
       <Dialog.Overlay data-slot="sheet-overlay" className="px-sheet-overlay" />
@@ -43,13 +47,13 @@ export function SheetContent({ side = 'right', title, description, className, ch
         <header className="flex items-center gap-3 p-4">
           <Dialog.Title className="m-0 font-heading text-3xl text-fg-strong">{title}</Dialog.Title>
           <Dialog.Close asChild>
-            <Button size="icon" aria-label="Close" className="ml-auto shrink-0">
+            <Button size="icon" aria-label={closeLabel} className="ml-auto shrink-0">
               <PixelIcon name="x" />
             </Button>
           </Dialog.Close>
         </header>
         {description && <Dialog.Description className="m-0 px-4 pb-2 text-fg-on-bg2">{description}</Dialog.Description>}
-        <div className="min-h-0 flex-1 px-4 pb-4">{children}</div>
+        <div className={cn('min-h-0 flex-1', bodyClassName ?? 'px-4 pb-4')}>{children}</div>
       </Dialog.Content>
     </Dialog.Portal>
   );
