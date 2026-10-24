@@ -20,7 +20,7 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 export type ChatSnapshot = Pick<
   ChatState,
-  'messages' | 'status' | 'lastNotice' | 'handoff' | 'handoffReason' | 'nudge' | 'unavailableRetryable' | 'lastQuestion'
+  'messages' | 'status' | 'lastNotice' | 'handoff' | 'handoffReason' | 'nudge' | 'unavailableRetryable' | 'lastQuestion' | 'cards'
 > & { sessionId: string };
 
 export type ChatControllerOptions = {
@@ -206,8 +206,8 @@ export class ChatController {
   }
 
   private toSnapshot(): ChatSnapshot {
-    const { messages, status, lastNotice, handoff, handoffReason, nudge, unavailableRetryable, lastQuestion } = this.state;
-    return { messages, status, lastNotice, handoff, handoffReason, nudge, unavailableRetryable, lastQuestion, sessionId: this.sessionId };
+    const { messages, status, lastNotice, handoff, handoffReason, nudge, unavailableRetryable, lastQuestion, cards } = this.state;
+    return { messages, status, lastNotice, handoff, handoffReason, nudge, unavailableRetryable, lastQuestion, cards, sessionId: this.sessionId };
   }
 
   private loadSessionId(): string {

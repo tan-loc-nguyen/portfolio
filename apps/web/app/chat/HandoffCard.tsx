@@ -59,7 +59,7 @@ export function HandoffCard({
         <Button href={buildMailto(email, question)} variant="primary">
           Email {first}
         </Button>
-        <Button onClick={copy}>Copy email</Button>
+        <Button onClick={copy}>copy email</Button>
         <TextLink href={linkedin} external>
           LinkedIn
         </TextLink>

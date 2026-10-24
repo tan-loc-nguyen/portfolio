@@ -1,44 +1,22 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { PixelIcon } from '../theme/PixelIcon';
-import { Button } from '../ui/button';
-import { HandoffCard } from './HandoffCard';
-import { ChatPlaceholder } from './ChatPlaceholder';
-import { chatCopy } from './copy';
+import { ChatLoadFailed, ChatPlaceholder } from './ChatPlaceholder';
 import { loadChatRoot } from './prefetch';
 import { openStore } from './openStore';
 import { useIsDesktop } from './useIsDesktop';
 
 export type ChatInfo = { first: string; email: string; linkedin: string };
 
-/** The chunk could not be downloaded (offline, blocked, a deploy replaced it): say so and keep the contact route open. */
-class LoadBoundary extends Component<{ info: ChatInfo; open: boolean; onRetry: () => void; children: ReactNode }, { failed: boolean }> {
+/** The chunk could not be downloaded: React.lazy rejects, this shows ChatLoadFailed (or nothing while the panel is closed). */
+class LoadBoundary extends Component<{ info: ChatInfo; open: boolean; pending: string | null; desktop: boolean; onRetry: () => void; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   override render() {
     if (!this.state.failed) return this.props.children;
-    const { info, open, onRetry } = this.props;
+    const { info, open, pending, desktop, onRetry } = this.props;
     if (!open) return null;
-    return (
-      <aside aria-label={chatCopy(info.first).asideLabel} className="chat-aside" data-state="open" data-mode="aside" data-instant="">
-        <header className="chat-header">
-          <h2 className="chat-title">{chatCopy(info.first).asideLabel}</h2>
-          <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={() => openStore.close()}>
-            <PixelIcon name="x" />
-          </Button>
-        </header>
-        <div className="chat-log">
-          <p className="chat-notice" role="alert">
-            The chat could not be loaded. Check your connection and try again, or reach {info.first} directly.
-          </p>
-          <p>
-            <Button onClick={onRetry}>Try again</Button>
-          </p>
-          <HandoffCard first={info.first} email={info.email} linkedin={info.linkedin} question={null} />
-        </div>
-      </aside>
-    );
+    return <ChatLoadFailed first={info.first} email={info.email} linkedin={info.linkedin} pending={pending} desktop={desktop} onRetry={onRetry} />;
   }
 }
 
@@ -63,7 +41,7 @@ export function ChatHost({ info }: { info: ChatInfo }) {
 
   if (!everOpened) return null;
   return (
-    <LoadBoundary key={attempt} info={info} open={open} onRetry={() => {
+    <LoadBoundary key={attempt} info={info} open={open} pending={pending} desktop={desktop} onRetry={() => {
         setRoot(() => lazy(loadChatRoot));
         setAttempt((n) => n + 1);
       }}

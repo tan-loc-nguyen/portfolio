@@ -49,7 +49,7 @@ describe('without a chat endpoint (VITE_CHAT_ENDPOINT unset at build time): hone
   });
   it('shows the contact card: mailto, copy email, LinkedIn', () => {
     expect(out).toContain('href="mailto:alex@example.com?subject=Question%20from%20your%20portfolio"');
-    expect(out).toContain('Copy email');
+    expect(out).toContain('copy email');
     expect(out).toContain('LinkedIn');
     expect(out).toContain('alex@example.com');
   });

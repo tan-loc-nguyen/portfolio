@@ -759,7 +759,7 @@ describe('store contract (useSyncExternalStore)', () => {
   it('does not expose the internal turn flag', () => {
     const { chat } = setup();
     expect(Object.keys(chat.getSnapshot()).sort()).toEqual(
-      ['handoff', 'handoffReason', 'lastNotice', 'lastQuestion', 'messages', 'nudge', 'sessionId', 'status', 'unavailableRetryable'],
+      ['cards', 'handoff', 'handoffReason', 'lastNotice', 'lastQuestion', 'messages', 'nudge', 'sessionId', 'status', 'unavailableRetryable'],
     );
   });
 });

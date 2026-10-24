@@ -1,5 +1,6 @@
 // Pure reducer: chat events and client-side outcomes -> UI state. No React, no timers, no I/O.
 import type { ChatEvent, HandoffReason, ServerNotice } from '@portfolio/shared';
+import { cardKindFor, type CardKind } from './cardLogic';
 
 export type Citation = Extract<ChatEvent, { type: 'citation' }>;
 
@@ -9,6 +10,20 @@ export type UiMessage = {
   text: string; // plain text, always rendered as a text node (never as HTML)
   citations: Citation[];
   complete: boolean; // false while streaming and for a partial answer
+};
+
+/**
+ * A hand-off card belongs to the TURN that triggered it (D16): it is shown under that turn's answer, carries that turn's
+ * (unanswered) question for the mailto, and a later normal answer neither moves it nor changes its question.
+ */
+export type TurnCard = {
+  /** The turn: the id of its assistant message (stable even when the placeholder is dropped). */
+  turnId: string;
+  userId: string;
+  /** Render the card after this message; null = after the last message (the turn left nothing of its own). */
+  afterId: string | null;
+  question: string;
+  kind: CardKind;
 };
 
 export type ChatStatus = 'idle' | 'streaming' | 'closed';
@@ -29,6 +44,9 @@ export type ChatState = {
   lastQuestion: string | null;
   /** True between send and done/failed/cancelled. Internal: events outside a turn are ignored. */
   turnOpen: boolean;
+  /** The turn in flight (internal): which messages and which question the cards of this turn belong to. */
+  turn: { userId: string; assistantId: string; question: string } | null;
+  cards: TurnCard[];
 };
 
 export type ChatAction =
@@ -55,6 +73,8 @@ export function initialState(messages: UiMessage[] = []): ChatState {
     unavailableRetryable: false,
     lastQuestion: lastUser?.text ?? null,
     turnOpen: false,
+    turn: null,
+    cards: [],
   };
 }
 
@@ -78,10 +98,31 @@ function endTurn(state: ChatState, complete: boolean): ChatState {
       messages = updateLast(messages, (m) => ({ ...m, complete }));
     }
   }
-  return { ...state, messages, turnOpen: false, status: state.status === 'closed' ? 'closed' : 'idle' };
+  // a card goes under the answer, else under the visitor's line, else at the end
+  const turn = state.turn;
+  const cards = turn
+    ? state.cards.map((c) =>
+        c.turnId === turn.assistantId
+          ? { ...c, afterId: messages.some((m) => m.id === turn.assistantId) ? turn.assistantId : messages.some((m) => m.id === turn.userId) ? turn.userId : null }
+          : c,
+      )
+    : state.cards;
+  return { ...state, messages, cards, turn: null, turnOpen: false, status: state.status === 'closed' ? 'closed' : 'idle' };
+}
+
+/** At most one card per turn: the first reason wins. */
+function withCard(state: ChatState, kind: CardKind): ChatState {
+  const turn = state.turn;
+  if (!turn || state.cards.some((c) => c.turnId === turn.assistantId)) return state;
+  return { ...state, cards: [...state.cards, { turnId: turn.assistantId, userId: turn.userId, afterId: turn.assistantId, question: turn.question, kind }] };
 }
 
 function applyEvent(state: ChatState, event: ChatEvent): ChatState {
+  const kind = cardKindFor(event);
+  return kind ? withCard(applyEventState(state, event), kind) : applyEventState(state, event);
+}
+
+function applyEventState(state: ChatState, event: ChatEvent): ChatState {
   switch (event.type) {
     case 'text':
       return { ...state, messages: updateLast(state.messages, (m) => ({ ...m, text: m.text + event.text })) };
@@ -115,16 +156,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         unavailableRetryable: false,
         lastQuestion: action.text,
         turnOpen: true,
+        turn: { userId: action.userId, assistantId: action.assistantId, question: action.text },
       };
     case 'event':
       return state.turnOpen ? applyEvent(state, action.event) : state;
     case 'failed': {
       if (!state.turnOpen) return state;
       const closed = state.status === 'closed'; // a limit notice already arrived: that is the story, not "unavailable"
-      return endTurn(
-        { ...state, lastNotice: closed ? state.lastNotice : 'unavailable', unavailableRetryable: closed ? false : action.retryable },
-        false,
-      );
+      const base = { ...state, lastNotice: closed ? state.lastNotice : 'unavailable', unavailableRetryable: closed ? false : action.retryable } as ChatState;
+      return endTurn(closed ? base : withCard(base, 'notice'), false);
     }
     case 'cancelled':
       return state.turnOpen ? endTurn(state, false) : state;
@@ -132,7 +172,14 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, lastNotice: action.kind };
     case 'retry_reset': {
       const i = state.messages.map((m) => m.role).lastIndexOf('user');
-      return { ...state, messages: i === -1 ? state.messages : state.messages.slice(0, i), lastNotice: null, unavailableRetryable: false };
+      const dropped = i === -1 ? undefined : state.messages[i];
+      return {
+        ...state,
+        messages: i === -1 ? state.messages : state.messages.slice(0, i),
+        cards: dropped ? state.cards.filter((c) => c.userId !== dropped.id) : state.cards,
+        lastNotice: null,
+        unavailableRetryable: false,
+      };
     }
   }
 }

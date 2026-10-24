@@ -89,4 +89,13 @@ describe('openStore (shared by the static ask button, the chips, the nav button 
     s.open();
     expect(s.getOpener()).toBe(el); // an opener-less open (e.g. "go to chat") keeps the original
   });
+
+  it('takeFocus() is true once per open()/request(): a remount of the panel (resize) must not steal the focus again', () => {
+    const s = createOpenStore();
+    expect(s.takeFocus()).toBe(false); // never opened
+    s.open();
+    expect([s.takeFocus(), s.takeFocus()]).toEqual([true, false]);
+    s.open(); // "go to chat" while open: a new user action
+    expect([s.takeFocus(), s.takeFocus()]).toEqual([true, false]);
+  });
 });

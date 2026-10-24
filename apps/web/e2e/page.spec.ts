@@ -99,7 +99,7 @@ test.describe('structure and semantics', () => {
       order.push(await page.evaluate(() => (document.activeElement as HTMLElement).getAttribute('aria-label') ?? document.activeElement!.textContent!.trim()));
     }
     expect(order.slice(0, 5)).toEqual(['Skip to content', 'experience', 'skills', 'projects', 'contact']);
-    expect(order[5]).toBe('ask'); // Task 8.2: the nav ask button (D4), visible from 768px
+    expect(order[5]).toBe("Ask Alex's assistant"); // Task 8.2: the header ask button (D4), at every width
     expect(order[6]).toMatch(/^Switch to (light|dark) theme$/);
   });
 

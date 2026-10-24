@@ -1,3 +1,4 @@
+import { firstName } from '../chat/copy';
 import { openStore } from '../chat/openStore';
 import { prefetchProps } from '../chat/prefetch';
 import { ThemeToggle } from '../theme/ThemeToggle';
@@ -5,24 +6,31 @@ import { Button } from '../ui/button';
 
 export type NavItem = { href: string; label: string };
 
-/** Sticky header: plain anchor links (work without JS), the "ask" button (D4, only when the chat is wired up), then the theme toggle. */
+/**
+ * Sticky header. Plain anchor links (they work without JS), the ask button (D4: the chat is reachable from anywhere, so
+ * it is in the header at EVERY width; only when the chat is wired up) and the theme toggle.
+ * From 768px: one row (brand, links, ask, toggle). Below that: row one has the brand (from 400px), the compact `>_` ask
+ * button and the toggle, row two the links (no hamburger: nothing needs JS). Focus order stays links, ask, toggle at every
+ * width; below 768px the links are only moved visually.
+ */
 export function Header({ name, items, chatEnabled = false }: { name: string; items: NavItem[]; chatEnabled?: boolean }) {
+  const label = `Ask ${firstName(name)}'s assistant`;
   return (
     <header className="sticky top-0 z-10 border-b-2 border-line bg-bg">
-      <div className="mx-auto flex h-14 max-w-4xl items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8">
+      <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8 md:h-14 md:flex-nowrap">
         <span className="site-brand hidden font-heading text-2xl text-fg-strong min-[400px]:inline">
           <span className="text-accent" aria-hidden="true">
             &gt;
           </span>
           <span className="hidden sm:inline"> {name.toLowerCase().replace(/\s+/g, '.')}</span>
         </span>
-        <nav aria-label="Page sections" className="ml-auto">
-          <ul className="m-0 flex list-none gap-x-0 p-0 font-heading text-base min-[360px]:text-lg min-[400px]:text-xl sm:gap-x-3 sm:text-2xl">
+        <nav aria-label="Page sections" className="order-last w-full pb-1 md:order-none md:ml-auto md:w-auto md:pb-0">
+          <ul className="m-0 flex list-none justify-between gap-x-0 p-0 font-heading text-lg min-[400px]:text-xl md:justify-start md:gap-x-3 md:text-2xl">
             {items.map((item) => (
               <li key={item.href}>
                 <a
                   href={item.href}
-                  className="inline-block px-1 py-2 text-fg-strong underline-offset-4 hover:bg-fg-strong hover:text-bg sm:px-2"
+                  className="inline-flex min-h-10 items-center px-1 py-2 text-fg-strong underline-offset-4 hover:bg-fg-strong hover:text-bg md:inline-block md:min-h-0 md:px-2"
                 >
                   {item.label}
                 </a>
@@ -30,17 +38,28 @@ export function Header({ name, items, chatEnabled = false }: { name: string; ite
             ))}
           </ul>
         </nav>
-        {chatEnabled ? (
-          <Button
-            data-chat-opener="nav"
-            className="hidden shrink-0 min-h-10! px-3! font-heading text-xl! md:inline-flex"
-            {...prefetchProps}
-            onClick={(e) => openStore.open(e.currentTarget)}
-          >
-            ask
-          </Button>
-        ) : null}
-        <ThemeToggle />
+        <div className="ml-auto flex shrink-0 items-center gap-x-2 py-2 sm:gap-x-4 md:ml-0 md:py-0">
+          {chatEnabled ? (
+            <Button
+              data-chat-opener="nav"
+              size="icon"
+              aria-label={label}
+              title={label}
+              className="shrink-0 font-heading md:w-auto md:px-3"
+              {...prefetchProps}
+              onClick={(e) => openStore.open(e.currentTarget)}
+            >
+              {/* compact `>_` below 768px, the word "ask" from there on; the accessible name is the aria-label either way */}
+              <span className="text-xl md:hidden" aria-hidden="true">
+                &gt;_
+              </span>
+              <span className="hidden text-xl md:inline" aria-hidden="true">
+                ask
+              </span>
+            </Button>
+          ) : null}
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

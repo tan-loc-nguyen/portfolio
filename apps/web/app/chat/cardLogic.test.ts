@@ -1,33 +1,28 @@
 import { CARD_NOTICES, SERVER_NOTICES } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
-import { shouldShowCard } from './cardLogic';
+import { cardKindFor, noticeShowsCard } from './cardLogic';
 
-const base = { handoff: false, nudge: false, status: 'idle', lastNotice: null } as const;
-
-describe('shouldShowCard (D16: when the hand-off card is on screen)', () => {
-  it('is off for a plain answered conversation', () => {
-    expect(shouldShowCard(base)).toBe(false);
-  });
-  it('is on after a handoff event, whatever the reason (sticky flag)', () => {
-    expect(shouldShowCard({ ...base, handoff: true })).toBe(true);
-  });
-  it('is on after the nudge (the 6th message)', () => {
-    expect(shouldShowCard({ ...base, nudge: true })).toBe(true);
-  });
-  it('is on when the chat is closed (session_limit, spend_cap)', () => {
-    expect(shouldShowCard({ ...base, status: 'closed' })).toBe(true);
-  });
-  it('is on for every CARD_NOTICES notice and for rate_limited (contact line)', () => {
-    for (const n of CARD_NOTICES) expect(shouldShowCard({ ...base, lastNotice: n }), n).toBe(true);
-    expect(shouldShowCard({ ...base, lastNotice: 'rate_limited' })).toBe(true);
+// D16: which events / notices put a hand-off card on THEIR turn (the reducer creates it, chatReducer.cards.test.ts
+// checks the turn binding).
+describe('noticeShowsCard', () => {
+  it('is on for every CARD_NOTICES notice and for rate_limited (the contact line)', () => {
+    for (const n of CARD_NOTICES) expect(noticeShowsCard(n), n).toBe(true);
+    expect(noticeShowsCard('rate_limited')).toBe(true);
   });
   it('is off for the inline-only notices busy, too_long, empty', () => {
-    for (const n of ['busy', 'too_long', 'empty'] as const) expect(shouldShowCard({ ...base, lastNotice: n }), n).toBe(false);
+    for (const n of ['busy', 'too_long', 'empty'] as const) expect(noticeShowsCard(n), n).toBe(false);
   });
   it('every server notice is decided (a new notice kind must be a conscious choice)', () => {
-    for (const n of SERVER_NOTICES) expect(typeof shouldShowCard({ ...base, lastNotice: n })).toBe('boolean');
+    for (const n of SERVER_NOTICES) expect(typeof noticeShowsCard(n), n).toBe('boolean');
   });
-  it('is one boolean: a handoff event AND an unavailable notice in one turn still mean ONE card', () => {
-    expect(shouldShowCard({ ...base, handoff: true, lastNotice: 'unavailable' })).toBe(true);
+});
+
+describe('cardKindFor', () => {
+  it('handoff events and card notices map to a kind, others to null', () => {
+    expect(cardKindFor({ type: 'handoff', reason: 'not_in_corpus' })).toBe('handoff');
+    expect(cardKindFor({ type: 'notice', kind: 'nudge' })).toBe('nudge');
+    expect(cardKindFor({ type: 'notice', kind: 'unavailable' })).toBe('notice');
+    expect(cardKindFor({ type: 'notice', kind: 'busy' })).toBeNull();
+    expect(cardKindFor({ type: 'text', text: 'x' })).toBeNull();
   });
 });

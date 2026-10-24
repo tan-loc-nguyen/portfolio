@@ -14,8 +14,10 @@ import { openStore } from './openStore';
 import { useChat } from './useChat';
 import { useIsDesktop } from './useIsDesktop';
 
-/** The history entry the mobile sheet pushes so the Back gesture closes it. */
+/** The history entry the mobile sheet pushes so the Back gesture closes it: the hash for the visitor, the state marker for us. */
 const HISTORY_HASH = '#chat';
+const HISTORY_MARKER = 'chatOpen';
+const hasMarker = (state: unknown): boolean => typeof state === 'object' && state !== null && (state as Record<string, unknown>)[HISTORY_MARKER] === true;
 
 /** A rejected message the server never processed: its text goes back into the input (the visitor re-submits it). */
 const REFILL: readonly (ServerNotice | null)[] = ['busy', 'rate_limited', 'too_long', 'empty'];
@@ -42,29 +44,35 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   const { open, pending } = useSyncExternalStore(openStore.subscribe, openStore.getSnapshot, openStore.getServerSnapshot);
   const mode = modeFor(useIsDesktop());
   const navigate = useNavigate();
-  const { hash } = useLocation();
+  const { state: locationState } = useLocation();
+  const marked = hasMarker(locationState);
 
   const [draft, setDraft] = useState('');
   const [openQuote, setOpenQuote] = useState<string | null>(null);
   // After a cold open the real panel appears without replaying the slide (the placeholder already played it) - once.
   const [firstOpen, setFirstOpen] = useState(true);
   if (!open && firstOpen) setFirstOpen(false);
+  // Crossing 1024px while open remounts the panel in the other mode: no new slide, no new ping, no focus grab.
+  const [seenMode, setSeenMode] = useState(mode);
+  const [switchedOpen, setSwitchedOpen] = useState(false);
+  if (seenMode !== mode) {
+    setSeenMode(mode);
+    setSwitchedOpen(open);
+  }
+  if (!open && switchedOpen) setSwitchedOpen(false);
   const pushed = useRef(false); // the sheet's history entry is on the stack
-  const prevHash = useRef(hash);
+  const prevMarked = useRef(marked);
   const pendingAnchor = useRef<string | null>(null);
+  const citationClose = useRef(false); // the sheet is closing for a citation jump
 
   // ---- send the chip's question: once, from the one-shot take() (never from a bare mount effect) ----
   // While an answer is still streaming (the panel was closed meanwhile) the question stays parked and goes out when it ends.
-  // The send waits one macrotask: React StrictMode (dev) mounts, runs every cleanup and mounts again; useChat's cleanup
-  // is cancel(), which would abort a request started in the first pass. The timer is cleared by that first cleanup.
+  // StrictMode (dev) safety is useChat's job: its cleanup cancels on a macrotask only if it did not mount again.
   const { status, send } = chat;
   useEffect(() => {
     if (!open || !pending || status === 'streaming') return;
-    const timer = window.setTimeout(() => {
-      const question = openStore.take(); // atomic: a second run gets null
-      if (question !== null) send(question); // closed chat: send() ignores it, the limit notice explains why
-    }, 0);
-    return () => window.clearTimeout(timer);
+    const question = openStore.take(); // atomic: a second run gets null
+    if (question !== null) send(question); // closed chat: send() ignores it, the limit notice explains why
   }, [open, pending, status, send]);
 
   // ---- refill the input after a rejection (busy, rate_limited, too_long, empty), without losing a newer draft ----
@@ -90,21 +98,23 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   }
 
   // ---- mobile: a history entry per open sheet, so the Back gesture closes it ----
+  // If the current entry already carries our marker (Back closed the chat, then Forward came back to it) no second
+  // entry is pushed, but it still counts as ours: Back leaves it and closes the chat.
   useEffect(() => {
-    if (open && mode === 'sheet' && !pushed.current && window.location.hash !== HISTORY_HASH) {
+    if (open && mode === 'sheet' && !pushed.current) {
       pushed.current = true;
-      void navigate(HISTORY_HASH, { preventScrollReset: true });
+      if (!marked) void navigate(HISTORY_HASH, { preventScrollReset: true, state: { [HISTORY_MARKER]: true } });
     }
-  }, [open, mode, navigate]);
+  }, [open, mode, navigate, marked]);
 
   useEffect(() => {
     // The entry went away (Back, or our own navigate(-1)): the chat closes with it.
-    if (prevHash.current === HISTORY_HASH && hash !== HISTORY_HASH && pushed.current) {
+    if (prevMarked.current && !marked && pushed.current) {
       pushed.current = false;
       openStore.close();
     }
-    prevHash.current = hash;
-  }, [hash]);
+    prevMarked.current = marked;
+  }, [marked]);
 
   const requestClose = useCallback(() => {
     if (pushed.current) {
@@ -125,6 +135,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   const wasOpen = useRef(open);
   useEffect(() => {
     if (wasOpen.current && !open && mode === 'aside') restoreFocus(openStore.getOpener());
+    if (open) citationClose.current = false;
     wasOpen.current = open;
   }, [open, mode]);
 
@@ -143,6 +154,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
       if (mode === 'sheet') {
         // On mobile the modal sheet blocks scrolling the page behind it: close it first, then scroll (documented, Task 8.2).
         pendingAnchor.current = el.id;
+        citationClose.current = true;
         requestClose();
       } else {
         scrollAndFlash(el);
@@ -151,6 +163,8 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
     },
     [mode, requestClose],
   );
+
+  const doRestoreFocus = useCallback(() => restoreFocus(openStore.getOpener(), citationClose.current), []);
 
   const toggleQuote = useCallback((key: string) => setOpenQuote((cur) => (cur === key ? null : key)), []);
   const dismissQuote = useCallback(() => {
@@ -161,7 +175,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
     return true;
   }, [openQuote]);
 
-  const api: ChatApi = { ...chat, info, draft, setDraft, announcement, requestClose, goToCitation, openQuote, toggleQuote, dismissQuote };
+  const api: ChatApi = { ...chat, info, draft, setDraft, announcement, requestClose, restoreFocus: doRestoreFocus, goToCitation, openQuote, toggleQuote, dismissQuote };
 
-  return <ChatContext value={api}>{mode === 'aside' ? <ChatPanel open={open} instant={instant && firstOpen} /> : <ChatSheet open={open} instant={instant && firstOpen} />}</ChatContext>;
+  return <ChatContext value={api}>{mode === 'aside' ? <ChatPanel open={open} instant={(instant && firstOpen) || switchedOpen} /> : <ChatSheet open={open} instant={(instant && firstOpen) || switchedOpen} />}</ChatContext>;
 }

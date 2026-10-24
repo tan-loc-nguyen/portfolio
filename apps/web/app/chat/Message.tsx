@@ -1,4 +1,4 @@
-import { isValidAnchor } from './anchor';
+import { findAnchorElement } from './anchor';
 import { useChatApi } from './ChatContext';
 import type { Citation, UiMessage } from './chatReducer';
 
@@ -40,8 +40,9 @@ export function Message({ message, streaming }: { message: UiMessage; streaming:
         <ul className="chat-sources" aria-label="Sources">
           {message.citations.map((c) => {
             const key = quoteKey(message.id, c);
-            // A source with no place on the page shows its text instead: a disclosure button (aria-expanded).
-            const disclosure = !isValidAnchor(c.anchor) || openQuote === key;
+            // A source with no place on the page (no anchor, an invalid one, or none that exists here) shows its text
+            // instead: always a disclosure button (aria-expanded), never only after the first click.
+            const disclosure = findAnchorElement(c.anchor) === null;
             return (
               <li key={c.n}>
                 <button

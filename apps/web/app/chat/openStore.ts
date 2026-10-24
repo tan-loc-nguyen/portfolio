@@ -22,6 +22,7 @@ const INITIAL: OpenSnapshot = { open: false, everOpened: false, pending: null, f
 export function createOpenStore() {
   let state: OpenSnapshot = INITIAL;
   let opener: HTMLElement | null = null;
+  let focusHandled = 0;
   const listeners = new Set<() => void>();
 
   const set = (next: OpenSnapshot) => {
@@ -63,6 +64,16 @@ export function createOpenStore() {
     close(): void {
       if (!state.open && state.pending === null) return;
       set({ ...state, open: false, pending: null });
+    },
+
+    /**
+     * True once per open()/request(): "move focus into the panel" is a reaction to a user action. A panel that only
+     * remounts (the viewport crossed 1024px while it was open) must not take the focus again.
+     */
+    takeFocus(): boolean {
+      if (state.focusSeq === focusHandled) return false;
+      focusHandled = state.focusSeq;
+      return true;
     },
 
     getOpener: (): HTMLElement | null => opener,

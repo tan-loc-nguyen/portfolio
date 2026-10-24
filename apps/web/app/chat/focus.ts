@@ -9,11 +9,12 @@ export function pickFocusTarget(candidates: (FocusCandidate | null | undefined)[
   return candidates.find(usable) ?? null;
 }
 
-export function restoreFocus(opener: HTMLElement | null): void {
+/** `preventScroll`: the close was a citation jump, the page is already scrolling to the cited section - do not scroll back to the opener. */
+export function restoreFocus(opener: HTMLElement | null, preventScroll = false): void {
   const target = pickFocusTarget([
     opener,
     document.querySelector<HTMLElement>('[data-chat-opener="ask"]'),
     document.querySelector<HTMLElement>('[data-chat-opener="nav"]'),
   ]);
-  target?.focus();
+  target?.focus({ preventScroll });
 }

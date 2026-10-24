@@ -1,12 +1,19 @@
-import { CARD_NOTICES, type ServerNotice } from '@portfolio/shared';
-import type { ChatSnapshot } from './ChatController';
+import { CARD_NOTICES, type ChatEvent, type ServerNotice } from '@portfolio/shared';
 
 /**
- * D16: is the hand-off card on screen? Any handoff event (sticky), the nudge, a closed chat, and the notices the shared
- * list marks as cards. `rate_limited` is not in that list (the visitor can try again later) but gets the contact line.
- * One boolean, so a handoff event and an `unavailable` notice in the same turn still show ONE card.
+ * D16: does this notice put a hand-off card on the turn it arrived in? The shared list marks nudge, session_limit,
+ * spend_cap, unavailable and not_ready as cards; `rate_limited` is not in it (the visitor can try again later) but gets
+ * the contact line too. busy, too_long and empty are inline only.
  */
-export function shouldShowCard(s: Pick<ChatSnapshot, 'handoff' | 'nudge' | 'status' | 'lastNotice'>): boolean {
-  const notice: ServerNotice | null = s.lastNotice;
-  return s.handoff || s.nudge || s.status === 'closed' || (notice !== null && (CARD_NOTICES.includes(notice) || notice === 'rate_limited'));
+export function noticeShowsCard(kind: ServerNotice): boolean {
+  return CARD_NOTICES.includes(kind) || kind === 'rate_limited';
+}
+
+/** handoff = the model offered one; nudge = the 6th-message nudge; notice = a card notice or a transport failure. */
+export type CardKind = 'handoff' | 'nudge' | 'notice';
+
+export function cardKindFor(event: ChatEvent): CardKind | null {
+  if (event.type === 'handoff') return 'handoff';
+  if (event.type === 'notice' && noticeShowsCard(event.kind)) return event.kind === 'nudge' ? 'nudge' : 'notice';
+  return null;
 }

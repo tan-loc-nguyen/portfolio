@@ -12,6 +12,8 @@ export type ChatApi = ReturnType<typeof useChat> & {
   announcement: string;
   /** Close the panel (mobile: also pops the history entry, so Back and the close button end in the same place). */
   requestClose: () => void;
+  /** Give focus back to the opener (the sheet calls it from onCloseAutoFocus; a citation jump keeps the page where it scrolled). */
+  restoreFocus: () => void;
   /** Scroll the page to the cited section and flash it. False = nothing on the page to point at (show the text). */
   goToCitation: (c: Citation) => boolean;
   /** The citation whose text is shown (a source with no place on the page); one at a time, Esc closes it first. */

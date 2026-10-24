@@ -57,6 +57,7 @@ const askButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^
 const chip = (page: Page) => page.getByRole('button', { name: CHIP });
 const panel = (page: Page) => page.getByRole('complementary', { name: ASIDE });
 const sheet = (page: Page) => page.getByRole('dialog', { name: ASIDE });
+const navAsk = (page: Page) => page.getByRole('banner').getByRole('button', { name: `Ask ${OWNER}'s assistant` });
 const input = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
 const live = (page: Page) => page.locator('[aria-live="polite"]');
 
@@ -107,7 +108,7 @@ test.describe('static page: the ask section and the lazy chunk (ruling 1)', () =
     const chunks = () => urls.filter((u) => /\/assets\/ChatRoot-[\w-]+\.js/.test(u));
     await chip(page).focus();
     await expect.poll(() => chunks().length).toBe(1);
-    await page.getByRole('button', { name: 'ask', exact: true }).hover();
+    await navAsk(page).hover();
     await askButton(page).hover();
     await page.waitForTimeout(200);
     expect(chunks().length).toBe(1);
@@ -125,7 +126,7 @@ test.describe('static page: the ask section and the lazy chunk (ruling 1)', () =
   test('the nav has an ask button that opens the panel', async ({ page }) => {
     await mockChat(page, CITED);
     await ready(page);
-    await page.getByRole('banner').getByRole('button', { name: 'ask', exact: true }).click();
+    await navAsk(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(input(page)).toBeFocused();
   });
@@ -261,7 +262,7 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
 
   test('the nav ask button gets its focus back too; the close button also closes', async ({ page }) => {
     await ready(page);
-    const nav = page.getByRole('banner').getByRole('button', { name: 'ask', exact: true });
+    const nav = navAsk(page);
     await nav.click();
     await panel(page).getByRole('button', { name: 'Close chat' }).click();
     await expect(panel(page)).toBeHidden();
@@ -461,6 +462,18 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await expect(panel(page)).toBeHidden();
   });
 
+  test('a source whose anchor does not exist on this page is a disclosure from the start (aria-expanded), not only after the click', async ({ page }) => {
+    await mockChat(page, frames([{ type: 'text', text: 'See notes.' }, { type: 'citation', n: 1, slug: 'project-gone', anchor: 'no-such-section', citedText: 'The gone project.' }, done()]));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Which projects?');
+    const cite = panel(page).getByRole('button', { name: 'Source 1: project-gone' });
+    await expect(cite).toHaveAttribute('aria-expanded', 'false');
+    await cite.click();
+    await expect(cite).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('citation-quote')).toContainText('The gone project.');
+  });
+
   test('the answer is announced once, by a polite live region, when the turn is done', async ({ page }) => {
     await mockChat(page, CITED, { delayMs: 300 });
     await ready(page);
@@ -605,16 +618,44 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await ready(page);
     await askButton(page).click();
     await ask(page, 'Google?');
-    await panel(page).getByRole('button', { name: 'Copy email' }).click();
+    await panel(page).getByRole('button', { name: 'copy email' }).click();
     await expect(panel(page).getByTestId('handoff-card').getByRole('status')).toHaveText('Email address copied.');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('alex@example.com');
 
     // no clipboard API (insecure context / denied): never silent
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
     await page.evaluate(() => (document.execCommand = () => false));
-    await panel(page).getByRole('button', { name: 'Copy email' }).click();
+    await panel(page).getByRole('button', { name: 'copy email' }).click();
     await expect(panel(page).getByTestId('handoff-card').getByRole('status')).toContainText('The address is selected');
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('alex@example.com');
+  });
+
+  test('the card belongs to the turn that triggered it: Q1 handoff, then Q2 answered normally -> the card stays under Q1 with Q1 in the mailto, Q2 has no card', async ({ page }) => {
+    const calls = await mockChat(page, (n) => (n === 1 ? HANDOFF : CITED));
+    await ready(page);
+    await askButton(page).click();
+    const q1 = 'Did Alex work at Google?';
+    const q2 = 'What did Alex do on the Wishlists migration?';
+    await ask(page, q1);
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await ask(page, q2);
+    await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
+    expect(calls.map((c) => c.message)).toEqual([q1, q2]);
+    // exactly one card, and it sits between the first answer and the second question
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(1);
+    const order = await panel(page).locator('.chat-log').evaluate((log) =>
+      [...log.querySelectorAll('.chat-msg, [data-testid="handoff-card"]')].map((el) => (el.matches('.chat-user') ? 'user' : el.matches('.chat-msg') ? 'answer' : 'card')),
+    );
+    expect(order).toEqual(['user', 'answer', 'card', 'user', 'answer']);
+    // and it still pre-fills Q1 (the unanswered one), not Q2
+    const href = (await panel(page).getByRole('link', { name: `Email ${OWNER}` }).getAttribute('href'))!;
+    expect(href).toContain(`body=${encodeURIComponent(q1)}`);
+    expect(href).not.toContain(encodeURIComponent('Wishlists'));
+    // a later handoff gets its own card
+    await page.unroute('**/__fake-chat**');
+    await mockChat(page, HANDOFF);
+    await ask(page, 'And Rust?');
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(2);
   });
 
   test('a handoff event AND an unavailable notice in one turn still show one card', async ({ page }) => {
@@ -794,6 +835,72 @@ test.describe('mobile: the modal full-screen sheet with a history entry (D8, rul
     await expect(sheet(page)).toBeVisible();
   });
 
+  test('Back closes, Forward lands on the old #chat entry (chat stays closed), opening again still makes Back close it', async ({ page }) => {
+    await ready(page);
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe('#chat'); // the entry is pushed just after the sheet shows
+    await page.goBack();
+    await expect(sheet(page)).toBeHidden();
+    await page.goForward();
+    await expect.poll(() => new URL(page.url()).hash).toBe('#chat');
+    await expect(sheet(page)).toBeHidden(); // forward does not reopen it
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await page.waitForTimeout(300); // nothing pushed a second entry: this open uses the marked one (no new #chat)
+    await page.goBack();
+    await expect(sheet(page)).toBeHidden();
+    expect(new URL(page.url()).hash).toBe('');
+  });
+
+  test('crossing 1024px does not grab the focus, replay the slide or the header ping', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ready(page);
+    await askButton(page).click();
+    await expect(input(page)).toBeFocused();
+    await settled(page);
+    await page.getByRole('navigation', { name: 'Page sections' }).getByRole('link', { name: 'skills' }).focus();
+    await page.evaluate(() => {
+      const w = window as unknown as { __started: string[] };
+      w.__started = [];
+      document.addEventListener('animationstart', (e) => w.__started.push(e.animationName), true);
+    });
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(sheet(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { __started: string[] }).__started.filter((n) => /^(chat-in|chat-ping|px-sheet-in)/.test(n)))).toEqual([]);
+    await expect(input(page)).not.toBeFocused();
+  });
+
+  test('the sheet is as tall as the visual viewport when --vvh is set (keyboard up); 100dvh otherwise', async ({ page }) => {
+    await ready(page);
+    await askButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await settled(page);
+    expect(Math.round((await sheet(page).boundingBox())!.height)).toBe(844);
+    await page.evaluate(() => document.documentElement.style.setProperty('--vvh', '500px'));
+    expect(Math.round((await sheet(page).boundingBox())!.height)).toBe(500);
+    // the viewport meta asks Chrome Android to resize the layout for the keyboard too
+    expect(await page.locator('meta[name=viewport]').getAttribute('content')).toContain('interactive-widget=resizes-content');
+  });
+
+  test('if the chunk cannot load on a phone, the failure view is truly modal: page inert, focus on Try again, Esc closes, the question is shown', async ({ page }) => {
+    await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', (route) => route.abort());
+    await ready(page);
+    await chip(page).tap();
+    const failed = page.getByRole('dialog', { name: ASIDE });
+    await expect(failed).toContainText('The chat could not be loaded');
+    await expect(failed).toContainText(CHIP);
+    await expect(failed).toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
+    expect(await page.evaluate(() => ['header', 'main'].map((t) => document.querySelector(t)!.hasAttribute('inert')))).toEqual([true, true]);
+    await page.keyboard.press('Escape');
+    await expect(failed).toHaveCount(0);
+    expect(await page.evaluate(() => ['header', 'main'].map((t) => document.querySelector(t)!.hasAttribute('inert')))).toEqual([false, false]);
+    await expect(chip(page)).toBeVisible();
+  });
+
   test('the close button closes and pops its entry: going back afterwards leaves the page, not a ghost #chat', async ({ page }) => {
     await page.goto('about:blank');
     await ready(page);
@@ -870,6 +977,45 @@ test.describe('forced colors (Windows High Contrast)', () => {
       expect(await panel(page).evaluate((el) => parseFloat(getComputedStyle(el).borderLeftWidth))).toBe(3);
     });
   }
+});
+
+test.describe('the ask button is in the header at EVERY width (D4)', () => {
+  for (const width of [320, 360, 390, 480, 640, 767, 768, 1024, 1280]) {
+    test(`${width}px: a 40px target, no horizontal scroll, nothing cut off, and it opens the chat`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockChat(page, CITED);
+      await ready(page);
+      const btn = navAsk(page);
+      await expect(btn).toBeVisible();
+      const box = (await btn.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(40);
+      expect(box.height).toBeGreaterThanOrEqual(40);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const toggle = (await page.getByRole('button', { name: /^Switch to/ }).boundingBox())!;
+      expect(toggle.x + toggle.width).toBeLessThanOrEqual(width);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      // the header is no taller than the token the scroll offsets use
+      const { h, token } = await page.evaluate(() => ({
+        h: document.querySelector('header')!.getBoundingClientRect().height,
+        token: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+      }));
+      expect(h).toBeLessThan(token);
+      // keyboard focus is visible (3px ring) and it opens
+      await btn.focus();
+      expect(await btn.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+      await page.keyboard.press('Enter');
+      await expect(input(page)).toBeFocused();
+    });
+  }
+
+  test('the compact button is a `>_` glyph named for the owner; the links keep working (anchors, no JS)', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await ready(page);
+    await expect(navAsk(page)).toHaveText('>_', { useInnerText: true });
+    await expect(navAsk(page)).toHaveAttribute('title', `Ask ${OWNER}'s assistant`);
+    expect(await page.locator('header nav a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))).toEqual(['#experience', '#skills', '#projects', '#contact']);
+    await shot(page, 'header-390');
+  });
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

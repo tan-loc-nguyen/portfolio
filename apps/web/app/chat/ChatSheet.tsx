@@ -1,9 +1,10 @@
-import { restoreFocus } from './focus';
+import { useEffect } from 'react';
 import { Sheet, SheetContent } from '../ui/sheet';
 import { ChatBody } from './ChatBody';
 import { useChatApi } from './ChatContext';
 import { chatCopy } from './copy';
 import { openStore } from './openStore';
+import { visualViewportVars } from './viewport';
 
 /**
  * D8 mobile (< 1024px): the modal full-screen sheet (Radix Dialog from Task 7.3: focus trap, Esc, aria-hidden page,
@@ -12,6 +13,31 @@ import { openStore } from './openStore';
 export function ChatSheet({ open, instant }: { open: boolean; instant: boolean }) {
   const chat = useChatApi();
   const c = chatCopy(chat.info.first);
+
+  // The on-screen keyboard shrinks the VISUAL viewport (iOS Safari does not resize the layout viewport): the sheet
+  // follows it through --vvh/--vv-top (chat.css; fallback 100dvh), so the composer stays above the keyboard.
+  // Needs a real-device check (no keyboard in the test browsers).
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!open || !vv) return;
+    const root = document.documentElement;
+    const apply = () => {
+      const v = visualViewportVars(vv);
+      if (!v) return;
+      root.style.setProperty('--vvh', v.height);
+      root.style.setProperty('--vv-top', v.top);
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      root.style.removeProperty('--vvh');
+      root.style.removeProperty('--vv-top');
+    };
+  }, [open]);
+
   return (
     <Sheet open={open} onOpenChange={(next) => !next && chat.requestClose()}>
       <SheetContent
@@ -24,6 +50,8 @@ export function ChatSheet({ open, instant }: { open: boolean; instant: boolean }
         // The input, not the first button, gets the focus (D8).
         onOpenAutoFocus={(e) => {
           e.preventDefault();
+          // ChatBody already moved the focus for a user's open; a remount (resize) keeps whatever has it
+          if (!openStore.takeFocus()) return;
           const input = document.querySelector<HTMLTextAreaElement>('[data-chat-input]');
           (input && !input.disabled ? input : document.querySelector<HTMLElement>('[data-chat-log]'))?.focus({ preventScroll: true });
         }}
@@ -34,7 +62,7 @@ export function ChatSheet({ open, instant }: { open: boolean; instant: boolean }
         // Radix would focus its trigger; there is none (the openers are in the static page): go back to the opener.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          restoreFocus(openStore.getOpener());
+          chat.restoreFocus();
         }}
       >
         <ChatBody />

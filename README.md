@@ -69,7 +69,7 @@ Environment variables (names only in `.env.example`; real values never in the re
 UI_SHOWCASE=1 CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev   # open http://localhost:5173/__ui
 ```
 
-`pnpm e2e` builds twice: the production site (`build/`, port 4173, everything except `e2e/ui.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, written to `build-showcase/`, port 4174, only `e2e/ui.spec.ts`). The production build is asserted to contain no `/__ui` page, no showcase code and no dialog library. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
+`pnpm e2e` builds twice: the production site (`build/`, port 4173, everything except `e2e/ui.spec.ts` and `e2e/chat-dev.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, written to `build-showcase/`, port 4174, only `e2e/ui.spec.ts`), then starts the `react-router dev` server on port 4175 (**React StrictMode on**, same fake chat endpoint, project `dev`, only `e2e/chat-dev.spec.ts`: a chip click and a typed question each send exactly one request and finish; StrictMode double effects do not exist in a production build, so only this project can see that class of bug). The production build is asserted to contain no `/__ui` page and no showcase code, and its dialog library only inside the lazy chat chunk. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
 
 ## Database (Supabase, local, no Docker)
 

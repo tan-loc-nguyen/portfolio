@@ -254,6 +254,13 @@
     animation: none !important;
   }
 
+  /* The mobile sheet is as tall as the visual viewport (ChatSheet sets --vvh/--vv-top while the keyboard is up). */
+  .px-sheet[data-chat-sheet][data-side='fullscreen'] {
+    inset: auto 0 auto 0;
+    top: var(--vv-top, 0px);
+    height: var(--vvh, 100dvh);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .chat-aside,
     .chat-aside > .chat-header,
@@ -334,9 +341,6 @@
     list-style: none;
   }
 
-  .chat-sources-label {
-    font-size: 0.875rem;
-  }
 
   /* A [n] source button: pixel corners (it is pressable, D7), 28px or more for the touch target (WCAG 2.5.8). */
   .chat-cite {

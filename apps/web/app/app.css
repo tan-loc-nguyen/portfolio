@@ -66,8 +66,15 @@
 /* Page chrome (Task 7.2). */
 @layer base {
   :root {
-    /* Sticky header (3.5rem) plus breathing room: anchors never hide under it. */
+    /* Sticky header (3.5rem; 5.5rem on narrow screens, see below) plus breathing room: anchors never hide under it. */
     --header-h: 4.75rem;
+  }
+
+  /* Below 768px the header has two rows (brand/ask/toggle, then the links): see sections/Header.tsx. */
+  @media (max-width: 767.98px) {
+    :root {
+      --header-h: 7.25rem;
+    }
   }
 
   [id] {

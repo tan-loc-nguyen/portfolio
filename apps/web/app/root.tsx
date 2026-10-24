@@ -20,7 +20,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
         <meta name="color-scheme" content="light dark" />
         {/* Before the stylesheet and any other script: sets data-theme before first paint (D23). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />

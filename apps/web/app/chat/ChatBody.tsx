@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { LIMITS } from '@portfolio/shared';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/input';
-import { shouldShowCard } from './cardLogic';
 import { useChatApi } from './ChatContext';
 import { chatCopy } from './copy';
 import { HandoffCard } from './HandoffCard';
@@ -27,12 +26,38 @@ export function ChatBody() {
   const trimmed = chat.draft.trim();
   const length = codePoints(trimmed);
   const notice = chat.lastNotice ? noticeCopy(chat.lastNotice, first, { retryable: chat.unavailableRetryable }) : null;
-  const nudge = chat.nudge ? noticeCopy('nudge', first) : null;
-  const showCard = shouldShowCard(chat);
+  const lastId = chat.messages[chat.messages.length - 1]?.id;
+  // D16: a card belongs to the turn that triggered it (reducer) and is shown under that turn's answer.
+  const cardFor = (afterId: string | null) =>
+    chat.cards
+      .filter((c) => c.afterId === afterId)
+      .map((c) => (
+        <HandoffCard
+          key={c.turnId}
+          first={first}
+          email={chat.info.email}
+          linkedin={chat.info.linkedin}
+          question={c.question}
+          {...(c.kind === 'nudge' ? { lead: noticeCopy('nudge', first).text } : {})}
+        />
+      ));
+  const noticeBlock = notice ? (
+    <div className="chat-notice" data-notice={chat.lastNotice}>
+      <p>{notice.text}</p>
+      {chat.unavailableRetryable ? (
+        <div className="chat-retry">
+          <p className="text-sm">{RETRY_HINT}</p>
+          <Button onClick={chat.retry} disabled={streaming}>
+            Retry (uses one message)
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   // D8: focus moves to the input on open (and again on every "open" while already open). Never steals it otherwise.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !openStore.takeFocus()) return; // only a user's open moves the focus: a remount (resize) must not
     const input = inputRef.current;
     // a closed chat has no usable input: the conversation takes the focus, so it never falls back to <body>
     (input && !input.disabled ? input : logRef.current)?.focus({ preventScroll: true });
@@ -84,7 +109,12 @@ export function ChatBody() {
         <p className="chat-small">{c.disclosure}</p>
         {chat.messages.length === 0 && !pending ? <p className="chat-small">{c.emptyChat}</p> : null}
         {chat.messages.map((m, i) => (
-          <Message key={m.id} message={m} streaming={streaming && i === chat.messages.length - 1} />
+          <Fragment key={m.id}>
+            <Message message={m} streaming={streaming && i === chat.messages.length - 1} />
+            {/* the notice of the latest exchange sits under the latest message, above that turn's card */}
+            {m.id === lastId ? noticeBlock : null}
+            {cardFor(m.id)}
+          </Fragment>
         ))}
         {pending ? (
           <div className="chat-msg chat-user">
@@ -94,25 +124,8 @@ export function ChatBody() {
             <p className="m-0">{pending}</p>
           </div>
         ) : null}
-        {nudge && !notice ? (
-          <div className="chat-notice">
-            <p>{nudge.text}</p>
-          </div>
-        ) : null}
-        {notice ? (
-          <div className="chat-notice" data-notice={chat.lastNotice}>
-            <p>{notice.text}</p>
-            {chat.unavailableRetryable ? (
-              <div className="chat-retry">
-                <p className="text-sm">{RETRY_HINT}</p>
-                <Button onClick={chat.retry} disabled={streaming}>
-                  Retry (uses one message)
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {showCard ? <HandoffCard first={first} email={chat.info.email} linkedin={chat.info.linkedin} question={chat.lastQuestion} /> : null}
+        {lastId === undefined ? noticeBlock : null}
+        {cardFor(null)}
       </div>
       <form className="chat-composer" onSubmit={submit}>
         <Textarea
@@ -126,6 +139,7 @@ export function ChatBody() {
           disabled={closed}
           onChange={(e) => chat.setDraft(e.target.value)}
           onKeyDown={onKeyDown}
+          onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
           counter={`${length}/${LIMITS.maxMessageChars}`}
           wrapperClassName="flex-1"
         />

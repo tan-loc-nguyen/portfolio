@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
 //    ui.spec.ts needs. It is a separate build directory so the production output can never contain the route.
 const PORT = 4173;
 const SHOWCASE_PORT = 4174;
+const DEV_PORT = 4175;
 
 // The fictional corpus (D29): e2e never reads a database and must not depend on one.
 // The ambient variables that change the output are cleared, so the result does not depend on the machine
@@ -23,6 +24,11 @@ const buildEnv = {
   VITE_CHAT_ENDPOINT: `http://127.0.0.1:${PORT}/__fake-chat?forceFunctionRegion=fake`,
 };
 
+// Task 8.2 fix round: the `react-router dev` server (React StrictMode ON: mount, cleanup, mount) with the same fake chat
+// endpoint, for chat-dev.spec.ts only. StrictMode double effects do not happen in a production build, so the built-output
+// project cannot see bugs of that kind.
+const devEnv = { ...buildEnv, VITE_CHAT_ENDPOINT: `http://127.0.0.1:${DEV_PORT}/__fake-chat?forceFunctionRegion=fake` };
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -31,8 +37,9 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', testIgnore: /ui\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
+    { name: 'chromium', testIgnore: /(ui|chat-dev)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
     { name: 'showcase', testMatch: /ui\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SHOWCASE_PORT}` } },
+    { name: 'dev', testMatch: /chat-dev\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${DEV_PORT}` } },
   ],
   webServer: [
     {
@@ -49,6 +56,14 @@ export default defineConfig({
       env: buildEnv,
       url: `http://127.0.0.1:${SHOWCASE_PORT}`,
       timeout: 300_000,
+      reuseExistingServer: false,
+    },
+    {
+      // After the showcase server is up (both builds are done: dev and build share .react-router/ and the Vite cache).
+      command: `node scripts/wait-for.ts http://127.0.0.1:${SHOWCASE_PORT} && pnpm dev --host 127.0.0.1 --port ${DEV_PORT} --strictPort`,
+      env: devEnv,
+      url: `http://127.0.0.1:${DEV_PORT}`,
+      timeout: 360_000,
       reuseExistingServer: false,
     },
   ],
