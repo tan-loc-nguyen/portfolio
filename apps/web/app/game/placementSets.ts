@@ -171,6 +171,8 @@ type SetStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 // Used only when localStorage is unusable (blocked, private mode): the sets still cycle within the page session.
 let memoryNext = 0;
+// Storages whose setItem threw (quota, private mode): a write-only failure would otherwise hand out the same stored index every time.
+const writeBroken = new WeakSet<object>();
 
 /**
  * The set index for THIS run (0..4); the next run gets the following one. Persisted in localStorage; a missing, throwing or
@@ -189,13 +191,13 @@ export function nextSetIndex(storage: SetStorage | null | undefined): number {
   } catch {
     usable = false;
   }
-  const index = usable && current !== null ? current : memoryNext;
+  const index = usable && current !== null && !(storage && writeBroken.has(storage)) ? current : memoryNext;
   const next = (index + 1) % SET_COUNT;
   memoryNext = next;
   try {
     storage?.setItem(SET_STORAGE_KEY, String(next));
   } catch {
-    /* in-memory counter above keeps cycling */
+    if (storage) writeBroken.add(storage); // the in-memory counter keeps cycling from now on
   }
   return index;
 }

@@ -2,10 +2,7 @@
 // (PLATFORM_SELECTOR, GAME_UI_SELECTOR) and passes plain numbers in. Page coordinates, y down.
 import { JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, type Body, type Bounds, type Rect } from './physics';
 
-/** What counts as a text-block platform (D31). The sections already use these tags, so no `data-platform` attribute is needed on today's markup. */
-export const PLATFORM_SELECTOR = 'h1,h2,h3,[data-platform],p,li';
-/** An element inside one of these is never a platform (nav, chat panel, the game's own UI; the footer is below the floor anyway). */
-export const GAME_UI_SELECTOR = 'header, nav, aside, footer, [data-game-ui]';
+export { GAME_UI_SELECTOR, PLATFORM_SELECTOR } from './selectors';
 
 /** Gazi-like filters (D31): narrower than this cannot be stood on, taller is a container rather than a line of text. */
 export const MIN_PLATFORM_W = 60;

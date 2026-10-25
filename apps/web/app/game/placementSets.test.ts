@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JUMP_HEIGHT_PX, type Rect } from './physics';
-import { canClimbBack, findUnclimbable, PLATFORM_SELECTOR } from './platforms';
+import { canClimbBack, findUnclimbable } from './platforms';
 import {
   COLLECTIBLE,
   nextSetIndex,
@@ -34,11 +34,6 @@ describe('layout fixtures (generated from the real prerendered page)', () => {
     } else {
       expect(layout.panelLeft).toBeNull();
     }
-  });
-  it('uses the same selector as the measure script', async () => {
-    const { readFileSync } = await import('node:fs');
-    const script = readFileSync(new URL('../../scripts/game-measure.ts', import.meta.url), 'utf8');
-    expect(script).toContain(`const SELECTOR = '${PLATFORM_SELECTOR}'`);
   });
 });
 
@@ -199,6 +194,18 @@ describe('nextSetIndex', () => {
     seq.slice(1).forEach((i, k) => expect(i).toBe((seq[k]! + 1) % SET_COUNT));
     const writeOnly = { getItem: () => null, setItem: () => { throw new Error('full'); } };
     expect(() => nextSetIndex(writeOnly)).not.toThrow();
+  });
+  it('a storage that reads fine but throws on write still cycles within the session (in-memory counter), never repeating a set', () => {
+    const data = new Map<string, string>([[SET_STORAGE_KEY, '3']]);
+    const readOnly = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const seq = Array.from({ length: 11 }, () => nextSetIndex(readOnly));
+    expect(seq[0]).toBe(3); // the first run honours what an earlier visit stored
+    seq.slice(1).forEach((i, k) => expect(i, `run ${k + 2}`).toBe((seq[k]! + 1) % SET_COUNT));
   });
   it('survives no storage at all (null / undefined)', () => {
     const a = nextSetIndex(null);

@@ -1,7 +1,8 @@
 // Test-only simulation helpers (Task 9.2, review issue 11): a scripted bot and a jump-reachability graph, both driven
 // through the REAL physics (`advance` / `step`), so they cannot cheat. Nothing in the app imports this file.
-import { advance, IDLE_INPUT, JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
+import { advance, IDLE_INPUT, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
 import { reachesCastle } from './platforms';
+import { collectibleTouchable } from './safetyNet';
 
 export type BotPhase = 'walk' | 'drop' | 'fall' | 'unstick' | 'done';
 export type BotMemory = { x: number; y: number; still: number; phase: BotPhase };
@@ -135,11 +136,6 @@ export function reachablePlatforms(platforms: Rect[], bounds: Bounds, start: Bod
 
 /** True when the collectible can be touched from a reachable platform: it overlaps the platform's x-range and floats at most 0.8 jump heights above its top. */
 export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<number>): boolean {
-  for (const i of reachable) {
-    const p = platforms[i]!;
-    const overlap = Math.min(c.x + c.w, p.x + p.w) - Math.max(c.x, p.x);
-    const above = p.y - (c.y + c.h);
-    if (overlap > 0 && above >= -c.h && above <= 0.8 * JUMP_HEIGHT_PX) return true;
-  }
+  for (const i of reachable) if (collectibleTouchable(c, platforms[i]!)) return true;
   return false;
 }

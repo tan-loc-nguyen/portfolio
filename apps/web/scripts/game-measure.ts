@@ -5,19 +5,26 @@
 //  - the anchors (stable section ids + the footer), the content column, the ask section,
 //  - every element matching PLATFORM_SELECTOR with an `excluded` flag (inside header, nav, aside, footer (below the floor) or [data-game-ui]),
 //  - the same again with the chat panel OPEN (>= 1024 px only: below that the panel is a sheet and the game is off).
-// The files hold only geometry of the fictional corpus. Re-run after changing page markup or CSS; platforms.test.ts
+// The files hold only geometry of the fictional corpus. Re-run after changing page markup, CSS or the corpus; platforms.test.ts
 // fails when a fixture is missing an anchor the placement sets use.
+//
+// `pnpm -F @portfolio/web game:measure:check` (this script with --check) does the same build + measurement but WRITES NOTHING:
+// it compares each fresh measurement with the committed layout-*.json (app/game/layoutCompare.ts, +-2 px on rect values, element
+// count and `excluded` flags exact) and exits 1 listing the differences when a fixture is stale. It needs a build, a browser and
+// about a minute, so it is not part of `pnpm test`: CI (Task 10.1) runs it after the build, and run `game:measure` yourself after
+// any markup / CSS / corpus change and commit the JSON.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from '@playwright/test';
+import { compareLayouts } from '../app/game/layoutCompare.ts';
+import { GAME_UI_SELECTOR, PLATFORM_SELECTOR } from '../app/game/selectors.ts';
 
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 const OUT = fileURLToPath(new URL('../app/game/__fixtures__/', import.meta.url));
 const PORT = 4176;
 const HEIGHT = 900;
-// Keep in sync with app/game/platforms.ts (not imported: this script runs under plain Node, no path aliases).
-const SELECTOR = 'h1,h2,h3,[data-platform],p,li';
+const CHECK = process.argv.includes('--check');
 const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'contact'];
 const env = {
   ...process.env,
@@ -32,7 +39,7 @@ const env = {
 
 async function measure(page: Page, panelOpen: boolean) {
   return page.evaluate(
-    ({ selector, anchorIds, panelOpen: open }) => {
+    ({ selector, excludeSelector, anchorIds, panelOpen: open }) => {
       const r = (el: Element) => {
         const b = el.getBoundingClientRect();
         return { x: Math.round(b.left + scrollX), y: Math.round(b.top + scrollY), w: Math.round(b.width), h: Math.round(b.height) };
@@ -54,11 +61,11 @@ async function measure(page: Page, panelOpen: boolean) {
       const panelLeft = open && aside ? Math.round(aside.getBoundingClientRect().left + scrollX) : null;
       const elements = [...document.querySelectorAll(selector)].map((el) => ({
         ...r(el),
-        excluded: el.closest('header, nav, aside, footer, [data-game-ui]') !== null,
+        excluded: el.closest(excludeSelector) !== null,
       }));
       return { panelLeft, pageHeight: document.documentElement.scrollHeight, content, anchors, elements };
     },
-    { selector: SELECTOR, anchorIds: ANCHOR_IDS, panelOpen },
+    { selector: PLATFORM_SELECTOR, excludeSelector: GAME_UI_SELECTOR, anchorIds: ANCHOR_IDS, panelOpen },
   );
 }
 
@@ -78,7 +85,8 @@ execFileSync('pnpm', ['build'], { cwd: WEB, env, stdio: 'inherit' });
 const server = spawn('pnpm', ['preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { cwd: WEB, env, stdio: 'inherit' });
 try {
   execFileSync('node', ['scripts/wait-for.ts', `http://127.0.0.1:${PORT}`], { cwd: WEB, stdio: 'inherit' });
-  mkdirSync(OUT, { recursive: true });
+  if (!CHECK) mkdirSync(OUT, { recursive: true });
+  const stale: string[] = [];
   const browser = await chromium.launch();
   try {
     for (const [width, panel] of [[768, false], [1024, false], [1440, false], [1024, true], [1440, true]] as const) {
@@ -94,12 +102,24 @@ try {
       await settle(page);
       const m = await measure(page, panel);
       const file = `layout-${width}${panel ? '-panel' : ''}.json`;
-      writeFileSync(OUT + file, JSON.stringify({ viewport: { w: width, h: HEIGHT }, panelOpen: panel, ...m }, null, 1) + '\n');
-      console.log(`${file}: ${m.elements.length} elements, page height ${m.pageHeight}, content x=${m.content.x} w=${m.content.w}`);
+      const fresh = { viewport: { w: width, h: HEIGHT }, panelOpen: panel, ...m };
+      if (CHECK) {
+        const committed = JSON.parse(readFileSync(OUT + file, 'utf8'));
+        const diffs = compareLayouts(committed, fresh);
+        console.log(`${file}: ${diffs.length === 0 ? 'fresh' : 'STALE'}`);
+        for (const d of diffs) stale.push(`${file} ${d}`);
+      } else {
+        writeFileSync(OUT + file, JSON.stringify(fresh, null, 1) + '\n');
+        console.log(`${file}: ${m.elements.length} elements, page height ${m.pageHeight}, content x=${m.content.x} w=${m.content.w}`);
+      }
       await context.close();
     }
   } finally {
     await browser.close();
+  }
+  if (stale.length > 0) {
+    console.error(`\nThe committed layout fixtures are stale (tolerance +-2 px):\n${stale.map((d) => `  ${d}`).join('\n')}\nRegenerate with \`pnpm -F @portfolio/web game:measure\` and commit apps/web/app/game/__fixtures__/.`);
+    process.exitCode = 1;
   }
 } finally {
   server.kill();
