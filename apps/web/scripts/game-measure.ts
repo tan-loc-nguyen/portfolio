@@ -1,0 +1,106 @@
+// `pnpm -F @portfolio/web game:measure` (Task 9.2): regenerates app/game/__fixtures__/layout-*.json from the REAL
+// prerendered page. Builds with the fictional fixture corpus (CORPUS_SOURCE=fixtures, same env as playwright.config.ts),
+// serves the build with `vite preview`, loads it in headless Chromium at 768/1024/1440 px wide (900 high, light theme,
+// reduced motion so the panel slide is instant) and records PAGE coordinates of everything the game needs:
+//  - the anchors (stable section ids + the footer), the content column, the ask section,
+//  - every element matching PLATFORM_SELECTOR with an `excluded` flag (inside header, nav, aside, footer (below the floor) or [data-game-ui]),
+//  - the same again with the chat panel OPEN (>= 1024 px only: below that the panel is a sheet and the game is off).
+// The files hold only geometry of the fictional corpus. Re-run after changing page markup or CSS; platforms.test.ts
+// fails when a fixture is missing an anchor the placement sets use.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Page } from '@playwright/test';
+
+const WEB = fileURLToPath(new URL('..', import.meta.url));
+const OUT = fileURLToPath(new URL('../app/game/__fixtures__/', import.meta.url));
+const PORT = 4176;
+const HEIGHT = 900;
+// Keep in sync with app/game/platforms.ts (not imported: this script runs under plain Node, no path aliases).
+const SELECTOR = 'h1,h2,h3,[data-platform],p,li';
+const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'contact'];
+const env = {
+  ...process.env,
+  CORPUS_SOURCE: 'fixtures',
+  CORPUS_REQUIRE_ACTIVE: '',
+  SITE_URL: '',
+  VERCEL: '',
+  VERCEL_URL: '',
+  VERCEL_PROJECT_PRODUCTION_URL: '',
+  VITE_CHAT_ENDPOINT: `http://127.0.0.1:${PORT}/__fake-chat?forceFunctionRegion=fake`,
+};
+
+async function measure(page: Page, panelOpen: boolean) {
+  return page.evaluate(
+    ({ selector, anchorIds, panelOpen: open }) => {
+      const r = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        return { x: Math.round(b.left + scrollX), y: Math.round(b.top + scrollY), w: Math.round(b.width), h: Math.round(b.height) };
+      };
+      const anchors: Record<string, ReturnType<typeof r>> = {};
+      for (const id of anchorIds) {
+        const el = document.getElementById(id);
+        if (el) anchors[id] = r(el);
+      }
+      const footer = document.querySelector('footer');
+      if (footer) anchors['footer'] = r(footer);
+      const main = document.querySelector('main')!;
+      const mr = r(main);
+      const cs = getComputedStyle(main);
+      const padL = parseFloat(cs.paddingLeft);
+      const padR = parseFloat(cs.paddingRight);
+      const content = { x: Math.round(mr.x + padL), w: Math.round(mr.w - padL - padR) };
+      const aside = document.querySelector('aside');
+      const panelLeft = open && aside ? Math.round(aside.getBoundingClientRect().left + scrollX) : null;
+      const elements = [...document.querySelectorAll(selector)].map((el) => ({
+        ...r(el),
+        excluded: el.closest('header, nav, aside, footer, [data-game-ui]') !== null,
+      }));
+      return { panelLeft, pageHeight: document.documentElement.scrollHeight, content, anchors, elements };
+    },
+    { selector: SELECTOR, anchorIds: ANCHOR_IDS, panelOpen },
+  );
+}
+
+async function settle(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  let last = '';
+  for (let i = 0; i < 40; i++) {
+    const now = await page.evaluate(() => JSON.stringify([document.documentElement.scrollHeight, document.querySelector('main')!.getBoundingClientRect().left]));
+    if (now === last) return;
+    last = now;
+    await page.waitForTimeout(100);
+  }
+  throw new Error('layout did not settle');
+}
+
+execFileSync('pnpm', ['build'], { cwd: WEB, env, stdio: 'inherit' });
+const server = spawn('pnpm', ['preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { cwd: WEB, env, stdio: 'inherit' });
+try {
+  execFileSync('node', ['scripts/wait-for.ts', `http://127.0.0.1:${PORT}`], { cwd: WEB, stdio: 'inherit' });
+  mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    for (const [width, panel] of [[768, false], [1024, false], [1440, false], [1024, true], [1440, true]] as const) {
+      const context = await browser.newContext({ viewport: { width, height: HEIGHT }, colorScheme: 'light', reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${PORT}/`);
+      await page.getByRole('button', { name: /^Switch to/ }).waitFor(); // hydrated
+      if (panel) {
+        await page.locator('[data-chat-opener="ask"]').click();
+        await page.locator('aside[aria-label^="Chat with"]').waitFor();
+        await page.waitForFunction(() => getComputedStyle(document.body).paddingRight === '416px');
+      }
+      await settle(page);
+      const m = await measure(page, panel);
+      const file = `layout-${width}${panel ? '-panel' : ''}.json`;
+      writeFileSync(OUT + file, JSON.stringify({ viewport: { w: width, h: HEIGHT }, panelOpen: panel, ...m }, null, 1) + '\n');
+      console.log(`${file}: ${m.elements.length} elements, page height ${m.pageHeight}, content x=${m.content.x} w=${m.content.w}`);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+} finally {
+  server.kill();
+}
