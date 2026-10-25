@@ -6,6 +6,8 @@ import {
   JUMP_HEIGHT_PX,
   JUMP_SPEED,
   MAX_SUBSTEPS,
+  MIN_STAND_OVERLAP_PX,
+  RIDE_UP_PX,
   MOVE_SPEED,
   newBody,
   SLIME,
@@ -149,13 +151,11 @@ describe('jump', () => {
     const fall = (framesBeforeLand: number) => {
       // a body falling from a height; press jump for one frame `framesBeforeLand` frames before touchdown
       let b: Body = { ...newBody(100, FLOOR_Y - 60), vy: 0 };
-      const frames: number[] = [];
-      let t = 0;
-      for (let probe = b; !probe.onGround && t < 200; t++) {
+      let landAt = 0; // number of steps until the landing step
+      for (let probe = b; !probe.onGround && landAt < 200; ) {
         probe = step(probe, IDLE_INPUT, [], BOUNDS);
-        frames.push(t);
+        landAt++;
       }
-      const landAt = t; // index of the landing step (0-based count of steps to land)
       const pressAt = landAt - 1 - framesBeforeLand;
       for (let i = 0; i < landAt; i++) b = step(b, input({ jump: i === pressAt }), [], BOUNDS);
       expect(b.onGround).toBe(true);
@@ -163,6 +163,70 @@ describe('jump', () => {
     };
     expect(fall(2).vy).toBeLessThan(0); // 33 ms early: buffered
     expect(fall(12).vy).toBe(0); // 200 ms early: forgotten
+  });
+
+  /** Number of times the body leaves the ground upwards. */
+  function countJumps(b0: Body, inputs: Input[], platforms: Rect[] = []): { jumps: number; body: Body } {
+    let b = b0;
+    let jumps = 0;
+    for (const inp of inputs) {
+      const next = step(b, inp, platforms, BOUNDS);
+      if (b.onGround && !next.onGround && next.vy < 0) jumps++;
+      b = next;
+    }
+    return { jumps, body: b };
+  }
+
+  it('is edge-triggered: holding jump jumps once, until it is released and pressed again', () => {
+    const held = Array.from({ length: 200 }, () => input({ jump: true }));
+    const first = countJumps(onFloor(100), held);
+    expect(first.jumps).toBe(1);
+    expect(first.body.onGround).toBe(true); // it landed and did not bounce
+    const again = countJumps(first.body, [IDLE_INPUT, ...Array.from({ length: 100 }, () => input({ jump: true }))]);
+    expect(again.jumps).toBe(1);
+  });
+
+  it('a one-step tap is one jump at 30, 60 and 120 Hz when the key-down is kept until a step ran', () => {
+    for (const hz of [30, 60, 120, 144]) {
+      let body = onFloor(100);
+      let acc = 0;
+      let latched = true; // key-down at frame 0
+      let jumps = 0;
+      for (let frame = 0; frame < hz; frame++) {
+        const prev = body;
+        const r = advance(body, input({ jump: latched }), [], BOUNDS, 1000 / hz, acc);
+        body = r.body;
+        acc = r.acc;
+        if (r.steps > 0) latched = false; // 9.4's rule: release the latch after a call that ran a step
+        if (prev.onGround && !body.onGround && body.vy < 0) jumps++;
+        // a frame with several steps must not jump twice either
+        expect(jumps).toBeLessThanOrEqual(1);
+      }
+      expect(jumps).toBe(1);
+    }
+  });
+
+  it('a jump pressed while dropping is ignored; one pressed shortly before landing from a drop is buffered', () => {
+    const upper = rect(0, 600, 400, 20);
+    const lower = rect(0, 640, 400, 20);
+    const ps = [upper, lower];
+    const start = settle({ ...newBody(100, 300) }, ps);
+    const dropped = step(start, input({ down: true }), ps, BOUNDS);
+    // mid-drop press: still falling, no upward velocity
+    const mid = step(dropped, input({ jump: true }), ps, BOUNDS);
+    expect(mid.vy).toBeGreaterThan(0);
+    expect(mid.onGround).toBe(false);
+    // a press a few frames before touchdown: jumps right after landing on the lower platform
+    let landAt = 0;
+    for (let p = dropped; !p.onGround && landAt < 100; ) {
+      p = step(p, IDLE_INPUT, ps, BOUNDS);
+      landAt++;
+    }
+    let b = dropped;
+    for (let i = 0; i < landAt; i++) b = step(b, input({ jump: i === landAt - 3 }), ps, BOUNDS);
+    expect(b.onGround).toBe(true);
+    expect(b.y).toBe(640 - SLIME.h);
+    expect(step(b, IDLE_INPUT, ps, BOUNDS).vy).toBeLessThan(0);
   });
 });
 
@@ -245,7 +309,7 @@ describe('one-way platforms', () => {
     expect(b.y).toBe(FLOOR_Y);
   });
 
-  it('a platform whose top is within a few px below the current one is ignored while dropping', () => {
+  it('a platform less than DROP_TOLERANCE_PX below the origin is the same ledge and is skipped (2 px case)', () => {
     const upper = rect(0, 600, 400, 20);
     const nearLower = rect(0, 602, 400, 20);
     const far = rect(0, 800, 400, 20);
@@ -254,6 +318,35 @@ describe('one-way platforms', () => {
     b = step(b, input({ down: true }), [upper, nearLower, far], BOUNDS);
     b = settle(b, [upper, nearLower, far]);
     expect(b.y).toBe(800 - SLIME.h);
+  });
+
+  it('drop lands on the next platform whatever the gap (8, 12, 20, 28, 34, 40, 60 px), a third 300 px further down', () => {
+    for (const gap of [8, 12, 20, 28, 34, 40, 60]) {
+      const ps = [rect(0, 600, 400, 20), rect(0, 600 + gap, 400, 20), rect(0, 900, 400, 20)];
+      let b = settle({ ...newBody(100, 300) }, ps);
+      expect(b.y).toBe(600 - SLIME.h);
+      b = step(b, input({ down: true }), ps, BOUNDS);
+      b = settle(b, ps);
+      expect(b.y, `gap ${gap}`).toBe(600 + gap - SLIME.h);
+    }
+  });
+
+  it('on a 34 px line pitch, each ↓ press moves down exactly one platform', () => {
+    const ps = Array.from({ length: 6 }, (_, i) => rect(0, 300 + i * 34, 400, 20));
+    let b = settle({ ...newBody(100, 100) }, ps);
+    for (let i = 0; i < 5; i++) {
+      expect(b.y).toBe(300 + i * 34 - SLIME.h);
+      b = settle(step(b, input({ down: true }), ps, BOUNDS), ps);
+    }
+    expect(b.y).toBe(300 + 5 * 34 - SLIME.h);
+  });
+
+  it('a drop that lands clears the drop state', () => {
+    const ps = [rect(0, 600, 400, 20), rect(0, 640, 400, 20)];
+    let b = settle({ ...newBody(100, 300) }, ps);
+    b = settle(step(b, input({ down: true }), ps, BOUNDS), ps);
+    expect(b.dropping).toBe(0);
+    expect(b.dropFrom).toBeUndefined();
   });
 
   it('dropping counts down and then platforms collide again', () => {
@@ -306,8 +399,35 @@ describe('one-way platforms', () => {
     expect(touchingRight.onGround).toBe(false);
     const touchingLeft = step({ ...newBody(300, 600 - 30) }, IDLE_INPUT, [p], BOUNDS); // box left edge == platform right edge
     expect(touchingLeft.onGround).toBe(false);
-    const overlapping = settle({ ...newBody(300 - 1, 300) }, [p]); // 1 px on it
-    expect(overlapping.y).toBe(700 - SLIME.h);
+    const sliver = settle({ ...newBody(300 - 1, 300) }, [p]); // 1 px on it: less than MIN_STAND_OVERLAP_PX, no levitating
+    expect(sliver.y).toBe(FLOOR_Y);
+    const enough = settle({ ...newBody(300 - MIN_STAND_OVERLAP_PX, 300) }, [p]);
+    expect(enough.y).toBe(700 - SLIME.h);
+    const left = settle({ ...newBody(100 - SLIME.w + MIN_STAND_OVERLAP_PX, 300) }, [p]);
+    expect(left.y).toBe(700 - SLIME.h);
+    const narrow = rect(500, 700, 4, 20); // narrower than the minimum: fully covering it counts
+    expect(settle({ ...newBody(490, 300) }, [narrow]).y).toBe(700 - SLIME.h);
+  });
+
+  it('rides up: a platform that moves up by up to RIDE_UP_PX under a standing body carries it; more makes it fall through', () => {
+    const p = rect(0, 700, 400, 20);
+    const standing = settle({ ...newBody(100, 300) }, [p]);
+    const up3 = step(standing, IDLE_INPUT, [rect(0, 700 - RIDE_UP_PX + 1, 400, 20)], BOUNDS);
+    expect(up3.onGround).toBe(true);
+    expect(up3.y).toBe(700 - RIDE_UP_PX + 1 - SLIME.h);
+    const upMore = step(standing, IDLE_INPUT, [rect(0, 700 - RIDE_UP_PX - 3, 400, 20)], BOUNDS);
+    expect(upMore.onGround).toBe(false);
+    // an airborne body (falling) is not pulled up by the tolerance
+    const falling = step({ ...newBody(100, 700 - SLIME.h + 2), vy: 100 }, IDLE_INPUT, [p], BOUNDS);
+    expect(falling.onGround).toBe(false);
+  });
+
+  it('non-finite body fields are reset to a finite state instead of poisoning the run', () => {
+    const bad: Body = { x: NaN, y: Infinity, vx: NaN, vy: -Infinity, onGround: true, dropping: NaN, coyote: NaN, buffer: NaN };
+    let b = step(bad, input({ right: true, jump: true }), [], BOUNDS);
+    for (let i = 0; i < 100; i++) b = step(b, input({ right: true }), [], BOUNDS);
+    for (const v of [b.x, b.y, b.vx, b.vy, b.dropping]) expect(Number.isFinite(v)).toBe(true);
+    expect(b.y).toBe(FLOOR_Y);
   });
 });
 
@@ -329,10 +449,7 @@ describe('advance (fixed timestep)', () => {
     expect(ref.x).toBeGreaterThan(start().x); // it actually moved
     for (const hz of [120, 30, 144, 50]) {
       const b = simulate(uniform(hz));
-      expect(b.x).toBeCloseTo(ref.x, 9);
-      expect(b.y).toBeCloseTo(ref.y, 9);
-      expect(b.vx).toBeCloseTo(ref.vx, 9);
-      expect(b.vy).toBeCloseTo(ref.vy, 9);
+      expect(b).toEqual(ref); // same number of identical steps: bit-equal
     }
   });
 
@@ -348,9 +465,7 @@ describe('advance (fixed timestep)', () => {
       sum += d;
     }
     deltas.push(1000 - sum);
-    const b = simulate(deltas);
-    expect(b.x).toBeCloseTo(ref.x, 9);
-    expect(b.y).toBeCloseTo(ref.y, 9);
+    expect(simulate(deltas)).toEqual(ref);
   });
 
   it('carries the remainder: sub-step deltas accumulate into steps', () => {
@@ -366,6 +481,7 @@ describe('advance (fixed timestep)', () => {
     const r = advance(start(), hop, platforms, BOUNDS, 5000, 0);
     expect(r.body).toEqual(run(start(), hop, platforms, MAX_SUBSTEPS));
     expect(r.acc).toBeLessThan(STEP_MS);
+    expect(r.steps).toBe(MAX_SUBSTEPS);
     expect(MAX_SUBSTEPS).toBe(5);
     const r2 = advance(r.body, hop, platforms, BOUNDS, 0, r.acc);
     expect(r2.body).toEqual(r.body); // no hidden backlog replayed
@@ -377,7 +493,7 @@ describe('advance (fixed timestep)', () => {
       expect(Number.isFinite(r.acc)).toBe(true);
       expect(Number.isFinite(r.body.x) && Number.isFinite(r.body.y)).toBe(true);
     }
-    expect(advance(start(), hop, platforms, BOUNDS, NaN, 3)).toEqual({ body: start(), acc: 3 });
+    expect(advance(start(), hop, platforms, BOUNDS, NaN, 3)).toEqual({ body: start(), acc: 3, steps: 0 });
   });
 });
 
@@ -414,6 +530,14 @@ describe('property: random inputs for 10 000 steps', () => {
         expect(body.x).toBeGreaterThanOrEqual(bounds.minX);
         expect(body.x + SLIME.w).toBeLessThanOrEqual(bounds.maxX + 1e-9);
         expect(body.y + SLIME.h).toBeLessThanOrEqual(bounds.floorY + 1e-9);
+        if (body.onGround) {
+          // no phantom grounding: the feet are on the floor or on the top of a platform under the box
+          const bottom = body.y + SLIME.h;
+          const supported =
+            Math.abs(bottom - bounds.floorY) < 1e-9 ||
+            platforms.some((p) => Math.abs(bottom - p.y) < 1e-9 && body.x < p.x + p.w && body.x + SLIME.w > p.x);
+          expect(supported).toBe(true);
+        }
       }
     });
   }

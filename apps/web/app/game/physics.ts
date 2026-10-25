@@ -14,15 +14,23 @@ export type Body = {
   vx: number;
   vy: number;
   onGround: boolean;
-  /** Countdown in ms. While > 0 the platform under the body (and any within DROP_TOLERANCE_PX of its feet) is ignored. */
+  /** Countdown in ms. While > 0, platforms less than DROP_TOLERANCE_PX below `dropFrom` (the ledge being left) are ignored. */
   dropping: number;
   /** Optional (Task 9.1 addition): ms left in which a jump is still allowed after leaving a ledge. Absent = 0. */
   coyote?: number;
   /** Optional (Task 9.1 addition): ms left in which an earlier jump press is still honoured on landing. Absent = 0. */
   buffer?: number;
+  /** Optional (fix round 1): the body's bottom y when the current drop started; absent when not dropping. */
+  dropFrom?: number;
+  /** Optional (fix round 1): `input.jump` of the previous step, for edge-triggered jumps. Absent = false. */
+  jumpHeld?: boolean;
 };
 
-/** Held keys for the step. `jump` held on the ground jumps again on landing (bunny hop); the game layer latches a tap for at least one step. */
+/**
+ * Keys for the step. `jump` is EDGE-triggered by the physics (the Body remembers the previous value): holding it jumps
+ * once, never bunny-hops. The game layer must therefore latch each key-down for at least one step: keep `jump: true`
+ * until an `advance` call reports `steps > 0` (at 120 Hz a frame can run no step).
+ */
 export type Input = { left: boolean; right: boolean; jump: boolean; down: boolean };
 
 /** `minX`/`maxX`: the slime's box (left edge >= minX, right edge <= maxX). `floorY`: the castle ground, the box's bottom never passes it. */
@@ -43,12 +51,20 @@ export const JUMP_HEIGHT_PX = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 export const MOVE_SPEED = 310;
 /** Horizontal acceleration and deceleration, px/s^2: full speed in 0.1 s (a short ramp, still arcade-like). */
 export const MOVE_ACCEL = 3100;
-/** Terminal fall speed, px/s (keeps a long fall readable and the per-step travel small). */
+/** Terminal fall speed, px/s. The clamp is applied to the velocity after a step, so the effective maximum is about 1520 px/s (about 25 px per step). */
 export const MAX_FALL_SPEED = 1500;
 
 export const DROP_MS = 200;
-/** Platforms whose top is this close below the feet when `dropping` count as "the current platform". */
+/**
+ * A drop ignores the ledge the slime stands on and any platform whose top is LESS than this below the feet at the
+ * moment of the drop ("the same ledge"). A platform 6 px or more below is a different one and is landable, so a
+ * single ↓ always lands on the next text line (28 to 40 px pitch).
+ */
 export const DROP_TOLERANCE_PX = 6;
+/** The box must overlap a platform by at least this many px (or all of a narrower platform) to land on it: no levitating on text ends. */
+export const MIN_STAND_OVERLAP_PX = 6;
+/** A grounded body whose platform moved up by this much or less is carried up instead of falling through (layout shifts, 9.2). */
+export const RIDE_UP_PX = 4;
 export const COYOTE_MS = 80;
 export const JUMP_BUFFER_MS = 100;
 
@@ -74,26 +90,38 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
  * that only touches an edge is not on the platform. The floor is hard and always on.
  */
 export function step(body: Body, input: Input, platforms: Rect[], bounds: Bounds): Body {
-  // Timers.
-  let coyote = body.onGround ? COYOTE_MS : Math.max(0, (body.coyote ?? 0) - STEP_MS);
-  let buffer = input.jump ? JUMP_BUFFER_MS : Math.max(0, (body.buffer ?? 0) - STEP_MS);
-  let dropping = body.dropping;
+  // A non-finite field (a bug upstream) is reset to a finite state so one bad value cannot poison the run: x -> minX, y -> standing on the floor, velocities and timers -> 0.
+  const fin = (v: number | undefined, d: number) => (v !== undefined && Number.isFinite(v) ? v : d);
+  const bx = fin(body.x, bounds.minX);
+  const by = fin(body.y, bounds.floorY - SLIME.h);
+  const bvx = fin(body.vx, 0);
+  const bvy = fin(body.vy, 0);
+  const prevBottom = by + SLIME.h;
+
+  // Timers. A jump press is an EDGE (up -> down); it is remembered for JUMP_BUFFER_MS.
+  let coyote = body.onGround ? COYOTE_MS : Math.max(0, fin(body.coyote, 0) - STEP_MS);
+  const edge = input.jump && !body.jumpHeld;
+  let buffer = edge ? JUMP_BUFFER_MS : Math.max(0, fin(body.buffer, 0) - STEP_MS);
+  let dropping = Math.max(0, fin(body.dropping, 0));
+  let dropFrom: number | undefined = body.dropFrom !== undefined && Number.isFinite(body.dropFrom) ? body.dropFrom : undefined;
   let dropStarted = false;
   if (input.down && body.onGround) {
     dropping = DROP_MS;
+    dropFrom = prevBottom;
     dropStarted = true;
     coyote = 0;
     buffer = 0;
   } else {
     dropping = Math.max(0, dropping - STEP_MS);
+    if (dropping === 0) dropFrom = undefined;
   }
 
   // Horizontal: approach the target speed (left and right cancel), then clamp to the column.
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const target = dir * MOVE_SPEED;
   const dv = MOVE_ACCEL * DT;
-  let vx = body.vx < target ? Math.min(body.vx + dv, target) : Math.max(body.vx - dv, target);
-  let x = body.x + vx * DT;
+  let vx = bvx < target ? Math.min(bvx + dv, target) : Math.max(bvx - dv, target);
+  let x = bx + vx * DT;
   const lo = bounds.minX;
   const hi = Math.max(bounds.minX, bounds.maxX - SLIME.w);
   const cx = clamp(x, lo, hi);
@@ -101,7 +129,7 @@ export function step(body: Body, input: Input, platforms: Rect[], bounds: Bounds
   x = cx;
 
   // Jump.
-  let vy = body.vy;
+  let vy = bvy;
   if (!dropStarted && coyote > 0 && buffer > 0) {
     vy = -JUMP_SPEED;
     coyote = 0;
@@ -109,7 +137,7 @@ export function step(body: Body, input: Input, platforms: Rect[], bounds: Bounds
   }
 
   // Vertical: exact integration of constant acceleration over the step, so sampled positions lie on the parabola.
-  const prevBottom = body.y + SLIME.h;
+  // (The terminal-speed clamp comes after the position update: see MAX_FALL_SPEED.)
   const dy = vy * DT + 0.5 * GRAVITY * DT * DT;
   vy = Math.min(vy + GRAVITY * DT, MAX_FALL_SPEED);
   const newBottom = prevBottom + dy;
@@ -121,24 +149,27 @@ export function step(body: Body, input: Input, platforms: Rect[], bounds: Bounds
     const right = x + SLIME.w;
     for (const p of platforms) {
       const top = p.y;
-      if (!(left < p.x + p.w && right > p.x)) continue;
-      if (!(prevBottom <= top + EPS && newBottom >= top)) continue;
-      if (dropping > 0 && top < prevBottom + DROP_TOLERANCE_PX) continue;
+      const overlap = Math.min(right, p.x + p.w) - Math.max(left, p.x);
+      if (!(overlap > 0 && overlap >= Math.min(MIN_STAND_OVERLAP_PX, p.w))) continue;
+      if (!(prevBottom <= top + (body.onGround ? RIDE_UP_PX : 0) + EPS && newBottom >= top)) continue;
+      if (dropping > 0 && dropFrom !== undefined && top < dropFrom + DROP_TOLERANCE_PX) continue;
       if (top < landTop) landTop = top;
     }
   }
   if (newBottom >= bounds.floorY && bounds.floorY < landTop) landTop = bounds.floorY;
 
   if (landTop !== Infinity) {
-    return { x, y: landTop - SLIME.h, vx, vy: 0, onGround: true, dropping: dropStarted ? dropping : 0, coyote, buffer };
+    return { x, y: landTop - SLIME.h, vx, vy: 0, onGround: true, dropping: 0, coyote, buffer, jumpHeld: input.jump };
   }
-  return { x, y: body.y + dy, vx, vy, onGround: false, dropping, coyote, buffer };
+  const airborne: Body = { x, y: by + dy, vx, vy, onGround: false, dropping, coyote, buffer, jumpHeld: input.jump };
+  if (dropFrom !== undefined) airborne.dropFrom = dropFrom;
+  return airborne;
 }
 
 /**
  * Fixed-timestep accumulator. Adds `elapsedMs` to `acc`, runs as many whole steps as fit with `input` held for the
  * whole call, and returns the remainder. At most MAX_SUBSTEPS steps run; a longer backlog (hidden tab, long GC
- * pause) is discarded, so the body never catches up in one go. Non-finite or negative `elapsedMs` counts as 0.
+ * pause) is discarded, so the body never catches up in one go. `steps` is how many ran: the caller keeps a key-down latched (esp. `jump`) until a call with `steps > 0`. Non-finite or negative `elapsedMs` counts as 0.
  */
 export function advance(
   body: Body,
@@ -147,7 +178,7 @@ export function advance(
   bounds: Bounds,
   elapsedMs: number,
   acc: number,
-): { body: Body; acc: number } {
+): { body: Body; acc: number; steps: number } {
   const add = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
   let a = Number.isFinite(acc) && acc > 0 ? acc : 0;
   a += add;
@@ -155,10 +186,10 @@ export function advance(
   let n = 0;
   // 1e-9 so that 60 deltas of 1000/60 ms always make 60 steps despite float error.
   while (a >= STEP_MS - 1e-9) {
-    if (n === MAX_SUBSTEPS) return { body: b, acc: 0 };
+    if (n === MAX_SUBSTEPS) return { body: b, acc: 0, steps: n };
     b = step(b, input, platforms, bounds);
     a -= STEP_MS;
     n++;
   }
-  return { body: b, acc: Math.max(0, a) };
+  return { body: b, acc: Math.max(0, a), steps: n };
 }
