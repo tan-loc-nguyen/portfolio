@@ -1,5 +1,5 @@
 // One run's world (Task 9.2): everything 9.4 hands to physics, from one measurement. Pure.
-import { resolveSet, type PlacementSet } from './placementSets';
+import { resolveSet, type Collectible, type PlacementSet } from './placementSets';
 import { castleRect, filterPlatforms, gameBounds, startBody, startLedge, type MeasuredRect } from './platforms';
 import type { Body, Bounds, Rect } from './physics';
 
@@ -13,7 +13,7 @@ export type Measured = {
 
 export type World = {
   platforms: Rect[]; // DOM platforms + start ledge + the set's stones
-  collectibles: Rect[];
+  collectibles: Collectible[]; // each with its stable id (`${set.id}:${n}`)
   bounds: Bounds;
   castle: Rect;
   start: Body;

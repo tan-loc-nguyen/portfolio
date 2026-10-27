@@ -32,6 +32,13 @@ export const EXTRA_PLATFORM_H = 10;
 export const COLLECTIBLE = { w: 24, h: 24 } as const;
 export const COLLECTIBLE_HOVER_PX = 6;
 
+/**
+ * A resolved collectible: its box plus a STABLE id, `${set.id}:${n}` with n = its index in `PlacementSet.collectibles`, assigned
+ * before anything is skipped or dropped. A run keys its facts by this id, so a re-measure that skips (missing anchor) or drops
+ * (safety net) collectibles never changes which fact belongs to which collectible.
+ */
+export type Collectible = Rect & { id: string };
+
 type Stone = PlacementSet['platforms'][number];
 /** A collectible centred (at ~700 px column width) on `stone`, hovering COLLECTIBLE_HOVER_PX above its top. */
 const on = (s: Stone): PlacementSet['collectibles'][number] => ({
@@ -143,7 +150,7 @@ export function resolveSet(
   set: PlacementSet,
   anchors: Record<string, Rect>,
   content: { x: number; w: number },
-): { platforms: Rect[]; collectibles: Rect[] } {
+): { platforms: Rect[]; collectibles: Collectible[] } {
   const at = (anchor: string, dxPct: number, dy: number, w: number, h: number): Rect | null => {
     const a = anchors[anchor];
     if (!a) return null;
@@ -156,11 +163,11 @@ export function resolveSet(
     const r = at(p.anchor, p.dxPct, p.dy, p.w, EXTRA_PLATFORM_H);
     if (r) platforms.push(r);
   }
-  const collectibles: Rect[] = [];
-  for (const c of set.collectibles) {
+  const collectibles: Collectible[] = [];
+  set.collectibles.forEach((c, n) => {
     const r = at(c.anchor, c.dxPct, c.dy, COLLECTIBLE.w, COLLECTIBLE.h);
-    if (r) collectibles.push(r);
-  }
+    if (r) collectibles.push({ id: `${set.id}:${n}`, ...r });
+  });
   return { platforms, collectibles };
 }
 

@@ -86,7 +86,17 @@ describe('resolveSet', () => {
     expect(out.platforms[0]).toMatchObject({ x: 160, y: 950, w: 150 });
     expect(out.platforms[1]!.x + out.platforms[1]!.w).toBe(700); // 95 % would stick out: clamped to the column's right edge
     expect(out.platforms[1]!.y).toBe(1520);
-    expect(out.collectibles).toEqual([{ x: 172, y: 920, w: COLLECTIBLE.w, h: COLLECTIBLE.h }]);
+    expect(out.collectibles).toEqual([{ id: 'A:0', x: 172, y: 920, w: COLLECTIBLE.w, h: COLLECTIBLE.h }]);
+  });
+  it('collectible ids are STABLE: `${set.id}:${index within the set}`, kept when an earlier one is skipped for a missing anchor', () => {
+    const skippedFirst: PlacementSet = { ...set, collectibles: [set.collectibles[1]!, set.collectibles[0]!] };
+    expect(resolveSet(skippedFirst, anchors, { x: 100, w: 600 }).collectibles.map((c) => c.id)).toEqual(['A:1']);
+    for (const s of PLACEMENT_SETS) {
+      const ids = resolveSet(s, LAYOUTS[1]!.layout.anchors, LAYOUTS[1]!.layout.content).collectibles.map((c) => c.id);
+      expect(ids, s.id).toEqual(s.collectibles.map((_, n) => `${s.id}:${n}`));
+    }
+    const all = PLACEMENT_SETS.flatMap((s) => s.collectibles.map((_, n) => `${s.id}:${n}`));
+    expect(new Set(all).size).toBe(all.length);
   });
   it('a column narrower than the stone shrinks the stone to the column', () => {
     const out = resolveSet(set, anchors, { x: 50, w: 100 });

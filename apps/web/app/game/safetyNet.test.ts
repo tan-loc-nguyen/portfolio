@@ -4,6 +4,7 @@ import { canClimbBack, findUnclimbable } from './platforms';
 import { COLLECTIBLE, PLACEMENT_SETS } from './placementSets';
 import { buildWorld, type World } from './world';
 import { LAYOUTS, type LayoutFixture } from './layoutFixtures';
+import { collect, startRun } from './run';
 import { collectibleReachable, reachablePlatforms } from './simulate';
 import { ensureClimbable, MAX_STONES, STONE_CLEARANCE_PX, STONE_W, collectibleTouchable } from './safetyNet';
 
@@ -38,7 +39,7 @@ function unreachable(all: Rect[], added: Rect[], reach: Set<number>): Rect[] {
   return all.filter((p, i) => {
     if (reach.has(i)) return false;
     if (!added.includes(p)) return true;
-    return !all.some((q, j) => reach.has(j) && q.y < p.y && p.y - q.y <= 260 && Math.min(q.x + q.w, p.x + p.w) - Math.max(q.x, p.x) >= 6);
+    return !all.some((q, j) => reach.has(j) && q.y < p.y && p.y - q.y <= 1.3 * JUMP_HEIGHT_PX && Math.min(q.x + q.w, p.x + p.w) - Math.max(q.x, p.x) >= 6);
   });
 }
 
@@ -179,6 +180,65 @@ describe('ensureClimbable: collectibles', () => {
         expect(unreachable(all, r.added, reach), `${label} x${factor}: unreachable`).toEqual([]);
         for (const c of r.collectibles) expect(collectibleReachable(c, all, reach), label).toBe(true);
         expect(r.collectibles.length).toBeLessThan(5);
+      }
+    }
+  });
+});
+
+describe('ensureClimbable: climbable flag and stable collectible ids', () => {
+  it('reports climbable: true when the rule holds at the end (untouched and repaired worlds alike)', () => {
+    const fine = buildWorld(PLACEMENT_SETS[0]!, LAYOUTS[1]!.layout);
+    expect(run(fine).climbable).toBe(true);
+    const stretched = buildWorld(PLACEMENT_SETS[0]!, stretch(LAYOUTS[1]!.layout, 1.6));
+    const r = run(stretched);
+    expect(r.added.length).toBeGreaterThan(0);
+    expect(r.climbable).toBe(true);
+  });
+  it('reports climbable: false when the stone cap is hit (an artificially tiny cap), with at most that many stones', () => {
+    const w = buildWorld(PLACEMENT_SETS[0]!, stretch(LAYOUTS[1]!.layout, 1.6));
+    const full = run(w);
+    expect(full.added.length).toBeGreaterThan(2);
+    const capped = ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, bounds: w.bounds }, JUMP_HEIGHT_PX, 2);
+    expect(capped.added).toHaveLength(2);
+    expect(capped.climbable).toBe(false);
+    expect(findUnclimbable([...capped.platforms, floorOf(w)], JUMP_HEIGHT_PX).length).toBeGreaterThan(0);
+    const bounds = { minX: 0, maxX: 700, floorY: 100000 };
+    const tall: Rect[] = Array.from({ length: 40 }, (_, i) => ({ x: 10, y: i * 2500, w: 100, h: 20 }));
+    const hopeless = ensureClimbable({ platforms: tall, collectibles: [], floorY: bounds.floorY, bounds });
+    expect(hopeless.added).toHaveLength(MAX_STONES);
+    expect(hopeless.climbable).toBe(false);
+  });
+  it('keeps ids: collectibles come back as the SAME objects, dropped ones are removed by id', () => {
+    const bounds = { minX: 0, maxX: 700, floorY: 1000 };
+    const platforms: Rect[] = [{ x: 100, y: 500, w: 200, h: 10 }];
+    const mk = (id: string, x: number, y: number) => ({ id, x, y, w: COLLECTIBLE.w, h: COLLECTIBLE.h });
+    const a = mk('A:0', 150, 500 - COLLECTIBLE.h - 6);
+    const b = mk('A:1', 150, 100); // floating
+    const c = mk('A:2', 200, 500 - COLLECTIBLE.h - 6);
+    const r = ensureClimbable({ platforms, collectibles: [a, b, c], floorY: 1000, bounds });
+    expect(r.collectibles.map((x) => x.id)).toEqual(['A:0', 'A:2']);
+    expect(r.collectibles[0]).toBe(a);
+    expect(r.droppedCollectibles).toBe(1);
+  });
+  it('a re-resolve with a different layout (stretch 1.0 -> 1.15 -> 1.6, or sections missing) keeps every id on the same fact', () => {
+    for (const { set, l, label } of cases) {
+      const resolve = (layout: LayoutFixture) => {
+        const w = buildWorld(set, layout);
+        return ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, floorY: w.bounds.floorY, bounds: w.bounds });
+      };
+      const first = resolve(l.layout);
+      let state = startRun(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'], () => 0.37, 0, first.collectibles.map((c) => c.id));
+      const dealt = { ...state.facts };
+      for (const layout of [stretch(l.layout, 1.15), stretch(l.layout, 1.6), withoutSections(l.layout), l.layout]) {
+        for (const c of resolve(layout).collectibles) {
+          expect(c.id, label).toMatch(new RegExp(`^${set.id}:\\d$`));
+          const got = collect(state, c.id);
+          if (got.fact !== '') {
+            expect(got.fact, `${label} ${c.id}`).toBe(dealt[c.id]);
+            state = got.state;
+          }
+        }
+        expect(state.facts, label).toEqual(dealt);
       }
     }
   });

@@ -157,6 +157,29 @@ describe('cameraStep (eased, stepped; 9.4 calls it once per frame)', () => {
   it('the lag while falling stays well under the bottom of the viewport', () => {
     expect(fall(800, 0.5, 1e9)).toBeLessThanOrEqual(DEAD_ZONE_BOTTOM + CAMERA_MAX_LAG + 1e-9);
   });
+  it.each([
+    { name: '360x500 phone', H: 500 },
+    { name: '1440x900 desktop', H: 900 },
+  ])('$name: at 120 Hz (dtSteps 0.5), at 144 Hz, and with jittery fractional dtSteps a terminal-speed fall stays inside the viewport', ({ H }) => {
+    const bounds = { minX: 0, maxX: 800, floorY: 1e9 };
+    for (const mode of ['120', '144', 'jitter'] as const) {
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+      let body: Body = { x: 100, y: 1000, vx: 0, vy: MAX_FALL_SPEED, onGround: false, dropping: 0 };
+      let scroll = body.y + SLIME.h / 2 - 0.5 * H;
+      let acc = 0;
+      for (let frame = 0; frame < 900; frame++) {
+        const ms = mode === '120' ? 1000 / 120 : mode === '144' ? 1000 / 144 : 4 + rnd() * 24;
+        ({ body, acc } = advance(body, IDLE_INPUT, [] as Rect[], bounds, ms, acc));
+        const dt = ms / STEP_MS; // fractional: 9.4 passes elapsed / STEP_MS
+        scroll = cameraStep(scroll, H, body.y + SLIME.h / 2, 1e9, false, dt);
+        const rel = body.y + SLIME.h / 2 - scroll;
+        expect(rel, `${mode} frame ${frame}`).toBeGreaterThanOrEqual(0);
+        expect(rel, `${mode} frame ${frame}`).toBeLessThanOrEqual(H);
+        expect(rel, `${mode} frame ${frame}`).toBeLessThanOrEqual((DEAD_ZONE_BOTTOM + CAMERA_MAX_LAG) * H + 1e-6);
+      }
+    }
+  });
   it('a body rising at jump speed stays inside the viewport too', () => {
     const h = 400;
     let scroll = 5000;

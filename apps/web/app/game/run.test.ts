@@ -6,7 +6,6 @@ import {
   FIREWORKS_MS,
   bestTime,
   collect,
-  collectibleId,
   foundFacts,
   reachCastle,
   runMs,
@@ -25,88 +24,95 @@ const seeded = (seed: number) => () => {
 };
 const POOL = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
+/** Stable ids as the placement sets give them: `${set.id}:${index in the set}`. */
+const ids = (n: number, set = 'A') => Array.from({ length: n }, (_, i) => `${set}:${i}`);
+const factsOf = (s: RunState) => Object.values(s.facts);
+
 describe('startRun', () => {
-  it('starts playing, nothing collected, with `count` distinct facts from the pool and the start time', () => {
-    const s = startRun(POOL, seeded(1), 1234, 5);
+  it('starts playing, nothing collected, one distinct fact per id from the pool, and the start time', () => {
+    const s = startRun(POOL, seeded(1), 1234, ids(5));
     expect(s.phase).toBe('playing');
     expect(s.collected).toEqual([]);
     expect(s.startedAt).toBe(1234);
     expect(s.endedAt).toBeUndefined();
-    expect(s.facts).toHaveLength(5);
-    expect(new Set(s.facts).size).toBe(5);
-    for (const f of s.facts) expect(POOL).toContain(f);
+    expect(Object.keys(s.facts)).toEqual(ids(5));
+    expect(new Set(factsOf(s)).size).toBe(5);
+    for (const f of factsOf(s)) expect(POOL).toContain(f);
   });
-  it('defaults to five collectibles and a start time of 0', () => {
-    const s = startRun(POOL, seeded(1));
-    expect(s.facts).toHaveLength(5);
-    expect(s.startedAt).toBe(0);
+  it('RunState stays JSON-simple (a round trip through JSON changes nothing)', () => {
+    const s = collect(startRun(POOL, seeded(1), 10, ids(5)), 'A:2').state;
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
   });
   it('is deterministic for a seeded rng and varies between seeds', () => {
-    expect(startRun(POOL, seeded(42), 0, 5)).toEqual(startRun(POOL, seeded(42), 0, 5));
-    const seen = new Set(Array.from({ length: 30 }, (_, i) => startRun(POOL, seeded(i), 0, 5).facts.join('|')));
+    expect(startRun(POOL, seeded(42), 0, ids(5))).toEqual(startRun(POOL, seeded(42), 0, ids(5)));
+    const seen = new Set(Array.from({ length: 30 }, (_, i) => factsOf(startRun(POOL, seeded(i), 0, ids(5))).join('|')));
     expect(seen.size).toBeGreaterThan(20);
   });
-  it('does not mutate the pool', () => {
+  it('does not mutate the pool or the id list', () => {
     const pool = [...POOL];
-    startRun(pool, seeded(3), 0, 5);
+    const list = ids(5);
+    startRun(pool, seeded(3), 0, list);
     expect(pool).toEqual(POOL);
+    expect(list).toEqual(ids(5));
   });
-  it('is uniform enough: every pool fact is drawn first at least once over many seeds', () => {
-    const first = new Set(Array.from({ length: 400 }, (_, i) => startRun(POOL, seeded(i), 0, 5).facts[0]));
+  it('is uniform enough: every pool fact is dealt to the first id at least once over many seeds', () => {
+    const first = new Set(Array.from({ length: 400 }, (_, i) => startRun(POOL, seeded(i), 0, ids(5)).facts['A:0']));
     expect(first.size).toBe(POOL.length);
   });
-  it('honours the count (the RESOLVED collectible count: 0, 2, 5, 8)', () => {
-    for (const n of [0, 2, 5, 8]) expect(startRun(POOL, seeded(5), 0, n).facts).toHaveLength(n);
+  it('deals one fact per id, however many ids (the RESOLVED collectibles: 0, 2, 5, 8)', () => {
+    for (const n of [0, 2, 5, 8]) expect(Object.keys(startRun(POOL, seeded(5), 0, ids(n)).facts)).toEqual(ids(n));
+  });
+  it('ids may be any strings (the set id and index), duplicates in the list count once', () => {
+    const s = startRun(POOL, seeded(5), 0, ['C:1', 'C:4', 'C:1']);
+    expect(Object.keys(s.facts).sort()).toEqual(['C:1', 'C:4']);
   });
   it('never repeats a fact in one run, across 300 seeds, for the real pool', () => {
     for (let seed = 0; seed < 300; seed++) {
-      const s = startRun(FACTS, seeded(seed), 0, 5);
-      expect(new Set(s.facts).size, `seed ${seed}`).toBe(5);
+      const s = startRun(FACTS, seeded(seed), 0, ids(5));
+      expect(new Set(factsOf(s)).size, `seed ${seed}`).toBe(5);
     }
   });
-  it('a pool smaller than the count falls back gracefully: every pool fact once, then the fallback line', () => {
-    const s = startRun(['x', 'y'], seeded(1), 0, 5);
-    expect(s.facts).toHaveLength(5);
-    expect([...s.facts.slice(0, 2)].sort()).toEqual(['x', 'y']);
-    expect(s.facts.slice(2)).toEqual([FALLBACK_FACT, FALLBACK_FACT, FALLBACK_FACT]);
-    expect(startRun([], seeded(1), 0, 2).facts).toEqual([FALLBACK_FACT, FALLBACK_FACT]);
+  it('a pool smaller than the id list falls back gracefully: every pool fact once, then the fallback line', () => {
+    const s = startRun(['x', 'y'], seeded(1), 0, ids(5));
+    const f = ids(5).map((id) => s.facts[id]);
+    expect([...f.slice(0, 2)].sort()).toEqual(['x', 'y']);
+    expect(f.slice(2)).toEqual([FALLBACK_FACT, FALLBACK_FACT, FALLBACK_FACT]);
+    expect(factsOf(startRun([], seeded(1), 0, ids(2)))).toEqual([FALLBACK_FACT, FALLBACK_FACT]);
   });
   it('drops duplicates and blanks from the pool before drawing', () => {
-    const s = startRun(['a', 'a', '', '  ', 'b', 'b'], seeded(1), 0, 2);
-    expect([...s.facts].sort()).toEqual(['a', 'b']);
+    const s = startRun(['a', 'a', '', '  ', 'b', 'b'], seeded(1), 0, ids(2));
+    expect(factsOf(s).sort()).toEqual(['a', 'b']);
   });
   it('survives a rng that returns 0, 1 or NaN (no out-of-range pick, no repeats)', () => {
     for (const r of [() => 0, () => 1, () => NaN, () => 0.999999999]) {
-      const s = startRun(POOL, r, 0, 5);
-      expect(s.facts).toHaveLength(5);
-      expect(new Set(s.facts).size).toBe(5);
-      for (const f of s.facts) expect(POOL).toContain(f);
+      const s = startRun(POOL, r, 0, ids(5));
+      expect(factsOf(s)).toHaveLength(5);
+      expect(new Set(factsOf(s)).size).toBe(5);
+      for (const f of factsOf(s)) expect(POOL).toContain(f);
     }
   });
-  it('a negative, fractional or NaN count is treated as a whole number >= 0', () => {
-    expect(startRun(POOL, seeded(1), 0, -3).facts).toHaveLength(0);
-    expect(startRun(POOL, seeded(1), 0, 2.9).facts).toHaveLength(2);
-    expect(startRun(POOL, seeded(1), 0, NaN).facts).toHaveLength(0);
+  it('ignores non-string and blank ids', () => {
+    expect(Object.keys(startRun(POOL, seeded(1), 0, ['A:0', '', 7 as unknown as string]).facts)).toEqual(['A:0']);
   });
 });
 
-describe('collect', () => {
-  const fresh = () => startRun(POOL, seeded(9), 0, 5);
+describe('collect (facts are keyed by stable collectible id)', () => {
+  const fresh = () => startRun(POOL, seeded(9), 0, ids(5));
   it('returns the fact tied to the collectible and records the id', () => {
     const s = fresh();
-    const r = collect(s, collectibleId(2));
-    expect(r.fact).toBe(s.facts[2]);
-    expect(r.state.collected).toEqual(['2']);
+    const r = collect(s, 'A:2');
+    expect(r.fact).toBe(s.facts['A:2']);
+    expect(r.state.collected).toEqual(['A:2']);
     expect(s.collected).toEqual([]); // immutable
   });
   it('collecting the same id twice is a no-op: same state, no new fact, no duplicate', () => {
-    const once = collect(fresh(), '1');
-    const twice = collect(once.state, '1');
+    const once = collect(fresh(), 'A:1');
+    const twice = collect(once.state, 'A:1');
     expect(twice.state).toBe(once.state);
     expect(twice.fact).toBe('');
-    expect(twice.state.collected).toEqual(['1']);
+    expect(twice.state.collected).toEqual(['A:1']);
   });
-  it.each(['', '5', '-1', '1.5', '01', 'abc', ' 1', '1e0', 'NaN', '99'])('an unknown id %j is a no-op', (id) => {
+  it.each(['', 'A:5', 'B:0', '2', 'a:0', '-1', 'abc', ' A:1', 'A:01', '__proto__', 'constructor', 'toString', 'hasOwnProperty'])('an unknown id %j is a no-op', (id) => {
     const s = fresh();
     const r = collect(s, id);
     expect(r.state).toBe(s);
@@ -114,8 +120,8 @@ describe('collect', () => {
   });
   it('five different ids give five different facts, in any order, never repeating', () => {
     for (let seed = 0; seed < 50; seed++) {
-      let s = startRun(FACTS, seeded(seed), 0, 5);
-      const order = ['3', '0', '4', '1', '2'];
+      let s = startRun(FACTS, seeded(seed), 0, ids(5));
+      const order = ['A:3', 'A:0', 'A:4', 'A:1', 'A:2'];
       const got: string[] = [];
       for (const id of order) {
         const r = collect(s, id);
@@ -128,26 +134,53 @@ describe('collect', () => {
   });
   it('is a no-op once the run has left the playing phase (input is locked)', () => {
     const e = reachCastle(fresh(), 5000);
-    const r = collect(e, '0');
+    const r = collect(e, 'A:0');
     expect(r.state).toBe(e);
     expect(r.fact).toBe('');
   });
   it('foundFacts lists the facts of the collected ids in collection order', () => {
     let s = fresh();
-    s = collect(s, '4').state;
-    s = collect(s, '1').state;
-    expect(foundFacts(s)).toEqual([s.facts[4], s.facts[1]]);
+    s = collect(s, 'A:4').state;
+    s = collect(s, 'A:1').state;
+    expect(foundFacts(s)).toEqual([s.facts['A:4'], s.facts['A:1']]);
     expect(foundFacts(fresh())).toEqual([]);
+  });
+  it('stable ids: a re-resolve mid-run that drops or re-adds collectibles never moves a fact to another id', () => {
+    const start = startRun(FACTS, seeded(11), 0, ['B:0', 'B:1', 'B:2', 'B:3', 'B:4']);
+    const dealt = { ...start.facts };
+    // The first resolve; B:1 is collected.
+    let s = collect(start, 'B:1').state;
+    // After a resize B:2 and B:3 are dropped (not in the new list), later B:3 is back: the run only ever sees ids.
+    for (const present of [['B:0', 'B:1', 'B:4'], ['B:0', 'B:1', 'B:3', 'B:4'], ['B:4']]) {
+      for (const id of present) {
+        const r = collect(s, id);
+        if (r.fact !== '') {
+          expect(r.fact, id).toBe(dealt[id]);
+          s = r.state;
+        }
+      }
+    }
+    expect(s.facts).toEqual(dealt);
+    expect(s.collected).toEqual(['B:1', 'B:0', 'B:4', 'B:3']);
+    expect(foundFacts(s)).toEqual(['B:1', 'B:0', 'B:4', 'B:3'].map((id) => dealt[id]));
+  });
+  it('N is fixed at the start: an id that was dealt but is never collected (dropped by a later resize) leaves collected < N and the run still ends normally', () => {
+    let s = startRun(POOL, seeded(4), 0, ids(5));
+    s = collect(s, 'A:0').state;
+    const e = tickEnding(reachCastle(s, 3000), 1e9, false);
+    expect(e.phase).toBe('cleared');
+    expect(e.collected).toEqual(['A:0']);
+    expect(Object.keys(e.facts)).toHaveLength(5);
   });
 });
 
 describe('reachCastle / tickEnding', () => {
-  const playing = (n = 5) => startRun(POOL, seeded(2), 1000, n);
+  const playing = (n = 5) => startRun(POOL, seeded(2), 1000, ids(n));
 
   it('reaching the castle with 2 of 5 collected still ends the run: collected stays 2, endedAt is set, input locked', () => {
     let s = playing();
-    s = collect(s, '0').state;
-    s = collect(s, '3').state;
+    s = collect(s, 'A:0').state;
+    s = collect(s, 'A:3').state;
     const e = reachCastle(s, 7000);
     expect(e.phase).toBe('entering');
     expect(e.collected).toHaveLength(2);
@@ -202,7 +235,7 @@ describe('reachCastle / tickEnding', () => {
     const c = tickEnding(reachCastle(playing(), 5000), 1e9, false);
     expect(tickEnding(c, 2e9, false)).toBe(c);
     expect(tickEnding(c, 0, true)).toBe(c);
-    expect(collect(c, '0').state).toBe(c);
+    expect(collect(c, 'A:0').state).toBe(c);
   });
   it('phases only move forward, under random ticks (property)', () => {
     const order: RunState['phase'][] = ['playing', 'entering', 'fireworks', 'cleared'];
@@ -271,9 +304,19 @@ describe('bestTime', () => {
     expect(bestTime(s, 8000)).toBe(8000);
     expect(s.data.get(BEST_TIME_KEY)).toBe('8000');
   });
-  it('rounds to whole milliseconds', () => {
+  it('rounds to whole milliseconds INSIDE (callers pass the raw ms); the rounded values are compared, so ties are safe', () => {
     expect(bestTime(fake(), 1234.6)).toBe(1235);
     expect(bestTime(fake(), 0.2)).toBe(1);
+    const s = fake();
+    expect(bestTime(s, 1234.4)).toBe(1234);
+    expect(s.data.get(BEST_TIME_KEY)).toBe('1234');
+    let writes = 0;
+    const counting = { getItem: (k: string) => s.getItem(k), setItem: () => void writes++ };
+    expect(bestTime(counting, 1233.6)).toBe(1234); // rounds to 1234: a tie, not a new best, no write
+    expect(bestTime(counting, 1234.49)).toBe(1234);
+    expect(writes).toBe(0);
+    expect(bestTime(counting, 1233.4)).toBe(1233); // rounds to 1233: better
+    expect(writes).toBe(1);
   });
   it('survives a storage that throws on read and/or write: still returns this run as the best', () => {
     const readFails = { getItem: () => { throw new Error('SecurityError'); }, setItem: () => undefined };
@@ -292,7 +335,7 @@ describe('bestTime', () => {
 
 describe('runMs', () => {
   it('is endedAt - startedAt, and 0 while the run is still going', () => {
-    const s = startRun(POOL, seeded(1), 100, 5);
+    const s = startRun(POOL, seeded(1), 100, ids(5));
     expect(runMs(s)).toBe(0);
     expect(runMs(reachCastle(s, 1100))).toBe(1000);
   });

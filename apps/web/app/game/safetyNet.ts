@@ -22,14 +22,17 @@ export const MAX_STONES = 60;
 const RISE_TRIES = [0.6, 0.5, 0.7, 0.55, 0.65, 0.75];
 const SHIFT_TRIES = [0, -80, 80, -160, 160];
 
-export type SafetyWorld = { platforms: Rect[]; collectibles: Rect[]; bounds: Bounds; floorY?: number };
-export type SafetyResult = {
+/** `collectibles` may carry extra fields (the stable `id` of placementSets.ts): the same objects come back, so ids are preserved. */
+export type SafetyWorld<C extends Rect = Rect> = { platforms: Rect[]; collectibles: C[]; bounds: Bounds; floorY?: number };
+export type SafetyResult<C extends Rect = Rect> = {
   /** The input platforms followed by the added stones. */
   platforms: Rect[];
-  /** The input collectibles minus the dropped ones (the ids of the run are indexes into THIS list). */
-  collectibles: Rect[];
+  /** The input collectibles minus the dropped ones, the same objects (so each keeps its id; drop is by identity, never by position). */
+  collectibles: C[];
   added: Rect[];
   droppedCollectibles: number;
+  /** False when the rule still fails at the end (the stone cap was hit): 9.4 should log it. */
+  climbable: boolean;
 };
 
 /** A collectible can be touched from platform `p` when it overlaps p's x-range and floats at most 0.8 jump heights above its top (a little below it still counts). */
@@ -78,15 +81,15 @@ function placeStone(offender: Rect, all: Rect[], bounds: Bounds, jumpHeight: num
  * included as a virtual platform at `floorY`) get a stone about 0.6 jump heights above them, horizontally over the offender
  * (leaning toward the nearest platform above), STONE_W wide, clamped into the column and kept STONE_CLEARANCE_PX clear of
  * overlapping platforms' tops. The topmost offender is fixed first, and a stone can itself need a stone above it, so chains form
- * until the rule holds (at most MAX_STONES). Then collectibles that no platform can touch are dropped. A world that already
+ * until the rule holds (at most `maxStones`, default MAX_STONES; `climbable` is false when the cap stopped it). Then collectibles that no platform can touch are dropped. A world that already
  * satisfies the rule comes back unchanged (`added` empty, `droppedCollectibles` 0 unless a collectible floats free).
  */
-export function ensureClimbable(world: SafetyWorld, jumpHeight: number = JUMP_HEIGHT_PX): SafetyResult {
+export function ensureClimbable<C extends Rect = Rect>(world: SafetyWorld<C>, jumpHeight: number = JUMP_HEIGHT_PX, maxStones: number = MAX_STONES): SafetyResult<C> {
   const { bounds } = world;
   const floorY = world.floorY ?? bounds.floorY;
   const floor: Rect = { x: bounds.minX, y: floorY, w: Math.max(1, bounds.maxX - bounds.minX), h: EXTRA_PLATFORM_H };
   const added: Rect[] = [];
-  while (added.length < MAX_STONES) {
+  while (added.length < maxStones) {
     const all = [...world.platforms, ...added, floor];
     const offenders = findUnclimbable(all, jumpHeight);
     if (offenders.length === 0) break;
@@ -96,5 +99,6 @@ export function ensureClimbable(world: SafetyWorld, jumpHeight: number = JUMP_HE
   const platforms = [...world.platforms, ...added];
   const touch = [...platforms, floor];
   const collectibles = world.collectibles.filter((c) => touch.some((p) => collectibleTouchable(c, p, jumpHeight)));
-  return { platforms, collectibles, added, droppedCollectibles: world.collectibles.length - collectibles.length };
+  const climbable = findUnclimbable(touch, jumpHeight).length === 0;
+  return { platforms, collectibles, added, droppedCollectibles: world.collectibles.length - collectibles.length, climbable };
 }

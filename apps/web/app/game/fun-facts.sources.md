@@ -5,7 +5,7 @@ Verified 2026-11-18 by fetching the page (quote in brackets) unless marked "own 
 
 1. Wombat cube poop: https://en.wikipedia.org/wiki/Wombat ["Wombats leave distinctive cube-shaped faeces"]
 2. Anglo-Zanzibar War: https://en.wikipedia.org/wiki/Anglo-Zanzibar_War [lasted 38 to 45 minutes, shortest recorded war]
-3. Dickin Medal pigeons: https://en.wikipedia.org/wiki/Dickin_Medal [54 awards, 32 to pigeons]
+3. Dickin Medal pigeons: https://en.wikipedia.org/wiki/Dickin_Medal [1943-1949: "54 times ... to 32 pigeons, 18 dogs, 3 horses, and a ship's cat"; the all-time total is higher (Wikipedia: 74 as of January 2023 plus one honorary award; PDSA: 75 plus one honorary, recipients 38 dogs, 32 pigeons, 4 horses, 1 cat), still 32 pigeons: https://www.pdsa.org.uk/what-we-do/animal-awards-programme/pdsa-dickin-medal]
 4. Hawaiian alphabet: https://en.wikipedia.org/wiki/Hawaiian_alphabet ["consists of 13 letters"]
 5. Oxford vs Tenochtitlan: https://en.wikipedia.org/wiki/University_of_Oxford (teaching since 1096) and https://en.wikipedia.org/wiki/Tenochtitlan (founded 1325)
 6. Tardigrades in space: https://en.wikipedia.org/wiki/Tardigrade [FOTON-M3, 2007, vacuum exposure alone had no significant effect]
@@ -21,7 +21,7 @@ Verified 2026-11-18 by fetching the page (quote in brackets) unless marked "own 
 16. Banana berry: https://en.wikipedia.org/wiki/Banana ["botanically a berry"]
 17. Scotland unicorn: https://nts.org.uk/stories/the-unicorn-scotlands-national-animal and https://scotland.org/inspiration/what-is-the-national-animal-of-scotland
 18. Peanuts: https://en.wikipedia.org/wiki/Peanut ["Botanically they are not nuts", legumes]
-19. Moon recession: https://science.nasa.gov/moon/facts/ ["about an inch farther away each year"]
+19. Moon recession: https://en.wikipedia.org/wiki/Orbit_of_the_Moon ["approximately 38 millimetres per year", i.e. about 3.8 cm = 1.5 in], https://eclipse.gsfc.nasa.gov/help/ApolloLaser.html (Apollo laser ranging); NASA's Moon facts page (https://science.nasa.gov/moon/facts/) says "about an inch"
 20. Quarantine: https://en.wikipedia.org/wiki/Quarantine [Venetian quarantena, "forty days"]
 21. Bubble wrap: https://en.wikipedia.org/wiki/Bubble_wrap [1957, attempt at 3-D plastic wallpaper]
 22. Tittle: https://en.wikipedia.org/wiki/Tittle ["the dot on top of lowercase i and j"]
