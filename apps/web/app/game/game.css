@@ -1,0 +1,141 @@
+/*
+ * Game mode (Task 9.4; D5, D10, D24, D31). Loaded with the lazy game chunk. Colours only through the tokens, motion only through
+ * the --flash token (D10). `html[data-game='on']` exists exactly while the game runs.
+ */
+
+/* The camera scrolls with window.scrollTo: no smooth-scroll lag on top of it (and none for a stray scroll while playing). Unlayered: beats the base layer. */
+html[data-game='on'] {
+  scroll-behavior: auto;
+}
+
+/* The slime world: one fixed canvas over the page. It never takes a click, a touch or a focus; the page stays real and readable under it. */
+.game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* D5: scanlines and a soft glow, ONLY in game mode, and not for anyone who asked for less (reduced motion, more contrast, forced colours). */
+@media (not (prefers-reduced-motion: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+  html[data-game='on']::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--fg-strong) 6%, transparent) 2px 3px);
+  }
+
+  /* --glow is transparent in the light theme (D5: the glow is a dark-theme thing). */
+  html[data-game='on'] main {
+    text-shadow: 0 0 0.08em var(--glow);
+  }
+}
+
+/* A fun fact found: a small panel that follows the slime for a few seconds. Positioned by the game (transform), text only. */
+.game-toast {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  max-width: min(26ch, 80vw);
+  padding: 0.5rem 0.75rem;
+  background: var(--bg2);
+  color: var(--fg-strong);
+  border: 3px solid var(--fg-strong);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  /* parked off screen until the game has placed it next to the slime */
+  transform: translate(-200vw, 0);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* The end card (D31): centred over the page (and over the part the chat panel leaves free). */
+.game-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem;
+  transform: translate(-50%, -50%);
+  background: var(--bg2);
+  color: var(--fg-strong);
+  border: 3px solid var(--fg-strong);
+  box-shadow: var(--px) var(--px) 0 var(--fg-strong);
+}
+
+html[data-chat='open'] .game-card {
+  left: calc((100% - var(--chat-w)) / 2);
+}
+
+.game-card h2 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.game-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.game-card dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.game-facts {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.game-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* The page's contact links flash when the game is cleared (stepped, three times); static outline when motion is reduced. */
+[data-game-flash] a {
+  animation: game-flash var(--flash) 3;
+}
+
+/* Hard on/off: no blended in-between colours (they would pass through low-contrast pairs). */
+@keyframes game-flash {
+  0%,
+  49% {
+  }
+
+  50%,
+  99% {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-game-flash] a {
+    animation: none;
+    outline: 3px solid var(--fg-strong);
+    outline-offset: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .game-toast,
+  .game-card {
+    border-color: CanvasText;
+  }
+}

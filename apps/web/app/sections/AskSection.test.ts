@@ -39,6 +39,17 @@ describe('AskSection (prerendered: no JavaScript needed to see it)', () => {
   });
 });
 
+describe('the idle slime (Task 9.4, D6)', () => {
+  it('stands on the ground line of the ask section, with the chat on and with it off', () => {
+    for (const on of [true, false]) {
+      const out = html(on);
+      expect(out).toMatch(/<button[^>]*aria-label="Start the slime game \(keyboard required\)"/);
+      expect(out).toContain('psst, click me');
+      expect(out).toMatch(/class="ask-ground">[\s\S]*<\/button><\/div><\/section>$/); // the last thing in the section: its bottom edge is the ground line
+    }
+  });
+});
+
 describe('without a chat endpoint (VITE_CHAT_ENDPOINT unset at build time): honest degradation', () => {
   const out = html(false);
   it('has no ask button, no chips, nothing that opens a chat; it says so', () => {

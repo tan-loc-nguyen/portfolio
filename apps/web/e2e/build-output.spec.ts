@@ -144,3 +144,36 @@ test.describe('the UI showcase route (Task 7.3)', () => {
     expect(html).not.toContain('ui-showcase');
   });
 });
+
+// Task 9.4: the game is a lazy easter egg. It is its own chunk (never in the initial JS), and its e2e test hook exists in the
+// showcase build only.
+test.describe('the game (Task 9.4)', () => {
+  const MARKERS = ['portfolio:game-best', 'portfolio:game-set', 'Wombat poop'];
+  const assets = (dir: string) => walk(join(dir, 'assets')).filter((p) => p.endsWith('.js'));
+
+  test('the game code and the fun facts are only in the lazy Game chunk; the initial chunks have none of it', () => {
+    const game = assets(CLIENT).find((p) => /Game-[\w-]+\.js$/.test(p));
+    expect(game, 'the lazy game chunk exists').toBeTruthy();
+    const gameText = readFileSync(game!, 'utf8');
+    for (const m of MARKERS) expect(gameText, `control: ${m} is in the game chunk`).toContain(m);
+    const initial = [...html().matchAll(/(?:href|src)="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]!);
+    for (const path of initial) {
+      expect(path).not.toMatch(/Game-/);
+      const text = readFileSync(join(CLIENT, path), 'utf8');
+      for (const m of MARKERS) expect(text, `${path} must not contain ${m}`).not.toContain(m);
+    }
+    // the idle slime itself (button, pixel map as SVG) IS in the initial chunks: it is the entry point
+    expect(initial.some((p) => /slimeIdle-/.test(p))).toBe(true);
+  });
+
+  test('the production build ships no test hook (control: the showcase build has it, in the game chunk only)', () => {
+    const everything = walk(CLIENT)
+      .filter((p) => /\.(html|css|js|data|json)$/.test(p))
+      .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
+    const offenders = everything.filter(({ text }) => /__game\b|__GAME_TEST_HOOK__|finishNow/.test(text)).map(({ p }) => p.slice(CLIENT.length));
+    expect(offenders).toEqual([]);
+    const showcase = assets(SHOWCASE).filter((p) => /__game\b/.test(readFileSync(p, 'utf8')));
+    expect(showcase.length, 'control: the showcase build has the hook').toBeGreaterThan(0);
+    for (const p of showcase) expect(p).toMatch(/assets\/(testHook|Game)-[\w-]+\.js$/);
+  });
+});

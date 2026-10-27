@@ -2,6 +2,7 @@ import { chatEnabled } from '../chat/config';
 import { ChatHost } from '../chat/ChatHost';
 import { firstName } from '../chat/copy';
 import { FALLBACK_CONTENT } from '../content/fallback';
+import { GameHost } from '../game/entry/GameHost';
 import { loadSiteContent, loadSiteContentOnce, resolveSiteUrl } from '../content/load.server';
 import type { Route } from './+types/home';
 import { AskSection } from '../sections/AskSection';
@@ -73,6 +74,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         <Footer name={profile.name} year={year} />
       </div>
       {/* The chat itself is a separate chunk, mounted on the first open (D8) and kept mounted after. */}
+      {/* The game (D24): a lazy easter egg; this is only its live region and the mount point (Task 9.4). */}
+      <GameHost />
       {chat ? <ChatHost info={{ first: firstName(profile.name), email: profile.email, linkedin: profile.links.linkedin }} /> : null}
     </>
   );

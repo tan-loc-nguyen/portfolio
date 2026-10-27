@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { chatCopy, firstName } from '../chat/copy';
 import { HandoffCard } from '../chat/HandoffCard';
+import { SlimeButton } from '../game/entry/SlimeButton';
 import { openStore } from '../chat/openStore';
 import { prefetchProps } from '../chat/prefetch';
 import type { ProfileFm } from '../content/types';
@@ -27,6 +28,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
         </h2>
         <p className="m-0 mb-3 text-fg-strong">The chat assistant is not switched on for this site. The quickest way to reach {first} is by email.</p>
         <HandoffCard first={first} email={profile.email} linkedin={profile.links.linkedin} question={null} />
+        <SlimeButton />
       </section>
     );
   }
@@ -84,6 +86,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
           →
         </span>
       </div>
+      <SlimeButton />
     </section>
   );
 }

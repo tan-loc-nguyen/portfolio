@@ -4,7 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 // inline-script-before-first-paint behaviour is tested for real. Not part of `pnpm test`.
 //  - 4173: the production build (build/client): everything except ui.spec.ts.
 //  - 4174: the showcase build (build-showcase/client, UI_SHOWCASE=1): the same site plus the /__ui test route that
-//    ui.spec.ts needs. It is a separate build directory so the production output can never contain the route.
+//    ui.spec.ts needs, and (Task 9.4) the game's `window.__game` test hook that game.spec.ts needs. It is a separate build
+//    directory so the production output can never contain either.
 const PORT = 4173;
 const SHOWCASE_PORT = 4174;
 const DEV_PORT = 4175;
@@ -37,8 +38,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', testIgnore: /(ui|chat-dev)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
-    { name: 'showcase', testMatch: /ui\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SHOWCASE_PORT}` } },
+    { name: 'chromium', testIgnore: /(ui|game|chat-dev)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
+    { name: 'showcase', testMatch: /(ui|game)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SHOWCASE_PORT}` } },
     { name: 'dev', testMatch: /chat-dev\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${DEV_PORT}` } },
   ],
   webServer: [

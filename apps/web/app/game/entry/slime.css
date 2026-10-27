@@ -1,0 +1,102 @@
+/*
+ * The idle slime on the ask section's ground line (Task 9.4; D6, D31). Initial CSS, so it stays small: colours only through the
+ * --slime-* tokens, motion only through the --blink token (D10). The game's own styles (canvas, CRT, toast, end card) are
+ * game.css, loaded with the lazy chunk.
+ */
+@layer components {
+  /* Full width, as tall as the button, and its bottom edge IS the section's bottom edge (the negative margins undo .ask's padding):
+     the slime's feet are on the ground line, exactly where the game's slime starts (platforms.ts startBody). */
+  .ask-ground {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    height: 2.5rem;
+    margin: 0.75rem -1rem -1rem;
+    padding-right: 16px;
+  }
+
+  @media (min-width: 640px) {
+    .ask-ground {
+      margin: 0.75rem -1.25rem -1.25rem;
+    }
+  }
+
+  /* D5 pixel ground line: a dashed 3px rule, hard colour stops. */
+  .ask-ground::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--px);
+    background: repeating-linear-gradient(90deg, var(--line) 0 12px, transparent 12px 15px);
+    pointer-events: none;
+  }
+
+  .slime-hint {
+    align-self: center;
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--fg-on-bg2);
+    text-align: right;
+  }
+
+  /* A real <button>: 48 x 40 (the sprite is 48 x 33, bottom aligned), so the target is >= 40px. */
+  .slime-btn {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: flex-end;
+    width: 3rem;
+    height: 2.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .slime-btn svg {
+    display: block;
+    transform-origin: 50% 100%;
+    animation: slime-bob var(--blink) infinite;
+    /* keep the slime's own colours in forced-colors mode: it is a picture, not text */
+    forced-color-adjust: none;
+  }
+
+  /* D31 idle: a 2-frame bob (a one-pixel squash, feet stay on the ground). */
+  @keyframes slime-bob {
+    50% {
+      transform: scaleY(0.909);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slime-btn svg {
+      animation: none;
+    }
+  }
+
+  .s-o {
+    fill: var(--slime-outline);
+  }
+  .s-b {
+    fill: var(--slime-body);
+  }
+  .s-l {
+    fill: var(--slime-shade);
+  }
+  .s-h {
+    fill: var(--slime-highlight);
+  }
+  .s-e {
+    fill: var(--slime-eye);
+  }
+
+  /* While the game runs, the canvas draws the slime on this very spot. */
+  html[data-game='on'] .slime-btn svg,
+  html[data-game='on'] .slime-hint {
+    visibility: hidden;
+  }
+}
