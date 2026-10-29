@@ -5,7 +5,7 @@ import { SLIME } from './physics';
 import type { GameController } from './controller';
 
 export type GameTestHook = {
-  /** The live game state (body, world, run, setId, summary). */
+  /** The live game state (body, world, run, summary). */
   state: GameController['state'];
   /** Put the slime on the castle ground in front of the castle: the next frame ends the run. */
   finishNow(): void;

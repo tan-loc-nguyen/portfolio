@@ -42,7 +42,7 @@ const env = {
 };
 
 async function inject(page: Page) {
-  await page.addScriptTag({ type: 'module', content: `${VISIBLE_THINGS}\nwindow.__visibleThings = { collectPlatformSamples };` });
+  await page.addScriptTag({ type: 'module', content: `${VISIBLE_THINGS}\nwindow.__visibleThings = { collectPlatformSamples, visibleBox };` });
   await page.waitForFunction(() => '__visibleThings' in window);
 }
 
@@ -59,7 +59,11 @@ async function measure(page: Page, panelOpen: boolean) {
         if (el) anchors[id] = r(el);
       }
       const start = document.querySelector(startSelector);
-      if (start) anchors['start'] = r(start);
+      const vt = (window as unknown as { __visibleThings: { collectPlatformSamples: Collect; visibleBox: (el: Element) => { x: number; y: number; w: number; h: number } } }).__visibleThings;
+      if (start) {
+        const v = vt.visibleBox(start);
+        anchors['start'] = { x: Math.round(v.x), y: Math.round(v.y), w: Math.round(v.w), h: Math.round(v.h) };
+      }
       const footer = document.querySelector('footer');
       if (footer) anchors['footer'] = r(footer);
       const main = document.querySelector('main')!;
@@ -70,8 +74,7 @@ async function measure(page: Page, panelOpen: boolean) {
       const content = { x: Math.round(mr.x + padL), w: Math.round(mr.w - padL - padR) };
       const aside = document.querySelector('aside');
       const panelLeft = open && aside ? Math.round(aside.getBoundingClientRect().left + scrollX) : null;
-      const collect = (window as unknown as { __visibleThings: { collectPlatformSamples: Collect } }).__visibleThings.collectPlatformSamples;
-      const elements = collect().map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.w), h: Math.round(p.h), kind: p.kind, tag: p.tag, label: p.label }));
+      const elements = vt.collectPlatformSamples().map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.w), h: Math.round(p.h), kind: p.kind, tag: p.tag, label: p.label }));
       return { panelLeft, pageHeight: document.documentElement.scrollHeight, content, anchors, elements };
     },
     { anchorIds: [...ANCHOR_IDS], startSelector: START_SELECTOR, panelOpen },

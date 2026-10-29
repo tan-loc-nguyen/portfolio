@@ -116,7 +116,7 @@ export default function Game() {
 
   return (
     <>
-      <canvas ref={canvasRef} className="game-canvas" aria-hidden="true" />
+      <canvas ref={canvasRef} className="game-canvas" aria-hidden="true" data-game-ui />
       {toast ? (
         <div ref={toastRef} className="game-toast" aria-hidden="true" data-game-ui>
           {toast}

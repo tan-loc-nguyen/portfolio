@@ -139,8 +139,9 @@ test.describe('start, play, exit', () => {
     // the slime starts standing on the idle slime button (a visible element, so a platform like any other; D33)
     const s = await snap(page);
     expect(s.standing).toBe(true);
-    const button = (await slimeButton(page).boundingBox())!;
-    expect(s.y + 33).toBeCloseTo(button.y + s.scrollY, 0);
+    // ... at the top of the SPRITE (the 33 px picture bottom-aligned in the 40 px button), not 7 px above it
+    const sprite = await slimeButton(page).locator('svg').evaluate((e) => e.getBoundingClientRect().top);
+    expect(s.y + 33).toBeCloseTo(sprite + s.scrollY, 0);
     await shot(page, 'start-light');
   });
 
@@ -356,7 +357,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
         [...el.childNodes]
           .filter((n) => n.nodeType === 3 && /\S/.test(n.nodeValue ?? ''))
           .map((n) => n.nodeValue ?? '')
-          .join(' ')
+          .join('')
           .replace(/\s+/g, ' ')
           .trim();
       const el = [...document.querySelectorAll('main *')].find((e) => own(e) === text);
@@ -403,6 +404,16 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(list.some((p) => p.tag === 'a' && p.label === 'GitHub')).toBe(true);
     expect(list.some((p) => p.tag === 'button' && p.label.startsWith('What did'))).toBe(true);
     expect(list.some((p) => p.tag === 'li' && p.label === 'TypeScript' && p.kind === 'box')).toBe(true);
+    // a link styled as a pixel button paints its box with ::before/::after: the platform is that box, its top is the button's top (D7)
+    const email = list.find((p) => p.tag === 'a' && p.label === 'alex@example.com')!;
+    expect(email, 'the Contact email button').toBeDefined();
+    const emailBox = await page.locator('#contact a', { hasText: 'alex@example.com' }).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height };
+    });
+    expect(Math.abs(email.y - emailBox.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(email.w - emailBox.w)).toBeLessThanOrEqual(2);
+    expect(email.kind).toBe('box');
     // header, nav, the footer, the chat panel and the game's own UI are not
     expect(list.filter((p) => /^(Switch to|Ask .*assistant|play the game|©|Skip to content)/.test(p.label))).toEqual([]);
     const footerTop = await page.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().top + scrollY);

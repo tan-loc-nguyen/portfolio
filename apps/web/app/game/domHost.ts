@@ -5,7 +5,7 @@ import { DESKTOP_QUERY } from '../chat/mode';
 import { parseLength, type GameHost, type PageMeasure } from './controller';
 import { createPaletteCache, type canvasSize } from './render';
 import { pageRect } from './platforms';
-import { ANCHOR_IDS, collectPlatformSamples, START_SELECTOR } from './visibleThings';
+import { ANCHOR_IDS, collectPlatformSamples, START_SELECTOR, visibleBox } from './visibleThings';
 
 /** Where the desktop chat panel's left edge is, in page coordinates, or null (closed, or the mobile sheet). The panel slides in with a transform: its layout width is what counts. */
 function panelLeft(scrollX: number): number | null {
@@ -27,7 +27,10 @@ export function measureDom(): PageMeasure {
   }
   // The idle slime button: the visible element the run starts on (a platform like any other).
   const start = document.querySelector(START_SELECTOR);
-  if (start) anchors['start'] = pageRect(start.getBoundingClientRect(), scroll);
+  if (start) {
+    const v = visibleBox(start); // the sprite, not the 48 x 40 button around it
+    anchors['start'] = { x: v.x, y: v.y, w: v.w, h: v.h };
+  }
   const footer = document.querySelector('footer');
   if (footer) anchors['footer'] = pageRect(footer.getBoundingClientRect(), scroll);
   const main = document.querySelector('main');

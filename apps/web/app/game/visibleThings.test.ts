@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   GAME_UI_SELECTOR,
+  isTransparent,
   MIN_INK_W,
   NO_PLATFORM_ATTR,
   PLATFORM_ATTR,
   platformFromCandidate,
+  paintsOwnBox,
   platformsFromCandidates,
   unionBox,
+  type PaintFacts,
   type PlatformCandidate,
 } from './visibleThings';
 
@@ -149,5 +152,45 @@ describe('single source of truth', () => {
     expect(platforms).not.toContain('filterPlatforms');
     expect(platforms).not.toContain('MIN_PLATFORM_W');
     expect(platforms).not.toContain('MAX_PLATFORM_H');
+  });
+});
+
+describe('paintsOwnBox: an element that draws a box is a platform at that box, not at its text', () => {
+  const NONE = 'transparent';
+  const INK = 'ink'; // any non-transparent computed colour
+  const plain: PaintFacts = {
+    backgroundColor: NONE,
+    backgroundImage: 'none',
+    borders: Array.from({ length: 4 }, () => ({ width: '0px', style: 'none', color: INK })),
+    pseudos: [
+      { content: 'none', position: 'static', backgroundColor: NONE, backgroundImage: 'none' },
+      { content: 'none', position: 'static', backgroundColor: NONE, backgroundImage: 'none' },
+    ],
+  };
+  const withPseudo = (over: Partial<PaintFacts['pseudos'][number]>): PaintFacts => ({ ...plain, pseudos: [{ ...plain.pseudos[0]!, ...over }, plain.pseudos[1]!] });
+
+  it('plain text paints nothing', () => {
+    expect(paintsOwnBox(plain)).toBe(false);
+  });
+  it('a background colour, a background image, or a visible border paints a box (chips)', () => {
+    expect(paintsOwnBox({ ...plain, backgroundColor: INK })).toBe(true);
+    expect(paintsOwnBox({ ...plain, backgroundImage: 'linear-gradient(red, blue)' })).toBe(true);
+    expect(paintsOwnBox({ ...plain, borders: [{ width: '1px', style: 'solid', color: INK }, ...plain.borders.slice(1)] })).toBe(true);
+    expect(paintsOwnBox({ ...plain, borders: [{ width: '1px', style: 'solid', color: NONE }, ...plain.borders.slice(1)] })).toBe(false);
+    expect(paintsOwnBox({ ...plain, borders: [{ width: '0px', style: 'solid', color: INK }, ...plain.borders.slice(1)] })).toBe(false);
+  });
+  it('the pixel button / field / panel (D7): a transparent, borderless element whose ::before paints the fill counts', () => {
+    expect(paintsOwnBox(withPseudo({ content: '""', position: 'absolute', backgroundColor: INK }))).toBe(true);
+    expect(paintsOwnBox(withPseudo({ content: '""', position: 'absolute', backgroundColor: NONE, backgroundImage: 'linear-gradient(red, blue)' }))).toBe(true);
+  });
+  it('a pseudo-element that is in flow, has no content, or paints nothing does not (an icon glyph, a clearfix)', () => {
+    expect(paintsOwnBox(withPseudo({ content: '""', position: 'static', backgroundColor: INK }))).toBe(false);
+    expect(paintsOwnBox(withPseudo({ content: 'none', position: 'absolute', backgroundColor: INK }))).toBe(false);
+    expect(paintsOwnBox(withPseudo({ content: '""', position: 'absolute', backgroundColor: NONE }))).toBe(false);
+  });
+  it('isTransparent reads the colour syntaxes the browser returns (and not a colour that merely ends in a 0 channel)', () => {
+    const fn = (name: string, args: string) => `${name}(${args})`;
+    for (const c of ['transparent', fn('rgba', '0, 0, 0, 0'), fn('rgba', '12, 34, 56, 0.0'), fn('color', 'srgb 0 0 0 / 0'), '']) expect(isTransparent(c), c).toBe(true);
+    for (const c of [fn('rgb', '133, 153, 0'), fn('rgb', '0, 0, 0'), fn('rgba', '0, 0, 0, 0.5'), fn('color', 'srgb 0 0 0 / 0.4'), 'ink']) expect(isTransparent(c), c).toBe(false);
   });
 });

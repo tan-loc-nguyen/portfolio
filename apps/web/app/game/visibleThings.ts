@@ -103,6 +103,31 @@ export function platformsFromCandidates(candidates: readonly PlatformCandidate[]
   return out;
 }
 
+/** A computed colour that paints nothing (`transparent`, or any colour function with alpha 0). */
+export function isTransparent(c: string): boolean {
+  return c === '' || c === 'transparent' || /^rgba\((?:[^,)]+,){3}\s*0(?:\.0+)?\s*\)$|\/\s*0(?:\.0+)?\s*\)$/.test(c);
+}
+
+/** What an element (and its ::before / ::after) paints, as computed values. The pure input of `paintsOwnBox`. */
+export type PaintFacts = {
+  backgroundColor: string;
+  backgroundImage: string;
+  borders: { width: string; style: string; color: string }[];
+  pseudos: { content: string; position: string; backgroundColor: string; backgroundImage: string }[];
+};
+
+/**
+ * True when the element draws a box of its own: a background, a visible border, or an absolutely positioned ::before/::after that
+ * paints a fill (the pixel buttons and fields of D7 draw their fill and border that way, on a transparent, borderless element). Such
+ * an element is a platform at its border box; plain text is a platform at its ink.
+ */
+export function paintsOwnBox(f: PaintFacts): boolean {
+  const paints = (color: string, image: string) => !isTransparent(color) || (image !== 'none' && image !== '');
+  if (paints(f.backgroundColor, f.backgroundImage)) return true;
+  if (f.borders.some((b) => parseFloat(b.width) > 0 && b.style !== 'none' && b.style !== 'hidden' && !isTransparent(b.color))) return true;
+  return f.pseudos.some((p) => p.content !== 'none' && p.content !== 'normal' && (p.position === 'absolute' || p.position === 'fixed') && paints(p.backgroundColor, p.backgroundImage));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The DOM layer. Thin on purpose: it reads facts, the pure layer decides. Never call it from the frame loop (it reads layout).
 
@@ -111,6 +136,37 @@ const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'head', 'm
 const BOX_TAGS = new Set(['button', 'input', 'select', 'textarea', 'img', 'video', 'canvas', 'iframe']);
 /** A control owns everything inside it: its descendants are not separate platforms (the button is one visible thing). */
 const CONTROL_SELECTOR = 'a[href], button, select, textarea, [role="button"], [role="link"]';
+
+/** Computed paint facts of an element, for `paintsOwnBox`. */
+function paintFactsOf(el: Element): PaintFacts {
+  const cs = getComputedStyle(el);
+  const pseudo = (which: '::before' | '::after') => {
+    const p = getComputedStyle(el, which);
+    return { content: p.content, position: p.position, backgroundColor: p.backgroundColor, backgroundImage: p.backgroundImage };
+  };
+  return {
+    backgroundColor: cs.backgroundColor,
+    backgroundImage: cs.backgroundImage,
+    borders: (['Top', 'Right', 'Bottom', 'Left'] as const).map((side) => ({ width: cs[`border${side}Width`], style: cs[`border${side}Style`], color: cs[`border${side}Color`] })),
+    pseudos: [pseudo('::before'), pseudo('::after')],
+  };
+}
+
+/**
+ * The visible extent of a control, in page coordinates. Its border box, EXCEPT for a transparent, borderless control with no text of
+ * its own whose content is a picture (the idle slime button: a 48 x 40 button around a 48 x 33 sprite): then the picture's box, so
+ * the slime stands on what the visitor sees, not on empty padding. (The picture may be hidden: its box still counts.)
+ */
+export function visibleBox(el: Element): Box {
+  const toBox = (r: DOMRect): Box => ({ x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height });
+  const own = el.getBoundingClientRect();
+  if (!/\S/.test(el.textContent ?? '') && !paintsOwnBox(paintFactsOf(el))) {
+    const pictures = [...el.querySelectorAll('svg, img')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    const u = unionBox(pictures.map(toBox));
+    if (u) return u;
+  }
+  return toBox(own);
+}
 
 /** Facts about every element that could be a platform, in DOM order. Page coordinates. */
 export function collectCandidates(root: ParentNode = document): PlatformCandidate[] {
@@ -147,16 +203,6 @@ export function collectCandidates(root: ParentNode = document): PlatformCandidat
     }
     return boxes;
   };
-  const transparent = (c: string) => c === 'transparent' || /(?:,|\/)\s*0(?:\.0+)?\s*\)$/.test(c);
-  /** The element draws something of its own: a border or a background (a chip, a panel). */
-  const paintsBox = (cs: CSSStyleDeclaration) => {
-    if (!transparent(cs.backgroundColor) || (cs.backgroundImage !== 'none' && cs.backgroundImage !== '')) return true;
-    for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) {
-      const style = cs[`border${side}Style`];
-      if (parseFloat(cs[`border${side}Width`]) > 0 && style !== 'none' && style !== 'hidden' && !transparent(cs[`border${side}Color`])) return true;
-    }
-    return false;
-  };
   /** Distance from the top of a text line box to the top of its tallest glyph: (font ascent) - (ascent of the actual letters). */
   const glyphGap = (el: Element, node: Text): number => {
     if (!ctx) return 0;
@@ -186,18 +232,17 @@ export function collectCandidates(root: ParentNode = document): PlatformCandidat
     const hasText = textNodes.length > 0;
     if (!controlLike && !marked && !hasText && !link) continue;
 
-    const cs = getComputedStyle(el);
-    const box = controlLike || (marked && !hasText) || (link && !hasText) || (hasText && paintsBox(cs));
+    const box = controlLike || (marked && !hasText) || (link && !hasText) || (hasText && paintsOwnBox(paintFactsOf(el)));
     const kind: PlatformCandidate['kind'] = box ? 'box' : 'text';
     const ariaHidden = el.closest('[aria-hidden="true"]');
-    const label = kind === 'text' ? textNodes.map((n) => n.nodeValue ?? '').join(' ') : (el.getAttribute('aria-label') || el.getAttribute(PLATFORM_ATTR) || el.getAttribute('alt') || el.textContent || tag);
+    const label = kind === 'text' ? textNodes.map((n) => n.nodeValue ?? '').join('') : (el.getAttribute('aria-label') || el.getAttribute(PLATFORM_ATTR) || el.getAttribute('alt') || el.textContent || tag);
 
     out.push({
       tag,
       label: clean(label),
       kind,
       textBoxes: kind === 'text' ? boxesOf(textNodes) : [],
-      box: toBox(el.getBoundingClientRect()),
+      box: kind === 'box' ? visibleBox(el) : toBox(el.getBoundingClientRect()),
       glyphGap: kind === 'text' && textNodes[0] ? glyphGap(el, textNodes[0]) : 0,
       visible: isVisible(el),
       excluded: el.closest(GAME_UI_SELECTOR) !== null,

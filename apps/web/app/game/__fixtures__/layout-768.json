@@ -49,9 +49,9 @@
   },
   "start": {
    "x": 672,
-   "y": 725,
+   "y": 732,
    "w": 48,
-   "h": 40
+   "h": 33
   },
   "footer": {
    "x": 32,
@@ -180,9 +180,9 @@
   },
   {
    "x": 672,
-   "y": 725,
+   "y": 732,
    "w": 48,
-   "h": 40,
+   "h": 33,
    "kind": "box",
    "tag": "button",
    "label": "Start the slime game (keyboard required)"
@@ -626,14 +626,14 @@
    "h": 16,
    "kind": "text",
    "tag": "p",
-   "label": "Email is the quickest way to reach Alex ."
+   "label": "Email is the quickest way to reach Alex."
   },
   {
-   "x": 48,
-   "y": 2662,
-   "w": 162,
-   "h": 16,
-   "kind": "text",
+   "x": 32,
+   "y": 2648,
+   "w": 194,
+   "h": 40,
+   "kind": "box",
    "tag": "a",
    "label": "alex@example.com"
   },
