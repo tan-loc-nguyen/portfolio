@@ -24,7 +24,7 @@ const seeded = (seed: number) => () => {
 };
 const POOL = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
-/** Stable ids as the placement sets give them: `${set.id}:${index in the set}`. */
+/** Stable ids as the world gives them: `${sectionId}:0`. */
 const ids = (n: number, set = 'A') => Array.from({ length: n }, (_, i) => `${set}:${i}`);
 const factsOf = (s: RunState) => Object.values(s.facts);
 

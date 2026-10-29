@@ -36,6 +36,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   viewH: 800,
   clipTop: 0,
   collectibles: [],
+  stones: [],
   collected: [],
   castle: null,
   body: { x: 100, y: 1200 },
@@ -176,6 +177,16 @@ describe('drawScene', () => {
     expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['ledges']));
     expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['textLedges']));
     expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['floor']));
+  });
+
+  it('draws stones (only the opt-in safety net has any) as a dashed line, in whole px', () => {
+    const r = recorder();
+    drawScene(r.ctx, scene({ showSlime: false, stones: [{ x: 100, y: 1200, w: 140, h: 10 }] }));
+    expect(r.fills().length).toBeGreaterThan(5);
+    for (const f of r.fills()) expect(f.args.every((n) => Number.isInteger(n))).toBe(true);
+    const off = recorder();
+    drawScene(off.ctx, scene({ showSlime: false, stones: [{ x: 100, y: 5000, w: 140, h: 10 }] }));
+    expect(off.fills()).toEqual([]);
   });
 
   it('draws a gem until it is collected', () => {

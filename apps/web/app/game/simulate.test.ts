@@ -11,6 +11,8 @@ import { LAYOUTS } from './layoutFixtures';
 // separate, documented fact (`climbGaps`), the to-do list for designing stones once the content is final.
 
 const MAX_SECONDS = 120;
+/** The most gaps (platforms with nothing within climbing reach above) a page may have, as a share of its platforms. */
+const MAX_GAP_SHARE = 0.15;
 const cases = LAYOUTS.map((l) => ({ label: l.name, layout: l.layout }));
 
 describe('bot reaches the castle', () => {
@@ -93,10 +95,11 @@ describe('which gaps exist (documented for the gap report: where climbing back u
   it.each(cases)('$label: the page as it is has a handful of gaps, each described by label, place and the rise to the nearest platform above', ({ layout, label }) => {
     const world = buildWorld(layout);
     const gaps = climbGaps(world.platforms, world.bounds);
-    // Every visible element is a platform, so the page is dense: a few gaps, not dozens. (A change that adds hundreds is a regression
-    // of the model; a change that closes them all means stones or content now cover every gap, update this on purpose.)
-    expect(gaps.length, `${label}: ${JSON.stringify(gaps)}`).toBeGreaterThan(0);
-    expect(gaps.length).toBeLessThanOrEqual(12);
+    // Every visible element is a platform, so the page is dense: gaps are the exception. The guard is RELATIVE (a share of the platform
+    // count, 15 %; the fixtures have about 9 %), so it does not break when the copy or markup adds or removes elements. A change that
+    // makes a large share of the page un-climbable is a regression of the model (e.g. platforms collapsing to a few boxes, or the
+    // climb rule's 0.8 factor changing). Having NO gaps at all is fine too (stones or content now cover them all).
+    expect(gaps.length, `${label}: ${gaps.length} gaps of ${world.platforms.length} platforms: ${JSON.stringify(gaps)}`).toBeLessThanOrEqual(Math.ceil(MAX_GAP_SHARE * world.platforms.length));
     for (const g of gaps) {
       expect(g.label, `${label}: a gap without a label ${JSON.stringify(g)}`).not.toBe('');
       // a gap means: nothing near enough above (none at all, or farther than 0.8 jump heights)
@@ -113,7 +116,8 @@ describe('which gaps exist (documented for the gap report: where climbing back u
       const start = { ...world.start, x: world.bounds.minX + 100, y: world.bounds.floorY - SLIME.h };
       const reach = reachablePlatforms(all, world.bounds, start);
       expect(reach.size, `${label}: most of the page can be climbed back to`).toBeGreaterThan(all.length / 3);
-      expect(reach.size, `${label}: but not all of it (there are gaps)`).toBeLessThan(all.length);
+      // gaps are what keeps a platform out of reach from below; with no gaps nothing is claimed
+      if (climbGaps(world.platforms, world.bounds).length > 0) expect(reach.size, `${label}: but not all of it (there are gaps)`).toBeLessThan(all.length);
     }
   });
 });

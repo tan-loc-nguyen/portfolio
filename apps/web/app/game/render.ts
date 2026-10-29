@@ -141,6 +141,8 @@ export type Scene = {
   /** Viewport y of the sticky header's bottom edge: the page scrolls under it, so nothing is drawn above this line. */
   clipTop: number;
   collectibles: readonly { id: string; x: number; y: number }[];
+  /** Stepping stones of the opt-in safety net (`autoStones`); empty by default: nothing but the slime, gems and castle is drawn (D33). */
+  stones: readonly Rect[];
   collected: readonly string[];
   castle: Rect | null;
   /** Slime top-left of the physics box; frame from slimeFrame(); hidden once it has walked into the castle. */
@@ -156,6 +158,9 @@ export type Scene = {
 };
 
 const BOB_PX = 3;
+const STONE_H = 3;
+const STONE_DASH = 9;
+const STONE_GAP = 6;
 const MARGIN = 80;
 
 export function drawScene(ctx: Ctx2D, s: Scene): void {
@@ -171,6 +176,15 @@ export function drawScene(ctx: Ctx2D, s: Scene): void {
 
   const bob = (s.tick >> 3) & 1 ? BOB_PX : 0;
   const sparkle = (s.tick >> 4) & 1;
+  const dash = s.palette['k'];
+  if (dash) {
+    ctx.fillStyle = dash;
+    for (const st of s.stones) {
+      const y = Math.round(st.y) - sy;
+      if (!visibleY(y, STONE_H)) continue;
+      for (let dx = 0; dx < st.w; dx += STONE_DASH + STONE_GAP) ctx.fillRect(Math.round(st.x + dx) - sx, y, Math.min(STONE_DASH, st.w - dx), STONE_H);
+    }
+  }
   for (const c of s.collectibles) {
     if (s.collected.includes(c.id)) continue;
     const y = Math.round(c.y) - sy - bob;

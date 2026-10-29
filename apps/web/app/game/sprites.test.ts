@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SLIME_IDLE } from './entry/slimeIdle';
 import { SLIME } from './physics';
-import { COLLECTIBLE } from './placementSets';
+import { COLLECTIBLE } from './collectibles';
 import { CASTLE } from './platforms';
 import { CASTLE_SPRITE, FIREWORK_FRAMES, GEM_FRAMES, PALETTE, SLIME_FRAMES, SPRITE_SCALE, spriteRuns, spriteWidth, type SpriteMap } from './sprites';
 

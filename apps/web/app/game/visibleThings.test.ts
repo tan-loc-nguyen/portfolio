@@ -135,14 +135,15 @@ describe('single source of truth', () => {
   it('visibleThings.ts is import-free (the measuring script injects it into the page as plain JS, and the app bundles it)', () => {
     expect(read('./visibleThings.ts')).not.toMatch(/^\s*import\s/m);
   });
-  it('the game (domHost) and the fixture generator both use collectPlatformSamples from it, with no platform literals of their own', () => {
+  it('the game (domHost) and the page scripts (game:measure, game:report, via game-page.ts) all use collectPlatformSamples from it, with no platform literals of their own', () => {
     const host = read('./domHost.ts');
     expect(host).toMatch(/from '\.\/visibleThings'/);
     expect(host).toContain('collectPlatformSamples');
-    const script = read('../../scripts/game-measure.ts');
+    const script = read('../../scripts/game-page.ts');
     expect(script).toMatch(/visibleThings\.ts/);
     expect(script).toContain('collectPlatformSamples');
-    for (const src of [host, script]) {
+    for (const f of ['game-measure.ts', 'game-report.ts']) expect(read(`../../scripts/${f}`)).toMatch(/from '\.\/game-page\.ts'/);
+    for (const src of [host, script, read('../../scripts/game-measure.ts'), read('../../scripts/game-report.ts')]) {
       expect(src).not.toMatch(/'h1,h2,h3/);
       expect(src).not.toMatch(/'header, nav/);
       expect(src).not.toContain('PLATFORM_SELECTOR');

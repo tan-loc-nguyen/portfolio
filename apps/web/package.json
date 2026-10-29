@@ -13,7 +13,8 @@
     "e2e": "playwright test",
     "size": "node scripts/size.ts",
     "game:measure": "node scripts/game-measure.ts",
-    "game:measure:check": "node scripts/game-measure.ts --check"
+    "game:measure:check": "node scripts/game-measure.ts --check",
+    "game:report": "node scripts/game-report.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

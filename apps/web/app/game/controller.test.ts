@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, isEditableTarget, keyAction, parseLength, type EventLike, type GameHooks, type GameHost, type PageMeasure } from './controller';
-import { LAYOUTS } from './layoutFixtures';
+import { createGame, isEditableTarget, type GameOptions, keyAction, parseLength, type EventLike, type GameHooks, type GameHost, type PageMeasure } from './controller';
+import { LAYOUTS, type LayoutFixture } from './layoutFixtures';
+import { buildWorld } from './world';
 import { JUMP_SPEED, SLIME, STEP_MS } from './physics';
 import { canvasSize } from './render';
-import { ENTER_MS, FIREWORKS_MS, startRun } from './run';
+import { ENTER_MS, FIREWORKS_MS } from './run';
 
 const FACTS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'];
 
 type Listener = (e: EventLike) => void;
 
 /** A fake browser: a manual clock and raf queue, counters for everything the performance rules are about. */
-function fakeHost(opts: { layout?: number; reduced?: boolean; dpr?: number } = {}) {
+function fakeHost(opts: { layout?: number; reduced?: boolean; dpr?: number; custom?: LayoutFixture } = {}) {
   let layoutIndex = opts.layout ?? 2;
   let t = 1000;
   let nextId = 1;
@@ -39,7 +40,7 @@ function fakeHost(opts: { layout?: number; reduced?: boolean; dpr?: number } = {
     measure(): PageMeasure {
       calls.measure++;
       if (inFrame) throw new Error('measure() called inside the frame loop');
-      const l = LAYOUTS[layoutIndex]!.layout;
+      const l = opts.custom ?? LAYOUTS[layoutIndex]!.layout;
       return { measured: { elements: l.elements, anchors: l.anchors, content: l.content, panelLeft: l.panelLeft }, viewport: l.viewport, maxScrollY: l.pageHeight - l.viewport.h, topInset: 57 };
     },
     scrollX: () => 0,
@@ -99,7 +100,7 @@ function fakeHost(opts: { layout?: number; reduced?: boolean; dpr?: number } = {
     sizes,
     store,
     setLayout: (i: number) => (layoutIndex = i),
-    layout: () => LAYOUTS[layoutIndex]!.layout,
+    layout: () => opts.custom ?? LAYOUTS[layoutIndex]!.layout,
     setScrollY: (y: number) => (scrollY = y),
     getScrollY: () => scrollY,
     setHidden: (h: boolean) => (host.hiddenNow = h),
@@ -134,9 +135,9 @@ function fakeHost(opts: { layout?: number; reduced?: boolean; dpr?: number } = {
 
 const key = (k: string, extra: Partial<EventLike> = {}) => ({ key: k, target: { tagName: 'BODY' }, ...extra });
 
-function started(opts: Parameters<typeof fakeHost>[0] = {}, hooks: GameHooks = {}) {
+function started(opts: Parameters<typeof fakeHost>[0] = {}, hooks: GameHooks = {}, options: GameOptions = {}) {
   const f = fakeHost(opts);
-  const game = createGame(f.host, FACTS, hooks);
+  const game = createGame(f.host, FACTS, hooks, options);
   expect(game.start()).toBe(true);
   return { f, game };
 }
@@ -463,19 +464,18 @@ describe('camera', () => {
 });
 
 describe('collecting and the ending', () => {
-  it('the run has no collectibles until they are placed at runtime (D33, round B): N = 0', () => {
+  it('the world has one collectible per content section (N = 4 on the fixture page), and the run deals a fact per id', () => {
     const { game } = started();
-    expect(game.state.world.collectibles).toEqual([]);
-    expect(game.state.run.facts).toEqual({});
+    const ids = game.state.world.collectibles.map((c) => c.id);
+    expect(ids).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect(Object.keys(game.state.run.facts)).toEqual(ids);
+    expect(new Set(Object.values(game.state.run.facts)).size).toBe(4);
   });
 
   it('a collectible is collected once: one hook call, one fact', () => {
     const facts: string[] = [];
     const { f, game } = started({}, { onCollect: (x) => facts.push(x) });
-    // injected: the world has none yet (round B places them); the collect logic itself is what is under test
-    const c = { id: 'experience:0', x: game.state.body.x, y: game.state.body.y - 60, w: 24, h: 24 };
-    game.state.world = { ...game.state.world, collectibles: [c] };
-    game.state.run = startRun(FACTS, () => 0.5, 0, [c.id]);
+    const c = game.state.world.collectibles[0]!;
     game.state.body = { ...game.state.body, x: c.x, y: c.y, vx: 0, vy: 0, onGround: false };
     f.frame();
     f.frame();
@@ -539,6 +539,122 @@ describe('collecting and the ending', () => {
     expect(game.state.run.collected).toEqual([]);
     expect(game.state.inside).toBe(false);
     expect(f.pending()).toBe(1);
+  });
+});
+
+/** The fixture page without some sections (D29): their elements cut out, everything below moved up. */
+function withoutSections(l: LayoutFixture, ids: string[]): LayoutFixture {
+  let out = l;
+  for (const id of ids) {
+    const a = out.anchors[id]!;
+    const up = <T extends { y: number }>(r: T): T => (r.y >= a.y + a.h ? { ...r, y: r.y - a.h } : r);
+    out = {
+      ...out,
+      pageHeight: out.pageHeight - a.h,
+      anchors: Object.fromEntries(Object.entries(out.anchors).filter(([k]) => k !== id).map(([k, v]) => [k, up(v)])),
+      elements: out.elements.filter((e) => !(e.y >= a.y && e.y < a.y + a.h)).map(up),
+    };
+  }
+  return out;
+}
+
+describe('the run flow with N collectibles (round B)', () => {
+  const endFrames = Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS);
+  const touch = (f: ReturnType<typeof fakeHost>, game: ReturnType<typeof createGame>, c: { x: number; y: number }) => {
+    game.state.body = { ...game.state.body, x: c.x - 12, y: c.y - 5, vx: 0, vy: 0, onGround: false };
+    f.frame();
+  };
+  const finish = (game: ReturnType<typeof createGame>) => {
+    const { castle, bounds } = game.state.world;
+    game.state.body = { ...game.state.body, x: castle.x + 8, y: bounds.floorY - SLIME.h, vx: 0, vy: 0, onGround: true };
+  };
+
+  it('N = 4: collecting all four fires four toasts (one fact each, once), the end summary is 4 of 4 and lists the four facts', () => {
+    const toasts: string[] = [];
+    let summary: { found: number; total: number; facts: string[] } | null = null;
+    const { f, game } = started({}, { onCollect: (x) => toasts.push(x), onRun: (_r, s) => s && (summary = s) });
+    for (const c of game.state.world.collectibles) {
+      touch(f, game, c);
+      touch(f, game, c); // standing in it again collects nothing more
+    }
+    expect(toasts).toHaveLength(4);
+    expect(new Set(toasts).size).toBe(4);
+    expect(game.state.run.collected).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    finish(game);
+    f.frames(endFrames);
+    expect(summary).toMatchObject({ found: 4, total: 4 });
+    expect(summary!.facts).toEqual(toasts);
+  });
+
+  it('N = 4: reaching the castle with one of four gives 1 of 4 (collected < N still ends normally)', () => {
+    let summary: { found: number; total: number } | null = null;
+    const { f, game } = started({}, { onRun: (_r, s) => s && (summary = s) });
+    touch(f, game, game.state.world.collectibles[2]!);
+    finish(game);
+    f.frames(endFrames);
+    expect(summary).toMatchObject({ found: 1, total: 4 });
+  });
+
+  it('N = 0 (a page with no content sections): no facts dealt, the run plays and ends with total 0', () => {
+    const custom = withoutSections(LAYOUTS[2]!.layout, ['experience', 'skills', 'projects', 'contact']);
+    let summary: { found: number; total: number; facts: string[] } | null = null;
+    const { f, game } = started({ custom }, { onRun: (_r, s) => s && (summary = s) });
+    expect(game.state.world.collectibles).toEqual([]);
+    expect(game.state.run.facts).toEqual({});
+    f.frames(5);
+    finish(game);
+    f.frames(endFrames);
+    expect(summary).toMatchObject({ found: 0, total: 0, facts: [] });
+  });
+
+  it('N follows the page: a layout change that removes a section mid-run keeps the other ids and facts', () => {
+    const custom = LAYOUTS[2]!.layout;
+    const { f, game } = started({ custom });
+    const facts = { ...game.state.run.facts };
+    const trimmed = withoutSections(custom, ['skills']);
+    f.host.measure = () => ({ measured: { elements: trimmed.elements, anchors: trimmed.anchors, content: trimmed.content, panelLeft: trimmed.panelLeft }, viewport: trimmed.viewport, maxScrollY: trimmed.pageHeight - trimmed.viewport.h, topInset: 57 });
+    f.fireLayout();
+    expect(game.state.world.collectibles.map((c) => c.id)).toEqual(['experience:0', 'projects:0', 'contact:0']);
+    expect(game.state.run.facts).toEqual(facts); // N stays what it was dealt; a collectible that vanished simply cannot be collected
+  });
+
+  it('play again restarts: same ids, nothing collected, a NEW random deal of the facts (no placement sets to cycle)', () => {
+    const { f, game } = started();
+    touch(f, game, game.state.world.collectibles[0]!);
+    expect(game.state.run.collected).toHaveLength(1);
+    const first = { ...game.state.run.facts };
+    finish(game);
+    f.frames(endFrames);
+    game.restart();
+    expect(game.state.run.phase).toBe('playing');
+    expect(game.state.run.collected).toEqual([]);
+    expect(Object.keys(game.state.run.facts)).toEqual(Object.keys(first));
+    expect(game.state.run.facts).not.toEqual(first); // the host rng moved on
+    expect(game.state.world.collectibles).toHaveLength(4);
+  });
+});
+
+describe('autoStones (the safety net) is OFF by default', () => {
+  it('by default the world is exactly the page: no stones, the same platforms as buildWorld', () => {
+    const { f, game } = started();
+    const plain = buildWorld({ ...f.layout() });
+    expect(game.state.world.stones).toEqual([]);
+    expect(game.state.world.platforms).toEqual(plain.platforms);
+    expect(game.state.world.platforms.some((p) => p.label === 'stone')).toBe(false);
+  });
+
+  it('with autoStones: true the page gets stones that make it climbable, drawn and added as platforms; the collectibles stay', () => {
+    const { f, game } = started({ layout: 0 }, {}, { autoStones: true });
+    const plain = buildWorld({ ...f.layout() });
+    const { stones, platforms, collectibles } = game.state.world;
+    expect(stones.length).toBeGreaterThan(0);
+    expect(platforms).toHaveLength(plain.platforms.length + stones.length);
+    expect(platforms.filter((p) => p.label === 'stone')).toHaveLength(stones.length);
+    expect(collectibles.map((c) => c.id)).toEqual(plain.collectibles.map((c) => c.id));
+    const fills = f.calls.fill;
+    f.frame();
+    f.frame();
+    expect(f.calls.fill).toBeGreaterThan(fills);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DROP_TOLERANCE_PX, JUMP_HEIGHT_PX, SLIME, type Rect } from './physics';
 import { canClimbBack, findUnclimbable } from './platforms';
-import { COLLECTIBLE } from './placementSets';
+import { COLLECTIBLE } from './collectibles';
 import { buildWorld, type World } from './world';
 import { LAYOUTS, type LayoutFixture } from './layoutFixtures';
 import { reachablePlatforms } from './simulate';

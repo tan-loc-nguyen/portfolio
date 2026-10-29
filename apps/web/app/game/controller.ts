@@ -12,7 +12,7 @@ import { advance, SLIME, STEP_MS, type Body, type Input, type Rect } from './phy
 import { reachesCastle, resnap } from './platforms';
 import { canvasSize, drawScene, flipForFacing, slimeFrame, type Ctx2D, type Palette, type Scene } from './render';
 import { bestTime, collect, ENTER_MS, foundFacts, reachCastle, runMs, startRun, tickEnding, type RunState } from './run';
-import { buildWorld, type Measured, type World } from './world';
+import { buildWorld, withStones, type Measured, type World } from './world';
 
 /** What a measurement returns: the page geometry in page coordinates plus the viewport. */
 export type PageMeasure = { measured: Measured; viewport: { w: number; h: number }; maxScrollY: number; /** Viewport y of the sticky header's bottom edge. */ topInset: number };
@@ -56,6 +56,11 @@ export type GameHooks = {
   onSlime?(x: number, y: number): void;
   /** Esc: the owner of the game tears it down (and calls `stop`). */
   onExit?(): void;
+};
+
+export type GameOptions = {
+  /** Fill the page's climb-back gaps with stepping stones (safetyNet.ts). OFF by default (D33): the page is the level and nothing extra is added or drawn. */
+  autoStones?: boolean;
 };
 
 export type GameState = {
@@ -119,12 +124,12 @@ export function parseLength(value: string, rootFontPx: number): number | null {
 const WALK_SLOP_PX = 5;
 const SUPPORTED_FRAME_MS = 40;
 
-export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {}) {
+export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {}, options: GameOptions = {}) {
   const empty: Rect = { x: 0, y: 0, w: 0, h: 0 };
   const state: GameState = {
     running: false,
     body: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 },
-    world: { platforms: [], collectibles: [], bounds: { minX: 0, maxX: 0, floorY: 0 }, castle: empty, start: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 }, startPlatform: null },
+    world: { platforms: [], collectibles: [], stones: [], bounds: { minX: 0, maxX: 0, floorY: 0 }, castle: empty, start: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 }, startPlatform: null },
     run: { phase: 'playing', collected: [], facts: {}, startedAt: 0 },
     inside: false,
     summary: null,
@@ -158,6 +163,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     viewH: 0,
     clipTop: 0,
     collectibles: [],
+    stones: [],
     collected: [],
     castle: null,
     body: { x: 0, y: 0 },
@@ -176,7 +182,8 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
 
   /** Rebuild the world from a measurement. Throws when the page has no footer or start spot. */
   function rebuild(m: PageMeasure): void {
-    state.world = buildWorld(m.measured);
+    const world = buildWorld(m.measured);
+    state.world = options.autoStones === true ? withStones(world) : world;
     state.view = m.viewport;
     state.maxScrollY = m.maxScrollY;
     state.topInset = m.topInset;
@@ -325,6 +332,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     scene.viewH = state.view.h;
     scene.clipTop = state.topInset;
     scene.collectibles = state.world.collectibles;
+    scene.stones = state.world.stones;
     scene.collected = state.run.collected;
     scene.castle = state.world.castle;
     scene.body.x = state.body.x;
@@ -469,7 +477,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     clearKeys();
   }
 
-  /** "play again": a fresh measurement and a new run. */
+  /** "play again": a fresh measurement and a new run (new random fact deal). */
   function restart(): void {
     if (!state.running) return;
     cancel();

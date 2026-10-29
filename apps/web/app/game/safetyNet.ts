@@ -1,12 +1,14 @@
-// Runtime safety net for the climb-back rule (Task 9.3, from the 9.2 review). The placement sets are tuned to the committed
-// fixture layouts; the real corpus, other fonts or a missing section (D29) can open a gap the sets do not cover. 9.4 runs
-// this pure function on the resolved world after every measure: it checks D31's rule (`findUnclimbable`) and, for each
-// offender, inserts a fallback stepping stone, then drops collectibles nobody could touch. No DOM, deterministic.
+// Opt-in safety net for the climb-back rule (Task 9.3, D31). D33 made the page the level and turned the net OFF by default
+// (`createGame(..., { autoStones: true })` switches it on; `pnpm -F @portfolio/web game:report` lists the gaps it would fill, the
+// to-do list for designing stones once the content is final). When on, the controller runs this pure function on the resolved world
+// after every measure: it checks D31's rule (`findUnclimbable`) and, for each offender, inserts a fallback stepping stone, then drops
+// collectibles nobody could touch. No DOM, deterministic.
 import { JUMP_HEIGHT_PX, type Bounds, type Rect } from './physics';
 import { CLIMB_FRACTION, findUnclimbable } from './platforms';
-import { EXTRA_PLATFORM_H } from './placementSets';
 
-/** Fallback stone width (the sets use 120 to 220). */
+/** Drawn thickness of a stone (physics ignores it: platforms are one-way tops). */
+export const EXTRA_PLATFORM_H = 10;
+/** Fallback stone width. */
 export const STONE_W = 140;
 /** A stone sits this fraction of the jump height above the offender's top (inside the 0.8 climb rule). */
 export const STONE_RISE_FRACTION = 0.6;
@@ -22,7 +24,7 @@ export const MAX_STONES = 60;
 const RISE_TRIES = [0.6, 0.5, 0.7, 0.55, 0.65, 0.75];
 const SHIFT_TRIES = [0, -80, 80, -160, 160];
 
-/** `collectibles` may carry extra fields (the stable `id` of placementSets.ts): the same objects come back, so ids are preserved. */
+/** `collectibles` may carry extra fields (the stable `id` of collectibles.ts): the same objects come back, so ids are preserved. */
 export type SafetyWorld<C extends Rect = Rect> = { platforms: Rect[]; collectibles: C[]; bounds: Bounds; floorY?: number };
 export type SafetyResult<C extends Rect = Rect> = {
   /** The input platforms followed by the added stones. */

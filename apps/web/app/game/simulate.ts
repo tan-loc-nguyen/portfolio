@@ -2,7 +2,6 @@
 // through the REAL physics (`advance` / `step`), so they cannot cheat. Nothing in the app imports this file.
 import { advance, IDLE_INPUT, JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
 import { CLIMB_NEAR_PX, findUnclimbable, reachesCastle } from './platforms';
-import { collectibleTouchable } from './safetyNet';
 
 export type BotPhase = 'walk' | 'drop' | 'fall' | 'unstick' | 'done';
 export type BotMemory = { x: number; y: number; still: number; phase: BotPhase };
@@ -98,7 +97,7 @@ export function reachablePlatforms(platforms: Rect[], bounds: Bounds, start: Bod
   while (queue.length > 0) {
     const i = queue.pop()!;
     const p = platforms[i]!;
-    const near = platforms.filter((q) => q.y > p.y - 260 && q.y < p.y + 420 && q.x < p.x + p.w + 420 && q.x + q.w > p.x - 420);
+    const near = platforms.filter((q) => q.y > p.y - 260 && q.y < p.y + 3000 && q.x < p.x + p.w + 420 && q.x + q.w > p.x - 420);
     const lo = Math.max(bounds.minX, p.x - (SLIME.w - MIN_STAND_OVERLAP_PX));
     const hi = Math.min(bounds.maxX - SLIME.w, p.x + p.w - MIN_STAND_OVERLAP_PX);
     if (hi < lo) continue;
@@ -134,9 +133,42 @@ export function reachablePlatforms(platforms: Rect[], bounds: Bounds, start: Bod
   return seen;
 }
 
-/** True when the collectible can be touched from a reachable platform: it overlaps the platform's x-range and floats at most 0.8 jump heights above its top. */
-export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<number>): boolean {
-  for (const i of reachable) if (collectibleTouchable(c, platforms[i]!)) return true;
+const overlaps = (b: Body, c: Rect) => b.x < c.x + c.w && b.x + SLIME.w > c.x && b.y < c.y + c.h && b.y + SLIME.h > c.y;
+
+/**
+ * True when a body standing on `p` can touch the collectible `c` with ONE jump, by the real physics: it stands on p at a few places
+ * (always including the one centred under `c`), jumps with the key held or released early, steers left, right or not at all in the
+ * air, and the box must overlap `c` at some step. Only `p` is in the world (a platform in between would only help).
+ */
+export function collectibleJumpReachable(c: Rect, p: Rect, bounds: Bounds): boolean {
+  const lo = Math.max(bounds.minX, p.x - (SLIME.w - MIN_STAND_OVERLAP_PX));
+  const hi = Math.min(bounds.maxX - SLIME.w, p.x + p.w - MIN_STAND_OVERLAP_PX);
+  if (hi < lo) return false;
+  const under = Math.min(hi, Math.max(lo, c.x + c.w / 2 - SLIME.w / 2));
+  const world: Bounds = { minX: bounds.minX, maxX: bounds.maxX, floorY: p.y + 2000 };
+  for (const x of [under, lo, (lo + hi) / 2, hi]) {
+    for (const dir of [0, -1, 1]) {
+      for (const hold of [12, 200]) {
+        let b: Body = { x, y: p.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0 };
+        for (let s = 0; s < 120; s++) {
+          const held = s < hold;
+          b = step(b, { left: held && dir < 0, right: held && dir > 0, jump: s < 40, down: false }, [p], world);
+          if (overlaps(b, c)) return true;
+          if (s > 5 && b.onGround) break;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** True when the collectible can be touched, by one real jump, from a platform the player can reach (`reachable`: indices into `platforms`, see `reachablePlatforms`). */
+export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<number>, bounds: Bounds): boolean {
+  for (const i of reachable) {
+    const p = platforms[i]!;
+    if (p.y - c.y < 0 || p.y - c.y > 2 * JUMP_HEIGHT_PX || p.x > c.x + c.w || p.x + p.w < c.x) continue; // cheap prefilter: below the gem, within reach, under it
+    if (collectibleJumpReachable(c, p, bounds)) return true;
+  }
   return false;
 }
 
@@ -152,6 +184,8 @@ export type Gap = {
   w: number;
   /** Vertical distance to the nearest platform above that is near horizontally; null when there is none. */
   rise: number | null;
+  /** The label of that platform; null when there is none. */
+  above: string | null;
 };
 
 const xGap = (a: Rect, b: Rect) => Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
@@ -163,11 +197,15 @@ export function climbGaps(platforms: readonly (Rect & { label?: string })[], bou
   return findUnclimbable(all, jumpHeight)
     .map((p) => {
       let rise: number | null = null;
+      let above: string | null = null;
       for (const q of all) {
         const r = p.y - q.y;
-        if (r >= 1 && xGap(p, q) <= CLIMB_NEAR_PX && (rise === null || r < rise)) rise = r;
+        if (r >= 1 && xGap(p, q) <= CLIMB_NEAR_PX && (rise === null || r < rise)) {
+          rise = r;
+          above = q.label ?? '';
+        }
       }
-      return { label: (p as { label?: string }).label ?? '', x: p.x, y: p.y, w: p.w, rise };
+      return { label: (p as { label?: string }).label ?? '', x: p.x, y: p.y, w: p.w, rise, above };
     })
     .sort((a, b) => a.y - b.y || a.x - b.x);
 }

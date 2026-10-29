@@ -1,9 +1,9 @@
 // Run state and the ending (Task 9.3, D25 + D31 + D10): pure functions over an immutable RunState, driven by a `now` that
 // the caller passes in (performance.now() in 9.4); no timers, no DOM, no storage except the injected one in `bestTime`.
 //
-// Collectible ids are STABLE strings from the placement set (`${set.id}:${n}`, see placementSets.ts `Collectible`). The run deals
-// one fact per id up front with the injected rng and keeps them KEYED BY ID, so re-resolving the world mid-run (a resize that makes
-// the safety net drop or re-add collectibles) can never move a fact to another collectible. N (the x/N on the end screen) is the
+// Collectible ids are STABLE strings anchored to a page section (`${sectionId}:0`, see collectibles.ts `Collectible`). The run deals
+// one fact per id up front with the injected rng and keeps them KEYED BY ID, so re-resolving the world mid-run (a resize or font
+// load that moves the sections, or a section that appears or disappears) can never move a fact to another collectible. N (the x/N on the end screen) is the
 // number of ids dealt at the start; a collectible that later becomes unavailable simply cannot be collected, and the run still
 // ends normally with collected < N.
 

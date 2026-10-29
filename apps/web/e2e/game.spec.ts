@@ -446,37 +446,34 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(phases[0]!.start!.h).toBeCloseTo(33, 1);
   });
 
-  test('NOTHING is drawn for platforms: the only painted pixels are the slime\'s', async ({ page }) => {
+  test('NOTHING is drawn for platforms: the only painted pixels are the slime\'s and the gems\' (no ledge, no dashed line, no stone)', async ({ page }) => {
     await play(page);
     await page.waitForTimeout(400); // the canvas draws on the 40 ms frame cadence
-    const painted = await page.evaluate(() => {
+    const stray = await page.evaluate(() => {
+      const g = (window as unknown as W).__game!;
       const c = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
       const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -1;
-      let y1 = -1;
+      const r = c.width / innerWidth;
+      const b = g.state.body;
+      // allowed: the slime's box and the gems (a gem bobs by 3 px), plus 8 px
+      const boxes = [{ x: b.x, y: b.y - scrollY, w: 48, h: 33 }, ...g.state.world.collectibles.map((k) => ({ x: k.x, y: k.y - scrollY - 3, w: k.w, h: k.h + 3 }))];
       let n = 0;
+      let stray = 0;
       for (let y = 0; y < c.height; y++) {
         for (let x = 0; x < c.width; x++) {
           if (d[(y * c.width + x) * 4 + 3]! === 0) continue;
           n++;
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
+          const px = x / r;
+          const py = y / r;
+          if (!boxes.some((k) => px >= k.x - 8 && px <= k.x + k.w + 8 && py >= k.y - 8 && py <= k.y + k.h + 8)) stray++;
         }
       }
-      return { n, x0, y0, x1, y1, ratio: c.width / innerWidth };
+      return { n, stray, stones: g.state.world.stones.length, stoneLabels: g.state.world.platforms.filter((p) => p.label === 'stone').length };
     });
-    expect(painted.n).toBeGreaterThan(100); // the slime is there
-    const s = await snap(page);
-    const r = painted.ratio;
-    // everything painted is inside the slime's box (no ledge, no dashed line, no stone anywhere on the screen)
-    expect(painted.x0 / r).toBeGreaterThanOrEqual(s.x - 8);
-    expect(painted.x1 / r).toBeLessThanOrEqual(s.x + 48 + 8);
-    expect(painted.y0 / r).toBeGreaterThanOrEqual(s.y - s.scrollY - 8);
-    expect(painted.y1 / r).toBeLessThanOrEqual(s.y - s.scrollY + 33 + 8);
+    expect(stray.n).toBeGreaterThan(100); // the slime is there
+    expect(stray.stray).toBe(0);
+    expect(stray.stones).toBe(0); // the safety net (autoStones) is off by default
+    expect(stray.stoneLabels).toBe(0);
     await shot(page, 'd33-start');
   });
 
@@ -574,27 +571,132 @@ test.describe('every visible element is a platform (D33), on the real page', () 
   });
 });
 
-test.describe('the end of the run (test hook)', () => {
-  // Collectibles are placed at runtime above the platforms (D33, round B): until then a run has none (N = 0), and the end card says nothing about facts.
-  test('a run starts with no collectibles yet (N = 0)', async ({ page }) => {
+test.describe('collectibles (D33, round B): one per content section, placed at runtime', () => {
+  type Gem = { id: string; x: number; y: number; w: number; h: number };
+  const gems = (page: Page) => page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles as Gem[]);
+  const facts = (page: Page) => page.evaluate(() => (window as unknown as W).__game!.state.run.facts);
+  /** Puts the slime on a gem (it falls from there; the first physics step overlaps it) and waits for it to count. */
+  const grab = async (page: Page, id: string) => {
+    const c = (await gems(page)).find((g) => g.id === id)!;
+    await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x - 12, k.y - 5), c);
+    await expect.poll(async () => (await snap(page)).collected, { timeout: 4000 }).toBeGreaterThan(0);
+  };
+
+  test('the fixture page has one collectible per section, anchored to it (`${id}:0`), above a platform inside the column; N = 4', async ({ page }) => {
     await play(page);
-    expect(await page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles.length)).toBe(0);
-    expect((await snap(page)).total).toBe(0);
+    const list = await gems(page);
+    expect(list.map((g) => g.id)).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect((await snap(page)).total).toBe(4);
+    for (const g of list) {
+      const section = await page.evaluate((id) => {
+        const r = document.getElementById(id)!.getBoundingClientRect();
+        return { top: r.top + scrollY, bottom: r.bottom + scrollY };
+      }, g.id.split(':')[0]!);
+      expect(g.y, `${g.id} is above its section's platform near the top`).toBeGreaterThan(section.top - 160);
+      expect(g.y, `${g.id}`).toBeLessThan(section.top + 120);
+      const platform = await page.evaluate((k) => {
+        const w = (window as unknown as W).__game!.state.world;
+        return w.platforms.find((p) => k.x >= p.x - 1e-6 && k.x + k.w <= p.x + p.w + 1e-6 && p.y - (k.y + k.h) > 100 && p.y - (k.y + k.h) <= 121) ?? null;
+      }, g);
+      expect(platform, `${g.id} floats about one jump above a platform, inside its ink extent`).not.toBeNull();
+    }
   });
 
-  test('finishing: input locks, the end card shows time and best (no facts line while N = 0), focus lands on "play again", the contact links flash', async ({ page }) => {
+  test('a gem is drawn where the world says it is, and disappears once collected', async ({ page }) => {
+    await play(page);
+    const c = (await gems(page))[0]!;
+    // stand next to it (not on it): the camera follows the slime and the gem is on screen
+    await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 120, k.y + 100), c);
+    await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const painted = () =>
+      page.evaluate((k) => {
+        const cv = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
+        const r = cv.width / innerWidth;
+        const d = cv.getContext('2d')!.getImageData(Math.round(k.x * r), Math.round((k.y - scrollY - 4) * r), Math.round(k.w * r), Math.round((k.h + 8) * r)).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]! > 0) n++;
+        return n;
+      }, c);
+    await expect.poll(painted).toBeGreaterThan(20);
+    await shot(page, 'gem-visible');
+    await grab(page, c.id);
+    await expect.poll(painted).toBe(0);
+  });
+
+  test('collecting one shows its fun fact once (toast + live region); standing in it again changes nothing', async ({ page }) => {
+    await play(page);
+    const fact = (await facts(page))['skills:0']!;
+    await grab(page, 'skills:0');
+    const toast = page.locator('.game-toast');
+    await expect(toast).toHaveText(fact);
+    await expect(liveRegion(page)).toContainText(fact);
+    await shot(page, 'toast-' + (await page.evaluate(() => document.documentElement.dataset['theme'] ?? 'light')));
+    const c = (await gems(page)).find((g) => g.id === 'skills:0')!;
+    await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x - 12, k.y - 5), c);
+    await page.waitForTimeout(300);
+    expect((await snap(page)).collected).toBe(1);
+    await expect(toast).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as W).__game!.state.run.collected)).toEqual(['skills:0']);
+  });
+
+  test('the end card shows x/N matching the placed collectibles, lists the found facts; play again restarts with N collectibles again and no stone', async ({ page }) => {
+    await play(page);
+    const dealt = await facts(page);
+    await grab(page, 'experience:0');
+    await grab(page, 'contact:0');
+    await expect.poll(async () => (await snap(page)).collected).toBe(2);
+    await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+    const card = page.getByRole('region', { name: 'you made it' });
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await expect(card).toContainText('facts found');
+    await expect(card.locator('dd').nth(0)).toHaveText('2/4');
+    await expect(card.getByRole('listitem')).toHaveText([dealt['experience:0']!, dealt['contact:0']!]);
+    await expect(liveRegion(page)).toContainText('You found 2 of 4 facts in');
+    await shot(page, 'end-card-facts-' + (await page.evaluate(() => document.documentElement.dataset['theme'] ?? 'light')));
+    await card.getByRole('button', { name: 'play again' }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(async () => (await snap(page)).phase).toBe('playing');
+    expect((await snap(page)).collected).toBe(0);
+    expect((await gems(page)).map((g) => g.id)).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect((await snap(page)).total).toBe(4);
+    expect(await page.evaluate(() => (window as unknown as W).__game!.state.world.stones.length)).toBe(0);
+  });
+
+  test('a page without content sections has N = 0: no gems, the end card has no facts line and says only the time', async ({ page }) => {
+    await play(page);
+    await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+    const card = page.getByRole('region', { name: 'you made it' });
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await expect(card).toContainText('facts found'); // N = 4 on this page, nothing found: 0/4
+    await page.evaluate(() => {
+      for (const id of ['experience', 'skills', 'projects', 'contact']) document.getElementById(id)!.id = `gone-${id}`;
+    });
+    await card.getByRole('button', { name: 'play again' }).click(); // a restart measures the page again
+    await expect.poll(async () => (await snap(page)).phase).toBe('playing');
+    expect(await gems(page)).toEqual([]);
+    expect((await snap(page)).total).toBe(0);
+    await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await expect(card).not.toContainText('facts found');
+    await expect(card.getByRole('listitem')).toHaveCount(0);
+    await expect(liveRegion(page)).toContainText('Cleared. Your time was');
+  });
+});
+
+test.describe('the end of the run (test hook)', () => {
+  test('finishing: input locks, the end card shows facts (0/4), time and best, focus lands on "play again", the contact links flash', async ({ page }) => {
     await play(page);
     await page.evaluate(() => (window as unknown as W).__game!.finishNow());
     await expect.poll(async () => (await snap(page)).phase).toMatch(/entering|fireworks|cleared/);
     await shot(page, 'castle-enter');
     const card = page.getByRole('region', { name: 'you made it' });
     await expect(card).toBeVisible({ timeout: 8000 });
-    await expect(card).not.toContainText('facts found');
-    await expect(card.locator('dd').nth(0)).toHaveText(/^\d+\.\d s$/);
-    await expect(card.locator('dd').nth(1)).toContainText(/\d+\.\d s/);
+    await expect(card.locator('dd').nth(0)).toHaveText('0/4');
+    await expect(card.locator('dd').nth(1)).toHaveText(/^\d+\.\d s$/);
+    await expect(card.locator('dd').nth(2)).toContainText(/\d+\.\d s/);
     await expect(card.getByRole('listitem')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'play again' })).toBeFocused();
-    await expect(liveRegion(page)).toContainText('Cleared. Your time was');
+    await expect(liveRegion(page)).toContainText('Cleared. You found 0 of 4 facts in');
     await expect(page.locator('#contact')).toHaveAttribute('data-game-flash', '');
     expect(await page.locator('#contact a').first().evaluate((a) => getComputedStyle(a).animationName)).toBe('game-flash');
     await shot(page, 'end-card');
@@ -733,6 +835,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
       // the contact flash is three stepped colour changes (3 x 480 ms): let it end, so axe never samples a half-way colour
       await page.waitForFunction(() => document.getAnimations().every((an) => an.playState === 'finished' || an.effect?.getTiming().iterations === Infinity));
       await shot(page, `end-${colorScheme}`);
+      expect(names(await axe(page))).toEqual([]);
+    });
+
+    test('a gem, its toast and the end card with found facts read in this theme and pass axe', async ({ page }) => {
+      await play(page);
+      const gem = await page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles.find((g) => g.id === 'experience:0')!);
+      await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 90, k.y + 60), gem);
+      await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await page.waitForTimeout(300);
+      await shot(page, `gem-${colorScheme}`);
+      await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x - 12, k.y - 5), gem);
+      await expect(page.locator('.game-toast')).toBeVisible();
+      await page.waitForTimeout(250);
+      await shot(page, `toast-${colorScheme}`);
+      await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+      const card = page.getByRole('region', { name: 'you made it' });
+      await expect(card).toBeVisible({ timeout: 8000 });
+      await expect(card.locator('dd').nth(0)).toHaveText('1/4');
+      await page.waitForFunction(() => document.getAnimations().every((an) => an.playState === 'finished' || an.effect?.getTiming().iterations === Infinity));
+      await shot(page, `end-facts-${colorScheme}`);
       expect(names(await axe(page))).toEqual([]);
     });
 

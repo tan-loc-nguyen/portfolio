@@ -42,9 +42,13 @@ CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev
 CORPUS_SOURCE=fixtures pnpm -F @portfolio/web build          # prerendered site in apps/web/build/client
 pnpm -F @portfolio/web preview                               # serve that build
 pnpm -F @portfolio/web size                                  # gzipped initial JS of index.html vs the 130 KB budget (after a build)
+pnpm -F @portfolio/web game:measure                          # regenerate the game's layout fixtures from the built fixtures page (game:measure:check: fail when stale)
+pnpm -F @portfolio/web game:report [--strict]                # the game's gap report (below)
 pnpm exec playwright install chromium                        # once (from apps/web, or `pnpm -F @portfolio/web exec ...`)
 pnpm e2e                                                     # builds with CORPUS_SOURCE=fixtures, serves it, runs Playwright + axe
 ```
+
+The slime game (D33) uses the page itself as its level: every visible element is a platform at its ink bounds, and one collectible per content section floats about one jump above a platform near the top of that section (placed at runtime from the measured page, id `<section>:0`). Nothing is drawn for platforms, and the automatic stepping stones (`ensureClimbable`) are **off** (`createGame(..., { autoStones: true })` turns them on). `pnpm -F @portfolio/web game:report` is the tool for designing stones once the content is final: it builds the fixtures page (or, with `--url <served page>`, uses one that is already served), loads it at 768, 1024 and 1440 px (and 1024/1440 with the chat panel open), builds the game's world from each measurement exactly as the game does, and prints (a) the platform count, (b) every empty space where climbing back is impossible (a platform with nothing within 0.8 jump heights above it: section id, element text, page y, the rise to the nearest platform above), and (c) every collectible with whether real jump physics can reach it from the start. It exits 0 (informational); with `--strict` it exits 1 when any collectible is unreachable. The logic is `app/game/gapReport.ts` (pure, unit tested).
 
 Environment variables (names only in `.env.example`; real values never in the repo):
 
