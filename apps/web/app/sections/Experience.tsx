@@ -1,10 +1,12 @@
 import { formatDateRange } from '../content/format';
 import type { ExperienceFm } from '../content/types';
+import { GroundLine } from '../ui/ground-line';
 import { SectionHeading } from './SectionHeading';
 
 export function Experience({ items }: { items: ExperienceFm[] }) {
   return (
     <section id="experience" aria-labelledby="experience-title" className="ground-top py-14 sm:py-20">
+      <GroundLine />
       <SectionHeading id="experience-title">experience</SectionHeading>
       <ol className="m-0 mt-10 list-none space-y-12 p-0">
         {items.map((job) => (

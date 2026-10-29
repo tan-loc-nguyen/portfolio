@@ -4,10 +4,8 @@ import { openStore } from '../chat/openStore';
 import { DESKTOP_QUERY } from '../chat/mode';
 import { parseLength, type GameHost, type PageMeasure } from './controller';
 import { createPaletteCache, type canvasSize } from './render';
-import { GAME_UI_SELECTOR, PLATFORM_SELECTOR } from './selectors';
-import { pageRect, type MeasuredRect } from './platforms';
-
-const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'contact'] as const;
+import { pageRect } from './platforms';
+import { ANCHOR_IDS, collectPlatformSamples, START_SELECTOR } from './visibleThings';
 
 /** Where the desktop chat panel's left edge is, in page coordinates, or null (closed, or the mobile sheet). The panel slides in with a transform: its layout width is what counts. */
 function panelLeft(scrollX: number): number | null {
@@ -21,15 +19,15 @@ function panelLeft(scrollX: number): number | null {
 /** One measurement of the page, in PAGE coordinates (viewport box + scroll). The ONLY place the game reads layout; never called from the frame loop. */
 export function measureDom(): PageMeasure {
   const scroll = { x: window.scrollX, y: window.scrollY };
-  const elements: MeasuredRect[] = [];
-  for (const el of document.querySelectorAll(PLATFORM_SELECTOR)) {
-    elements.push({ ...pageRect(el.getBoundingClientRect(), scroll), excluded: el.closest(GAME_UI_SELECTOR) !== null });
-  }
+  const elements = collectPlatformSamples(document);
   const anchors: PageMeasure['measured']['anchors'] = {};
   for (const id of ANCHOR_IDS) {
     const el = document.getElementById(id);
     if (el) anchors[id] = pageRect(el.getBoundingClientRect(), scroll);
   }
+  // The idle slime button: the visible element the run starts on (a platform like any other).
+  const start = document.querySelector(START_SELECTOR);
+  if (start) anchors['start'] = pageRect(start.getBoundingClientRect(), scroll);
   const footer = document.querySelector('footer');
   if (footer) anchors['footer'] = pageRect(footer.getBoundingClientRect(), scroll);
   const main = document.querySelector('main');

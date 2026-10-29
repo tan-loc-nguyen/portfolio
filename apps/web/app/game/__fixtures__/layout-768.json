@@ -47,6 +47,12 @@
    "w": 704,
    "h": 371
   },
+  "start": {
+   "x": 672,
+   "y": 725,
+   "w": 48,
+   "h": 40
+  },
   "footer": {
    "x": 32,
    "y": 2818,
@@ -56,466 +62,607 @@
  },
  "elements": [
   {
-   "x": 218,
-   "y": 4,
-   "w": 112,
-   "h": 48,
-   "excluded": true
+   "x": 32,
+   "y": 176,
+   "w": 238,
+   "h": 91,
+   "kind": "text",
+   "tag": "h1",
+   "label": "Alex"
   },
   {
-   "x": 342,
-   "y": 4,
-   "w": 74,
-   "h": 48,
-   "excluded": true
-  },
-  {
-   "x": 428,
-   "y": 4,
-   "w": 93,
-   "h": 48,
-   "excluded": true
-  },
-  {
-   "x": 533,
-   "y": 4,
-   "w": 83,
-   "h": 48,
-   "excluded": true
+   "x": 270,
+   "y": 176,
+   "w": 333,
+   "h": 91,
+   "kind": "text",
+   "tag": "span",
+   "label": "Example"
   },
   {
    "x": 32,
-   "y": 154,
-   "w": 704,
-   "h": 107,
-   "excluded": false
+   "y": 292,
+   "w": 440,
+   "h": 57,
+   "kind": "text",
+   "tag": "p",
+   "label": "Full-stack engineer who likes boring, reliable systems"
   },
   {
    "x": 32,
-   "y": 285,
-   "w": 516,
-   "h": 64,
-   "excluded": false
-  },
-  {
-   "x": 32,
-   "y": 381,
+   "y": 388,
    "w": 121,
-   "h": 26,
-   "excluded": false
+   "h": 16,
+   "kind": "text",
+   "tag": "a",
+   "label": "Resume (PDF)"
   },
   {
    "x": 177,
-   "y": 381,
+   "y": 387,
    "w": 61,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "GitHub"
   },
   {
    "x": 262,
-   "y": 381,
+   "y": 387,
    "w": 81,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "LinkedIn"
   },
   {
    "x": 367,
-   "y": 381,
+   "y": 387,
    "w": 51,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "Email"
   },
   {
-   "x": 51,
-   "y": 522,
-   "w": 1,
-   "h": 1,
-   "excluded": false
+   "x": 52,
+   "y": 523,
+   "w": 664,
+   "h": 48,
+   "kind": "box",
+   "tag": "button",
+   "label": ">ask anything about Alex's workask"
   },
   {
    "x": 52,
    "y": 587,
    "w": 413,
    "h": 40,
-   "excluded": false
+   "kind": "box",
+   "tag": "button",
+   "label": "What did Alex do on the Wishlists migration?"
   },
   {
    "x": 52,
    "y": 637,
    "w": 343,
    "h": 40,
-   "excluded": false
+   "kind": "box",
+   "tag": "button",
+   "label": "What kind of work does Alex do best?"
   },
   {
    "x": 405,
    "y": 637,
    "w": 298,
    "h": 40,
-   "excluded": false
+   "kind": "box",
+   "tag": "button",
+   "label": "Where is Alex less experienced?"
   },
   {
    "x": 52,
-   "y": 691,
-   "w": 664,
-   "h": 22,
-   "excluded": false
-  },
-  {
-   "x": 0,
-   "y": 0,
-   "w": 0,
-   "h": 0,
-   "excluded": false
+   "y": 697,
+   "w": 611,
+   "h": 14,
+   "kind": "text",
+   "tag": "p",
+   "label": "Answers come only from Alex's resume and project notes, with"
   },
   {
    "x": 32,
-   "y": 941,
+   "y": 762,
    "w": 704,
-   "h": 48,
-   "excluded": false
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
   },
   {
-   "x": 32,
-   "y": 1029,
-   "w": 704,
-   "h": 158,
-   "excluded": false
-  },
-  {
-   "x": 32,
-   "y": 1029,
-   "w": 176,
-   "h": 158,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1029,
-   "w": 496,
+   "x": 672,
+   "y": 725,
+   "w": 48,
    "h": 40,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1073,
-   "w": 496,
-   "h": 26,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1111,
-   "w": 496,
-   "h": 77,
-   "excluded": false
+   "kind": "box",
+   "tag": "button",
+   "label": "Start the slime game (keyboard required)"
   },
   {
    "x": 32,
-   "y": 1236,
+   "y": 861,
    "w": 704,
-   "h": 133,
-   "excluded": false
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
+  },
+  {
+   "x": 70,
+   "y": 952,
+   "w": 192,
+   "h": 37,
+   "kind": "text",
+   "tag": "h2",
+   "label": "experience"
   },
   {
    "x": 32,
-   "y": 1236,
-   "w": 176,
-   "h": 133,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1236,
-   "w": 496,
-   "h": 40,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1280,
-   "w": 496,
-   "h": 26,
-   "excluded": false
-  },
-  {
-   "x": 240,
-   "y": 1317,
-   "w": 496,
-   "h": 51,
-   "excluded": false
+   "y": 952,
+   "w": 19,
+   "h": 37,
+   "kind": "text",
+   "tag": "span",
+   "label": ">"
   },
   {
    "x": 32,
-   "y": 1528,
+   "y": 1043,
+   "w": 159,
+   "h": 14,
+   "kind": "text",
+   "tag": "p",
+   "label": "Jan 2023 – present"
+  },
+  {
+   "x": 240,
+   "y": 1040,
+   "w": 58,
+   "h": 27,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Acme"
+  },
+  {
+   "x": 240,
+   "y": 1079,
+   "w": 243,
+   "h": 17,
+   "kind": "text",
+   "tag": "p",
+   "label": "Senior Software Engineer"
+  },
+  {
+   "x": 240,
+   "y": 1117,
+   "w": 496,
+   "h": 68,
+   "kind": "text",
+   "tag": "p",
+   "label": "Led the Wishlists migration and owns the shopper-facing save"
+  },
+  {
+   "x": 32,
+   "y": 1249,
+   "w": 168,
+   "h": 14,
+   "kind": "text",
+   "tag": "p",
+   "label": "Mar 2019 – Dec 2022"
+  },
+  {
+   "x": 240,
+   "y": 1246,
+   "w": 86,
+   "h": 27,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Globex"
+  },
+  {
+   "x": 240,
+   "y": 1285,
+   "w": 172,
+   "h": 17,
+   "kind": "text",
+   "tag": "p",
+   "label": "Software Engineer"
+  },
+  {
+   "x": 240,
+   "y": 1324,
+   "w": 475,
+   "h": 42,
+   "kind": "text",
+   "tag": "p",
+   "label": "Built dispatcher tools for a logistics SaaS and made the bui"
+  },
+  {
+   "x": 32,
+   "y": 1448,
    "w": 704,
-   "h": 48,
-   "excluded": false
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
+  },
+  {
+   "x": 70,
+   "y": 1539,
+   "w": 115,
+   "h": 37,
+   "kind": "text",
+   "tag": "h2",
+   "label": "skills"
   },
   {
    "x": 32,
-   "y": 1616,
-   "w": 332,
-   "h": 36,
-   "excluded": false
+   "y": 1539,
+   "w": 19,
+   "h": 37,
+   "kind": "text",
+   "tag": "span",
+   "label": ">"
+  },
+  {
+   "x": 32,
+   "y": 1626,
+   "w": 108,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Languages"
   },
   {
    "x": 32,
    "y": 1664,
    "w": 110,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "TypeScript"
   },
   {
    "x": 150,
    "y": 1664,
    "w": 110,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "JavaScript"
   },
   {
    "x": 269,
    "y": 1664,
    "w": 49,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "SQL"
   },
   {
    "x": 32,
    "y": 1698,
    "w": 226,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Python (scripting only)"
   },
   {
    "x": 404,
-   "y": 1616,
-   "w": 332,
-   "h": 36,
-   "excluded": false
+   "y": 1626,
+   "w": 96,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Frontend"
   },
   {
    "x": 404,
    "y": 1664,
    "w": 66,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "React"
   },
   {
    "x": 478,
    "y": 1664,
    "w": 128,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "React Router"
   },
   {
    "x": 404,
    "y": 1698,
    "w": 270,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "CSS and accessibility basics"
   },
   {
    "x": 404,
    "y": 1732,
    "w": 208,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Vitest and Playwright"
   },
   {
    "x": 32,
-   "y": 1794,
-   "w": 332,
-   "h": 36,
-   "excluded": false
+   "y": 1804,
+   "w": 192,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Backend and data"
   },
   {
    "x": 32,
    "y": 1842,
    "w": 84,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Node.js"
   },
   {
    "x": 124,
    "y": 1842,
    "w": 110,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "PostgreSQL"
   },
   {
    "x": 242,
    "y": 1842,
    "w": 66,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Redis"
   },
   {
    "x": 32,
    "y": 1876,
    "w": 155,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "REST API design"
   },
   {
    "x": 404,
-   "y": 1794,
-   "w": 332,
-   "h": 36,
-   "excluded": false
+   "y": 1804,
+   "w": 168,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Infrastructure"
   },
   {
    "x": 404,
    "y": 1842,
    "w": 75,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Docker"
   },
   {
    "x": 487,
    "y": 1842,
    "w": 146,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "AWS (ECS, RDS)"
   },
   {
    "x": 404,
    "y": 1876,
    "w": 102,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Terraform"
   },
   {
    "x": 514,
    "y": 1876,
    "w": 146,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "GitHub Actions"
   },
   {
    "x": 32,
-   "y": 2062,
+   "y": 1982,
    "w": 704,
-   "h": 48,
-   "excluded": false
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
+  },
+  {
+   "x": 70,
+   "y": 2073,
+   "w": 154,
+   "h": 37,
+   "kind": "text",
+   "tag": "h2",
+   "label": "projects"
   },
   {
    "x": 32,
-   "y": 2150,
-   "w": 704,
-   "h": 216,
-   "excluded": false
+   "y": 2073,
+   "w": 19,
+   "h": 37,
+   "kind": "text",
+   "tag": "span",
+   "label": ">"
   },
   {
    "x": 32,
-   "y": 2150,
-   "w": 704,
-   "h": 40,
-   "excluded": false
+   "y": 2161,
+   "w": 245,
+   "h": 27,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Wishlists service"
   },
   {
    "x": 32,
-   "y": 2202,
-   "w": 627,
-   "h": 77,
-   "excluded": false
+   "y": 2209,
+   "w": 607,
+   "h": 68,
+   "kind": "text",
+   "tag": "p",
+   "label": "A standalone service that lets shoppers save and share lists"
   },
   {
    "x": 32,
    "y": 2295,
    "w": 110,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "TypeScript"
   },
   {
    "x": 150,
    "y": 2295,
    "w": 84,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Node.js"
   },
   {
    "x": 242,
    "y": 2295,
    "w": 110,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "PostgreSQL"
   },
   {
    "x": 361,
    "y": 2295,
    "w": 75,
    "h": 26,
-   "excluded": false
+   "kind": "box",
+   "tag": "li",
+   "label": "Docker"
   },
   {
    "x": 32,
-   "y": 2341,
+   "y": 2347,
    "w": 121,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "Live project"
   },
   {
    "x": 177,
-   "y": 2341,
+   "y": 2348,
    "w": 111,
-   "h": 26,
-   "excluded": false
+   "h": 16,
+   "kind": "text",
+   "tag": "a",
+   "label": "Source code"
   },
   {
    "x": 32,
-   "y": 2527,
+   "y": 2447,
    "w": 704,
-   "h": 48,
-   "excluded": false
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
+  },
+  {
+   "x": 70,
+   "y": 2538,
+   "w": 134,
+   "h": 37,
+   "kind": "text",
+   "tag": "h2",
+   "label": "contact"
   },
   {
    "x": 32,
-   "y": 2599,
-   "w": 526,
-   "h": 26,
-   "excluded": false
+   "y": 2538,
+   "w": 19,
+   "h": 37,
+   "kind": "text",
+   "tag": "span",
+   "label": ">"
   },
   {
    "x": 32,
-   "y": 2648,
-   "w": 704,
-   "h": 40,
-   "excluded": false
+   "y": 2605,
+   "w": 405,
+   "h": 16,
+   "kind": "text",
+   "tag": "p",
+   "label": "Email is the quickest way to reach Alex ."
+  },
+  {
+   "x": 48,
+   "y": 2662,
+   "w": 162,
+   "h": 16,
+   "kind": "text",
+   "tag": "a",
+   "label": "alex@example.com"
   },
   {
    "x": 32,
-   "y": 2712,
+   "y": 2718,
    "w": 61,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "GitHub"
   },
   {
    "x": 117,
-   "y": 2712,
+   "y": 2718,
    "w": 81,
-   "h": 26,
-   "excluded": false
+   "h": 17,
+   "kind": "text",
+   "tag": "a",
+   "label": "LinkedIn"
   },
   {
    "x": 222,
-   "y": 2712,
+   "y": 2719,
    "w": 121,
-   "h": 26,
-   "excluded": false
-  },
-  {
-   "x": 32,
-   "y": 2850,
-   "w": 549,
-   "h": 40,
-   "excluded": true
-  },
-  {
-   "x": 32,
-   "y": 2898,
-   "w": 704,
-   "h": 40,
-   "excluded": true
+   "h": 16,
+   "kind": "text",
+   "tag": "a",
+   "label": "Resume (PDF)"
   }
  ]
 }

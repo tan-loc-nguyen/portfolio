@@ -8,7 +8,7 @@ export type LayoutLike = {
   pageHeight: number;
   content: { x: number; w: number };
   anchors: Record<string, R>;
-  elements: (R & { excluded: boolean })[];
+  elements: (R & { label: string })[];
 };
 
 /** Rect values may differ by this many px (rounding, sub-pixel text layout) before a fixture counts as stale. */
@@ -50,7 +50,7 @@ export function compareLayouts(committed: LayoutLike, fresh: LayoutLike, toleran
     committed.elements.forEach((a, i) => {
       const b = fresh.elements[i]!;
       rect(`elements[${i}]`, a, b);
-      exact(`elements[${i}].excluded`, a.excluded, b.excluded);
+      exact(`elements[${i}].label`, a.label, b.label);
     });
   }
   if (out.length <= maxMessages) return out;

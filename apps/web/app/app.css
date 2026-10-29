@@ -121,16 +121,17 @@
     }
   }
 
-  /* D5 pixel ground line between sections: a dashed 3px rule, drawn with hard colour stops (no blur, no boxes). */
+  /* D5 pixel ground line between sections: a dashed 3px rule, drawn with hard colour stops (no blur, no boxes). It is a real
+     element (<GroundLine />, ui/ground-line.tsx), marked as a platform for the game (D33), not a pseudo-element. */
   .ground-top {
     position: relative;
   }
 
-  .ground-top::before {
-    content: '';
+  .ground-line {
     position: absolute;
     inset: 0 0 auto;
     height: var(--px);
     background: repeating-linear-gradient(90deg, var(--line) 0 12px, transparent 12px 15px);
+    pointer-events: none;
   }
 }

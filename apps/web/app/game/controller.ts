@@ -9,11 +9,9 @@
 // runs, the tab is visible and the run is not cleared: there is no idle loop.
 import { cameraStep } from './camera';
 import { advance, SLIME, STEP_MS, type Body, type Input, type Rect } from './physics';
-import { nextSetIndex, PLACEMENT_SETS, resolveSet } from './placementSets';
-import { reachesCastle, resnap, startLedge } from './platforms';
+import { reachesCastle, resnap } from './platforms';
 import { canvasSize, drawScene, flipForFacing, slimeFrame, type Ctx2D, type Palette, type Scene } from './render';
 import { bestTime, collect, ENTER_MS, foundFacts, reachCastle, runMs, startRun, tickEnding, type RunState } from './run';
-import { ensureClimbable } from './safetyNet';
 import { buildWorld, type Measured, type World } from './world';
 
 /** What a measurement returns: the page geometry in page coordinates plus the viewport. */
@@ -58,15 +56,12 @@ export type GameHooks = {
   onSlime?(x: number, y: number): void;
   /** Esc: the owner of the game tears it down (and calls `stop`). */
   onExit?(): void;
-  /** `ensureClimbable` could not make the page climbable (log in dev only). */
-  onUnclimbable?(): void;
 };
 
 export type GameState = {
   running: boolean;
   body: Body;
   world: World;
-  setId: string;
   run: RunState;
   /** The slime has walked into the castle (hidden). */
   inside: boolean;
@@ -129,8 +124,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
   const state: GameState = {
     running: false,
     body: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 },
-    world: { platforms: [], collectibles: [], bounds: { minX: 0, maxX: 0, floorY: 0 }, castle: empty, start: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 } },
-    setId: 'A',
+    world: { platforms: [], collectibles: [], bounds: { minX: 0, maxX: 0, floorY: 0 }, castle: empty, start: { x: 0, y: 0, vx: 0, vy: 0, onGround: true, dropping: 0 }, startPlatform: null },
     run: { phase: 'playing', collected: [], facts: {}, startedAt: 0 },
     inside: false,
     summary: null,
@@ -139,9 +133,6 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     topInset: 0,
   };
 
-  let setIndex = 0;
-  let ledges: Rect[] = [];
-  let textLedges: Rect[] = [];
   let rafId = 0;
   let last = 0;
   let acc = 0;
@@ -166,9 +157,6 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     viewW: 0,
     viewH: 0,
     clipTop: 0,
-    ledges: [],
-    textLedges: [],
-    floor: null,
     collectibles: [],
     collected: [],
     castle: null,
@@ -186,17 +174,9 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     latch = false;
   };
 
-  /** Measure the page and rebuild the world for the current set. Throws when the page has no ask/footer anchors. */
+  /** Rebuild the world from a measurement. Throws when the page has no footer or start spot. */
   function rebuild(m: PageMeasure): void {
-    const built = buildWorld(PLACEMENT_SETS[setIndex]!, m.measured);
-    const safe = ensureClimbable({ platforms: built.platforms, collectibles: built.collectibles, bounds: built.bounds });
-    if (!safe.climbable) hooks.onUnclimbable?.();
-    state.world = { ...built, platforms: safe.platforms, collectibles: safe.collectibles };
-    const ask = m.measured.anchors['ask']!;
-    const stones = resolveSet(PLACEMENT_SETS[setIndex]!, m.measured.anchors, m.measured.content).platforms;
-    ledges = [startLedge(ask), ...stones, ...safe.added];
-    // buildWorld's order is: the page's text blocks, the start ledge, the set's stones. The text blocks are drawn as thin lines.
-    textLedges = built.platforms.slice(0, built.platforms.length - 1 - stones.length);
+    state.world = buildWorld(m.measured);
     state.view = m.viewport;
     state.maxScrollY = m.maxScrollY;
     state.topInset = m.topInset;
@@ -208,9 +188,9 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
   /** Re-measure (resize, fonts, panel): rebuild the world and put a standing slime back on a platform (physics cannot repair a moved layout). */
   function remeasure(): void {
     if (!state.running) return;
-    // The ask section collapses when the chat opens, which moves the start ledge UP. A slime standing on it stays on it (it would
-    // otherwise be "below" the new ledge and fall to the next text block, 150 px away).
-    const was = ledges[0];
+    // The ask section collapses when the chat opens, which moves the idle slime button (the start platform) UP. A slime standing on it
+    // stays on it (it would otherwise be "below" the new platform and fall to the next element, far below).
+    const was = state.world.startPlatform;
     const b0 = state.body;
     const onStart = !!was && b0.onGround && Math.abs(b0.y + SLIME.h - was.y) < 1.5;
     try {
@@ -219,17 +199,16 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
       return; // anchors missing for a moment (page re-rendering): keep the old world
     }
     const b = state.body;
-    if (onStart && ledges[0]) {
+    const now = state.world.startPlatform;
+    if (onStart && now) {
       const { bounds } = state.world;
       const x = Math.min(Math.max(b.x, bounds.minX), Math.max(bounds.minX, bounds.maxX - SLIME.w));
-      state.body = { x, y: ledges[0].y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0, ...(b.jumpHeld === undefined ? {} : { jumpHeld: b.jumpHeld }) };
+      state.body = { x, y: now.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0, ...(b.jumpHeld === undefined ? {} : { jumpHeld: b.jumpHeld }) };
     } else if (b.onGround || b.y + SLIME.h > state.world.bounds.floorY) state.body = resnap(b, state.world.platforms, state.world.bounds);
     if (state.run.phase === 'cleared') drawNow(host.now());
   }
 
   function newRun(now: number): boolean {
-    setIndex = nextSetIndex(host.storage());
-    state.setId = PLACEMENT_SETS[setIndex]!.id;
     try {
       rebuild(host.measure());
     } catch {
@@ -345,9 +324,6 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     scene.viewW = state.view.w;
     scene.viewH = state.view.h;
     scene.clipTop = state.topInset;
-    scene.ledges = ledges;
-    scene.textLedges = textLedges;
-    scene.floor = { x: state.world.bounds.minX, y: state.world.bounds.floorY, w: state.world.bounds.maxX - state.world.bounds.minX, h: 10 };
     scene.collectibles = state.world.collectibles;
     scene.collected = state.run.collected;
     scene.castle = state.world.castle;
@@ -493,7 +469,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     clearKeys();
   }
 
-  /** "play again": a fresh measurement, the NEXT placement set, a new run. */
+  /** "play again": a fresh measurement and a new run. */
   function restart(): void {
     if (!state.running) return;
     cancel();

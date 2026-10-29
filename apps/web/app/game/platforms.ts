@@ -1,12 +1,7 @@
-// DOM platforms and the pure geometry around them (Task 9.2, D31). No DOM access here: 9.4 queries the DOM
-// (PLATFORM_SELECTOR, GAME_UI_SELECTOR) and passes plain numbers in. Page coordinates, y down.
+// The pure geometry around the platforms (Task 9.2, D31/D33). No DOM access here: what IS a platform is decided by
+// visibleThings.ts (the one source of truth, shared with the fixture generator); domHost.ts measures the DOM and passes plain
+// numbers in. Page coordinates, y down.
 import { JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, type Body, type Bounds, type Rect } from './physics';
-
-export { GAME_UI_SELECTOR, PLATFORM_SELECTOR } from './selectors';
-
-/** Gazi-like filters (D31): narrower than this cannot be stood on, taller is a container rather than a line of text. */
-export const MIN_PLATFORM_W = 60;
-export const MAX_PLATFORM_H = 100;
 
 /** The 0.8 safety factor of D31's design rule: the largest rise between platforms. */
 export const CLIMB_FRACTION = 0.8;
@@ -15,24 +10,12 @@ export const CLIMB_NEAR_PX = 80;
 /** A platform must be at least this much higher to count as "above". */
 const MIN_RISE_PX = 1;
 
-export type MeasuredRect = Rect & { excluded: boolean };
-
-export function filterPlatforms(rects: MeasuredRect[]): Rect[] {
-  return rects.filter((r) => !r.excluded && r.w >= MIN_PLATFORM_W && r.h <= MAX_PLATFORM_H).map(({ x, y, w, h }) => ({ x, y, w, h }));
-}
-
 /** A getBoundingClientRect-like box, in viewport coordinates. */
 export type ClientBox = { left: number; top: number; width: number; height: number };
-export type ElementSample = { rect: ClientBox; excluded: boolean };
 
 /** Viewport box -> page rect (adds the scroll offsets). */
 export function pageRect(box: ClientBox, scroll: { x: number; y: number }): Rect {
   return { x: box.left + scroll.x, y: box.top + scroll.y, w: box.width, h: box.height };
-}
-
-/** The pure half of measuring (the DOM query is 9.4's): element boxes + scroll -> filtered platforms in page coordinates. */
-export function measurePlatforms(samples: ElementSample[], scroll: { x: number; y: number }): Rect[] {
-  return filterPlatforms(samples.map((s) => ({ ...pageRect(s.rect, scroll), excluded: s.excluded })));
 }
 
 /** Horizontal limits of the slime's box: the content column, and the chat panel's left edge when the panel is open (D4). */
@@ -61,17 +44,12 @@ export function reachesCastle(body: Body, castle: Rect): boolean {
   return cx >= castle.x && cx <= castle.x + castle.w && body.y + SLIME.h > castle.y && body.y < castle.y + castle.h;
 }
 
-export const LEDGE_H = 10;
-
-/** The "ground line at the bottom of the ask section" (D31) as a platform spanning the section, so the idle slime has something to stand on. */
-export function startLedge(ask: Rect): Rect {
-  return { x: ask.x, y: ask.y + ask.h, w: ask.w, h: LEDGE_H };
-}
-
-/** Where a run starts: standing on the start ledge near the right end of the ask section. */
-export function startBody(ask: Rect): Body {
-  const x = Math.max(ask.x, ask.x + ask.w - SLIME.w - 16);
-  return { x, y: ask.y + ask.h - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0 };
+/**
+ * Where a run starts (D33): standing on top of `on`, centred on it. `on` is the idle slime button in the ask section, a visible
+ * element and so a platform like any other; no invisible ledge.
+ */
+export function startBody(on: Rect): Body {
+  return { x: on.x + (on.w - SLIME.w) / 2, y: on.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0 };
 }
 
 const xGap = (a: Rect, b: Rect) => Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));

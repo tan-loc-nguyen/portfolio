@@ -11,6 +11,8 @@ export type GameTestHook = {
   finishNow(): void;
   /** Put the slime at (x, y) in page coordinates, at rest in the air. */
   teleport(x: number, y: number): void;
+  /** Measure the page again right now (after the test changed the DOM): rebuilds `state.world`. */
+  remeasure(): void;
 };
 
 declare global {
@@ -29,6 +31,7 @@ export function installTestHook(game: GameController): () => void {
     teleport(x, y) {
       game.state.body = { ...game.state.body, x, y, vx: 0, vy: 0, onGround: false };
     },
+    remeasure: () => game.remeasure(),
   };
   window.__game = hook;
   return () => {

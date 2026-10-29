@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DROP_TOLERANCE_PX, JUMP_HEIGHT_PX, SLIME, type Rect } from './physics';
 import { canClimbBack, findUnclimbable } from './platforms';
-import { COLLECTIBLE, PLACEMENT_SETS } from './placementSets';
+import { COLLECTIBLE } from './placementSets';
 import { buildWorld, type World } from './world';
 import { LAYOUTS, type LayoutFixture } from './layoutFixtures';
-import { collect, startRun } from './run';
-import { collectibleReachable, reachablePlatforms } from './simulate';
+import { reachablePlatforms } from './simulate';
 import { ensureClimbable, MAX_STONES, STONE_CLEARANCE_PX, STONE_W, collectibleTouchable } from './safetyNet';
 
 /** The page with its vertical spacing stretched by `factor` (heights and widths unchanged): longer gaps between text lines, as with other fonts or copy. */
@@ -38,6 +37,9 @@ function withoutSections(l: LayoutFixture): LayoutFixture {
 function unreachable(all: Rect[], added: Rect[], reach: Set<number>): Rect[] {
   return all.filter((p, i) => {
     if (reach.has(i)) return false;
+    // A platform level with a reachable one and close enough that the 48 px slime stands on both at once (the `>` prompt next to its
+    // heading) is reached with it: the graph's support lookup names only one of two co-planar neighbours.
+    if (all.some((q, j) => reach.has(j) && Math.abs(q.y - p.y) <= 4 && Math.max(p.x, q.x) - Math.min(p.x + p.w, q.x + q.w) < SLIME.w - 6)) return false;
     if (!added.includes(p)) return true;
     return !all.some((q, j) => reach.has(j) && q.y < p.y && p.y - q.y <= 1.3 * JUMP_HEIGHT_PX && Math.min(q.x + q.w, p.x + p.w) - Math.max(q.x, p.x) >= 6);
   });
@@ -46,19 +48,22 @@ function unreachable(all: Rect[], added: Rect[], reach: Set<number>): Rect[] {
 const floorOf = (w: Pick<World, 'bounds'>): Rect => ({ x: w.bounds.minX, y: w.bounds.floorY, w: w.bounds.maxX - w.bounds.minX, h: 10 });
 const run = (w: World, jump?: number) => ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, floorY: w.bounds.floorY, bounds: w.bounds }, jump);
 
-const cases = PLACEMENT_SETS.flatMap((s) => LAYOUTS.map((l) => ({ set: s, l, label: `set ${s.id} @ ${l.name}` })));
+// D33: the net is OFF by default in the run (the page itself is the level; stones are deferred). These tests keep the algorithm honest on
+// the REAL platform lists (every visible element at its ink bounds), for the day the stones are designed from the gap report.
+const cases = LAYOUTS.map((l) => ({ l, label: l.name }));
 
 describe('ensureClimbable: leaves a good world alone', () => {
-  it.each(cases)('$label at factor 1.0: nothing added, nothing dropped, same objects', ({ set, l, label }) => {
-    const w = buildWorld(set, l.layout);
-    const r = run(w);
-    expect(r.added, label).toEqual([]);
-    expect(r.droppedCollectibles, label).toBe(0);
-    expect(r.platforms, label).toEqual(w.platforms);
-    expect(r.collectibles, label).toEqual(w.collectibles);
+  it('a world that already satisfies the rule comes back unchanged: nothing added, nothing dropped, same objects', () => {
+    const bounds = { minX: 0, maxX: 700, floorY: 400 };
+    const platforms: Rect[] = [{ x: 100, y: 100, w: 200, h: 10 }, { x: 100, y: 190, w: 200, h: 10 }, { x: 100, y: 280, w: 200, h: 10 }, { x: 100, y: 370, w: 200, h: 10 }];
+    const r = ensureClimbable({ platforms, collectibles: [], floorY: 400, bounds });
+    expect(r.added).toEqual([]);
+    expect(r.droppedCollectibles).toBe(0);
+    expect(r.platforms).toEqual(platforms);
+    expect(r.climbable).toBe(true);
   });
   it('does not mutate its input', () => {
-    const w = buildWorld(PLACEMENT_SETS[0]!, stretch(LAYOUTS[1]!.layout, 1.6));
+    const w = buildWorld(stretch(LAYOUTS[1]!.layout, 1.6));
     const before = structuredClone({ p: w.platforms, c: w.collectibles });
     run(w);
     expect({ p: w.platforms, c: w.collectibles }).toEqual(before);
@@ -66,8 +71,8 @@ describe('ensureClimbable: leaves a good world alone', () => {
 });
 
 describe.each([1.15, 1.3, 1.6])('ensureClimbable on layouts stretched by %s', (factor) => {
-  it.each(cases)('$label: climbable afterwards, and (real physics, from the castle ground) every platform and collectible is reachable', ({ set, l, label }) => {
-    const w = buildWorld(set, stretch(l.layout, factor));
+  it.each(cases)('$label: climbable afterwards, and (real physics, from the castle ground) every platform is reachable', ({ l, label }) => {
+    const w = buildWorld(stretch(l.layout, factor));
     const r = run(w);
     const all = [...r.platforms, floorOf(w)];
     expect(findUnclimbable(all, JUMP_HEIGHT_PX), `${label} x${factor}`).toEqual([]);
@@ -76,18 +81,21 @@ describe.each([1.15, 1.3, 1.6])('ensureClimbable on layouts stretched by %s', (f
     const reach = reachablePlatforms(all, w.bounds, start);
     const missing = unreachable(all, r.added, reach);
     expect(missing, `${label} x${factor}: unreachable ${JSON.stringify(missing.slice(0, 3))}`).toEqual([]);
-    for (const c of r.collectibles) expect(collectibleReachable(c, all, reach), `${label} x${factor}: ${JSON.stringify(c)}`).toBe(true);
     expect(r.collectibles.length + r.droppedCollectibles).toBe(w.collectibles.length);
     expect(r.platforms.length).toBe(w.platforms.length + r.added.length);
   });
 });
 
 describe('ensureClimbable: where the stones go', () => {
-  const stretched = cases.map((c) => ({ ...c, w: buildWorld(c.set, stretch(c.l.layout, 1.6)) }));
-  it('stretching really breaks the rule for some cases (the test has teeth) and the net adds stones there', () => {
-    const broken = stretched.filter(({ w }) => !canClimbBack([...w.platforms, floorOf(w)]));
-    expect(broken.length).toBeGreaterThan(5);
-    for (const { w } of broken) expect(run(w).added.length).toBeGreaterThan(0);
+  const stretched = cases.map((c) => ({ ...c, w: buildWorld(stretch(c.l.layout, 1.6)) }));
+  it('the page as it is (D33: no stones) breaks the rule at every layout, stretched or not, and the net adds stones there (the test has teeth)', () => {
+    expect(stretched.every(({ w }) => !canClimbBack([...w.platforms, floorOf(w)]))).toBe(true);
+    for (const { w } of stretched) expect(run(w).added.length).toBeGreaterThan(0);
+    for (const { l } of cases) {
+      const w = buildWorld(l.layout);
+      expect(canClimbBack([...w.platforms, floorOf(w)]), `${l.name} as measured`).toBe(false);
+      expect(run(w).added.length, `${l.name} as measured`).toBeGreaterThan(0);
+    }
   });
   it.each(stretched)('$label x1.6: every stone is inside the column, above the floor, EXTRA-thick, STONE_W wide (or the column), and clear of other platforms', ({ w, label }) => {
     const r = run(w);
@@ -167,19 +175,16 @@ describe('ensureClimbable: collectibles', () => {
     expect(collectibleTouchable(at(300, 494), p)).toBe(false);
     expect(collectibleTouchable(at(120, 500 + COLLECTIBLE.h + 5), p)).toBe(false);
   });
-  it('missing sections (D29: no skills, no projects) stay climbable with fewer collectibles', () => {
-    for (const { set, l, label } of cases) {
+  it('missing sections (D29: no skills, no projects) stay climbable', () => {
+    for (const { l, label } of cases) {
       for (const factor of [1, 1.3]) {
-        const w = buildWorld(set, stretch(withoutSections(l.layout), factor));
-        expect(w.collectibles.length, label).toBeLessThan(5);
+        const w = buildWorld(stretch(withoutSections(l.layout), factor));
         const r = run(w);
         const all = [...r.platforms, floorOf(w)];
         expect(canClimbBack(all), `${label} x${factor}`).toBe(true);
         const start = { ...w.start, x: w.bounds.minX + 100, y: w.bounds.floorY - SLIME.h };
         const reach = reachablePlatforms(all, w.bounds, start);
         expect(unreachable(all, r.added, reach), `${label} x${factor}: unreachable`).toEqual([]);
-        for (const c of r.collectibles) expect(collectibleReachable(c, all, reach), label).toBe(true);
-        expect(r.collectibles.length).toBeLessThan(5);
       }
     }
   });
@@ -187,15 +192,16 @@ describe('ensureClimbable: collectibles', () => {
 
 describe('ensureClimbable: climbable flag and stable collectible ids', () => {
   it('reports climbable: true when the rule holds at the end (untouched and repaired worlds alike)', () => {
-    const fine = buildWorld(PLACEMENT_SETS[0]!, LAYOUTS[1]!.layout);
-    expect(run(fine).climbable).toBe(true);
-    const stretched = buildWorld(PLACEMENT_SETS[0]!, stretch(LAYOUTS[1]!.layout, 1.6));
+    const fine = ensureClimbable({ platforms: [{ x: 100, y: 100, w: 200, h: 10 }, { x: 100, y: 190, w: 200, h: 10 }], collectibles: [], bounds: { minX: 0, maxX: 700, floorY: 270 } });
+    expect(fine.climbable).toBe(true);
+    expect(fine.added).toEqual([]);
+    const stretched = buildWorld(stretch(LAYOUTS[1]!.layout, 1.6));
     const r = run(stretched);
     expect(r.added.length).toBeGreaterThan(0);
     expect(r.climbable).toBe(true);
   });
   it('reports climbable: false when the stone cap is hit (an artificially tiny cap), with at most that many stones', () => {
-    const w = buildWorld(PLACEMENT_SETS[0]!, stretch(LAYOUTS[1]!.layout, 1.6));
+    const w = buildWorld(stretch(LAYOUTS[1]!.layout, 1.6));
     const full = run(w);
     expect(full.added.length).toBeGreaterThan(2);
     const capped = ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, bounds: w.bounds }, JUMP_HEIGHT_PX, 2);
@@ -220,34 +226,13 @@ describe('ensureClimbable: climbable flag and stable collectible ids', () => {
     expect(r.collectibles[0]).toBe(a);
     expect(r.droppedCollectibles).toBe(1);
   });
-  it('a re-resolve with a different layout (stretch 1.0 -> 1.15 -> 1.6, or sections missing) keeps every id on the same fact', () => {
-    for (const { set, l, label } of cases) {
-      const resolve = (layout: LayoutFixture) => {
-        const w = buildWorld(set, layout);
-        return ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, floorY: w.bounds.floorY, bounds: w.bounds });
-      };
-      const first = resolve(l.layout);
-      let state = startRun(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'], () => 0.37, 0, first.collectibles.map((c) => c.id));
-      const dealt = { ...state.facts };
-      for (const layout of [stretch(l.layout, 1.15), stretch(l.layout, 1.6), withoutSections(l.layout), l.layout]) {
-        for (const c of resolve(layout).collectibles) {
-          expect(c.id, label).toMatch(new RegExp(`^${set.id}:\\d$`));
-          const got = collect(state, c.id);
-          if (got.fact !== '') {
-            expect(got.fact, `${label} ${c.id}`).toBe(dealt[c.id]);
-            state = got.state;
-          }
-        }
-        expect(state.facts, label).toEqual(dealt);
-      }
-    }
-  });
 });
 
 describe('ensureClimbable: jumpHeight parameter', () => {
   it('a smaller jump height demands more stones (the rule scales with it)', () => {
-    const w = buildWorld(PLACEMENT_SETS[0]!, LAYOUTS[1]!.layout);
-    expect(run(w, JUMP_HEIGHT_PX * 0.6).added.length).toBeGreaterThan(0);
+    const w = buildWorld(LAYOUTS[1]!.layout);
+    expect(run(w, JUMP_HEIGHT_PX * 1.4).added.length).toBeLessThan(run(w).added.length);
+    expect(run(w, JUMP_HEIGHT_PX * 0.6).added.length).toBeGreaterThan(run(w).added.length);
     const r = run(w, JUMP_HEIGHT_PX * 0.6);
     expect(findUnclimbable([...r.platforms, floorOf(w)], JUMP_HEIGHT_PX * 0.6)).toEqual([]);
   });

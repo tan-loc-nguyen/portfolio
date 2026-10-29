@@ -34,10 +34,10 @@ describe('compareLayouts (the fixture staleness check behind `pnpm -F @portfolio
     expect(d).toHaveLength(1);
     expect(d[0]).toContain('elements');
   });
-  it('an element that flips excluded, a missing anchor, or a panelLeft change is reported', () => {
+  it('an element whose label changed (different content), a missing anchor, or a panelLeft change is reported', () => {
     const a = clone();
-    a.elements[0]!.excluded = !a.elements[0]!.excluded;
-    expect(compareLayouts(base, a).some((m) => m.includes('elements[0].excluded'))).toBe(true);
+    a.elements[0]!.label = 'something else';
+    expect(compareLayouts(base, a).some((m) => m.includes('elements[0].label'))).toBe(true);
     const b = clone();
     delete b.anchors['skills'];
     expect(compareLayouts(base, b).some((m) => m.includes('anchors.skills'))).toBe(true);

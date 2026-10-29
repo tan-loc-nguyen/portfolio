@@ -5,7 +5,7 @@
  */
 @layer components {
   /* Full width, as tall as the button, and its bottom edge IS the section's bottom edge (the negative margins undo .ask's padding):
-     the slime's feet are on the ground line, exactly where the game's slime starts (platforms.ts startBody). */
+     the slime's feet are on the ground line. The game's slime starts standing on top of this button (D33: the button is a platform). */
   .ask-ground {
     position: relative;
     display: flex;
@@ -23,14 +23,9 @@
     }
   }
 
-  /* D5 pixel ground line: a dashed 3px rule, hard colour stops. */
-  .ask-ground::after {
-    content: '';
-    position: absolute;
+  /* The section's ground line is a real <GroundLine /> (D33), here at the BOTTOM edge instead of the top. */
+  .ask-ground .ground-line {
     inset: auto 0 0;
-    height: var(--px);
-    background: repeating-linear-gradient(90deg, var(--line) 0 12px, transparent 12px 15px);
-    pointer-events: none;
   }
 
   .slime-hint {

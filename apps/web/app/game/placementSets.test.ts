@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JUMP_HEIGHT_PX, type Rect } from './physics';
-import { canClimbBack, findUnclimbable } from './platforms';
+import type { Rect } from './physics';
 import {
   COLLECTIBLE,
   nextSetIndex,
@@ -11,7 +10,6 @@ import {
   STABLE_ANCHORS,
   type PlacementSet,
 } from './placementSets';
-import { buildWorld } from './world';
 import { LAYOUTS } from './layoutFixtures';
 
 const REGEN = 'Regenerate with `pnpm -F @portfolio/web game:measure` (see apps/web/scripts/game-measure.ts).';
@@ -26,8 +24,10 @@ describe('layout fixtures (generated from the real prerendered page)', () => {
     expect(layout.content.w, REGEN).toBeGreaterThan(300);
     expect(layout.content.w, REGEN).toBeLessThanOrEqual(832);
     expect(layout.elements.length, REGEN).toBeGreaterThan(40);
-    expect(layout.elements.some((e) => e.excluded), `no excluded element (nav/header). ${REGEN}`).toBe(true);
-    expect(layout.elements.filter((e) => !e.excluded && e.w >= 60 && e.h <= 100).length, REGEN).toBeGreaterThan(30);
+    expect(layout.anchors['start'], `the idle slime button (the start) is missing. ${REGEN}`).toBeDefined();
+    expect(layout.elements.filter((e) => e.label === 'divider').length, `one divider per section. ${REGEN}`).toBeGreaterThanOrEqual(4);
+    expect(layout.elements.some((e) => e.label === 'experience'), `the experience heading is a platform. ${REGEN}`).toBe(true);
+    expect(layout.elements.every((e) => e.w >= 4 && e.h >= 1), `no slivers. ${REGEN}`).toBe(true);
     if (panel) {
       expect(layout.panelLeft, REGEN).not.toBeNull();
       expect(layout.content.x + layout.content.w, 'the column must end at the panel').toBeLessThanOrEqual(layout.panelLeft!);
@@ -129,41 +129,9 @@ describe('resolveSet', () => {
   });
 });
 
-describe('every set at every layout (768 / 1024 / 1440, and 1024 / 1440 with the chat panel open)', () => {
-  const cases = PLACEMENT_SETS.flatMap((s) => LAYOUTS.map((l) => ({ label: `${s.id} @ ${l.name}`, set: s, layout: l.layout })));
-
-  it.each(cases)('$label: canClimbBack holds for the DOM platforms + start ledge + stones + the floor', ({ set, layout, label }) => {
-    const world = buildWorld(set, layout);
-    const floor: Rect = { x: world.bounds.minX, y: world.bounds.floorY, w: world.bounds.maxX - world.bounds.minX, h: 10 };
-    const all = [...world.platforms, floor];
-    expect(findUnclimbable(all, JUMP_HEIGHT_PX), `${label}: no way up from these platforms`).toEqual([]);
-    expect(canClimbBack(all, JUMP_HEIGHT_PX), label).toBe(true);
-  });
-
-  it.each(cases)('$label: 5 collectibles, each on one of the set\'s own stones and within reach of a platform top', ({ set, layout, label }) => {
-    const world = buildWorld(set, layout);
-    const stones = resolveSet(set, layout.anchors, layout.content).platforms;
-    expect(world.collectibles, label).toHaveLength(5);
-    for (const c of world.collectibles) {
-      const stone = stones.find((p) => c.x >= p.x && c.x + c.w <= p.x + p.w && p.y - (c.y + c.h) > 0 && p.y - (c.y + c.h) <= 12);
-      expect(stone, `${label}: collectible ${JSON.stringify(c)} is not on a stone`).toBeDefined();
-      const reach = world.platforms.some((p) => Math.min(c.x + c.w, p.x + p.w) - Math.max(c.x, p.x) > 0 && p.y - (c.y + c.h) >= 0 && p.y - (c.y + c.h) <= JUMP_HEIGHT_PX);
-      expect(reach, `${label}: collectible out of reach`).toBe(true);
-      expect(c.x).toBeGreaterThanOrEqual(world.bounds.minX);
-      expect(c.x + c.w).toBeLessThanOrEqual(world.bounds.maxX);
-    }
-  });
-
-  it.each(cases)('$label: the stones sit inside the column and above the floor', ({ set, layout, label }) => {
-    const world = buildWorld(set, layout);
-    for (const p of world.platforms) expect(p.y, label).toBeLessThan(world.bounds.floorY);
-    const stones = resolveSet(set, layout.anchors, layout.content).platforms;
-    for (const p of stones) {
-      expect(p.x, label).toBeGreaterThanOrEqual(world.bounds.minX);
-      expect(p.x + p.w, label).toBeLessThanOrEqual(world.bounds.maxX);
-    }
-  });
-});
+// D33: the sets are deferred (unused by the run). The old "every set at every layout" design tests asserted the stones against the
+// tag-list platform model (text blocks 60-100 px wide, the invisible start ledge); they no longer describe anything the game does.
+// When the stones are designed again (content final), start from `pnpm -F @portfolio/web game:report`.
 
 describe('nextSetIndex', () => {
   const fake = (initial: string | null = null) => {

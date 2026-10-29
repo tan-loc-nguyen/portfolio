@@ -80,7 +80,7 @@ export default function Game() {
             setEnd(summary);
             flash(true);
             gameStore.announce(
-              `Cleared. You found ${summary.found} of ${summary.total} facts in ${seconds(summary.ms)} seconds. Best time ${seconds(summary.best)} seconds.`,
+              `Cleared. ${summary.total > 0 ? `You found ${summary.found} of ${summary.total} facts in` : 'Your time was'} ${seconds(summary.ms)} seconds. Best time ${seconds(summary.best)} seconds.`,
             );
           }
         },
@@ -91,9 +91,6 @@ export default function Game() {
           el.style.transform = `translate(${Math.round(cx)}px, ${Math.round(Math.max(y - 12, 70))}px) translate(-50%, -100%)`;
         },
         onExit: exit,
-        onUnclimbable() {
-          if (import.meta.env.DEV) console.warn('game: the page is not climbable even with the safety-net stones');
-        },
       });
       restartRef.current = () => game?.restart();
       exitRef.current = exit;
@@ -129,10 +126,14 @@ export default function Game() {
         <section className="game-card" aria-labelledby="game-end-title" data-game-ui>
           <h2 id="game-end-title">you made it</h2>
           <dl>
-            <dt>facts found</dt>
-            <dd>
-              {end.found}/{end.total}
-            </dd>
+            {end.total > 0 ? (
+              <>
+                <dt>facts found</dt>
+                <dd>
+                  {end.found}/{end.total}
+                </dd>
+              </>
+            ) : null}
             <dt>time</dt>
             <dd>{seconds(end.ms)} s</dd>
             <dt>best</dt>

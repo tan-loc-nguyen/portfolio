@@ -3,7 +3,7 @@ import { createGame, isEditableTarget, keyAction, parseLength, type EventLike, t
 import { LAYOUTS } from './layoutFixtures';
 import { JUMP_SPEED, SLIME, STEP_MS } from './physics';
 import { canvasSize } from './render';
-import { ENTER_MS, FIREWORKS_MS } from './run';
+import { ENTER_MS, FIREWORKS_MS, startRun } from './run';
 
 const FACTS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'];
 
@@ -142,11 +142,12 @@ function started(opts: Parameters<typeof fakeHost>[0] = {}, hooks: GameHooks = {
 }
 
 describe('start', () => {
-  it('stands the slime on the start ledge, deals a fact per collectible, and schedules exactly one frame', () => {
+  it('stands the slime on the idle slime button (a platform like any other), deals a fact per collectible, and schedules exactly one frame', () => {
     const { f, game } = started();
     const { body, world, run } = game.state;
     expect(body.onGround).toBe(true);
-    expect(body.y + SLIME.h).toBe(f.layout().anchors['ask']!.y + f.layout().anchors['ask']!.h);
+    expect(body.y + SLIME.h).toBe(f.layout().anchors['start']!.y);
+    expect(world.platforms.some((p) => p.y === f.layout().anchors['start']!.y && p.label.startsWith('Start the slime game'))).toBe(true);
     expect(Object.keys(run.facts)).toEqual(world.collectibles.map((c) => c.id));
     expect(f.pending()).toBe(1);
     expect(f.calls.measure).toBe(1);
@@ -393,19 +394,19 @@ describe('layout changes', () => {
     expect(stands).toBe(true);
   });
 
-  it('a slime standing on the start ledge stays on it when the ask section collapses (the chat opens and the ledge moves up)', () => {
+  it('a slime standing on the idle slime button stays on it when the ask section collapses (the chat opens and the button moves up)', () => {
     const { f, game } = started({ layout: 2 });
-    const ask0 = f.layout().anchors['ask']!;
-    expect(game.state.body.y + SLIME.h).toBe(ask0.y + ask0.h);
+    const start0 = f.layout().anchors['start']!;
+    expect(game.state.body.y + SLIME.h).toBe(start0.y);
     f.setLayout(4); // 1440 + panel: the ask section is 150 px shorter
     f.fireLayout();
-    const ask1 = f.layout().anchors['ask']!;
-    expect(ask1.y + ask1.h).toBeLessThan(ask0.y + ask0.h - 100);
-    expect(game.state.body.y + SLIME.h).toBe(ask1.y + ask1.h);
+    const start1 = f.layout().anchors['start']!;
+    expect(start1.y).toBeLessThan(start0.y - 100);
+    expect(game.state.body.y + SLIME.h).toBe(start1.y);
     expect(game.state.body.onGround).toBe(true);
     expect(game.state.body.x + SLIME.w).toBeLessThanOrEqual(game.state.world.bounds.maxX);
     f.frames(10);
-    expect(game.state.body.y + SLIME.h).toBe(ask1.y + ask1.h); // and does not fall
+    expect(game.state.body.y + SLIME.h).toBe(start1.y); // and does not fall
   });
 
   it('a resize while standing keeps the slime on a platform', () => {
@@ -415,8 +416,7 @@ describe('layout changes', () => {
     f.fire('window', 'resize');
     const b = game.state.body;
     expect(b.onGround).toBe(true);
-    const ask = f.layout().anchors['ask']!;
-    expect(b.y + SLIME.h).toBeCloseTo(ask.y + ask.h, 0);
+    expect(b.y + SLIME.h).toBeCloseTo(f.layout().anchors['start']!.y, 0);
   });
 
   it('keeps the SAME collectible ids and facts across re-measures (stable ids)', () => {
@@ -463,10 +463,19 @@ describe('camera', () => {
 });
 
 describe('collecting and the ending', () => {
+  it('the run has no collectibles until they are placed at runtime (D33, round B): N = 0', () => {
+    const { game } = started();
+    expect(game.state.world.collectibles).toEqual([]);
+    expect(game.state.run.facts).toEqual({});
+  });
+
   it('a collectible is collected once: one hook call, one fact', () => {
     const facts: string[] = [];
     const { f, game } = started({}, { onCollect: (x) => facts.push(x) });
-    const c = game.state.world.collectibles[0]!;
+    // injected: the world has none yet (round B places them); the collect logic itself is what is under test
+    const c = { id: 'experience:0', x: game.state.body.x, y: game.state.body.y - 60, w: 24, h: 24 };
+    game.state.world = { ...game.state.world, collectibles: [c] };
+    game.state.run = startRun(FACTS, () => 0.5, 0, [c.id]);
     game.state.body = { ...game.state.body, x: c.x, y: c.y, vx: 0, vy: 0, onGround: false };
     f.frame();
     f.frame();
@@ -518,16 +527,14 @@ describe('collecting and the ending', () => {
     expect(f.store.get('portfolio:game-best')).toBe(String(Math.round(first!.ms)));
   });
 
-  it('play again: a fresh measurement, the NEXT placement set, a new run, the loop runs again', () => {
+  it('play again: a fresh measurement, a new run, the loop runs again', () => {
     const { f, game } = started();
-    const first = game.state.setId;
     finish(game);
     f.frames(endFrames);
     expect(game.state.run.phase).toBe('cleared');
     const measures = f.calls.measure;
     game.restart();
     expect(f.calls.measure).toBe(measures + 1);
-    expect(game.state.setId).not.toBe(first);
     expect(game.state.run.phase).toBe('playing');
     expect(game.state.run.collected).toEqual([]);
     expect(game.state.inside).toBe(false);

@@ -2,30 +2,34 @@
 // prerendered page. Builds with the fictional fixture corpus (CORPUS_SOURCE=fixtures, same env as playwright.config.ts),
 // serves the build with `vite preview`, loads it in headless Chromium at 768/1024/1440 px wide (900 high, light theme,
 // reduced motion so the panel slide is instant) and records PAGE coordinates of everything the game needs:
-//  - the anchors (stable section ids + the footer), the content column, the ask section,
-//  - every element matching PLATFORM_SELECTOR with an `excluded` flag (inside header, nav, aside, footer (below the floor) or [data-game-ui]),
+//  - the anchors (stable section ids, the footer, the idle slime button = the start), the content column,
+//  - every PLATFORM of the page (D33: every visible element at its ink bounds), by running the game's own module
+//    app/game/visibleThings.ts inside the page (it is injected as plain JS, so the game and this script can never disagree
+//    about what a platform is),
 //  - the same again with the chat panel OPEN (>= 1024 px only: below that the panel is a sheet and the game is off).
-// The files hold only geometry of the fictional corpus. Re-run after changing page markup, CSS or the corpus; platforms.test.ts
-// fails when a fixture is missing an anchor the placement sets use.
+// The files hold only geometry of the fictional corpus. Re-run after changing page markup, CSS or the corpus.
 //
 // `pnpm -F @portfolio/web game:measure:check` (this script with --check) does the same build + measurement but WRITES NOTHING:
 // it compares each fresh measurement with the committed layout-*.json (app/game/layoutCompare.ts, +-2 px on rect values, element
-// count and `excluded` flags exact) and exits 1 listing the differences when a fixture is stale. It needs a build, a browser and
+// count and labels exact) and exits 1 listing the differences when a fixture is stale. It needs a build, a browser and
 // about a minute, so it is not part of `pnpm test`: CI (Task 10.1) runs it after the build, and run `game:measure` yourself after
 // any markup / CSS / corpus change and commit the JSON.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from '@playwright/test';
 import { compareLayouts } from '../app/game/layoutCompare.ts';
-import { GAME_UI_SELECTOR, PLATFORM_SELECTOR } from '../app/game/selectors.ts';
+import { ANCHOR_IDS, START_SELECTOR } from '../app/game/visibleThings.ts';
 
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 const OUT = fileURLToPath(new URL('../app/game/__fixtures__/', import.meta.url));
 const PORT = 4176;
 const HEIGHT = 900;
 const CHECK = process.argv.includes('--check');
-const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'contact'];
+// The game's module, as plain JS (it has no imports): injected into the page, where `collectPlatformSamples` runs exactly as in the game.
+const VISIBLE_THINGS = stripTypeScriptTypes(readFileSync(new URL('../app/game/visibleThings.ts', import.meta.url), 'utf8'));
+type Collect = () => { x: number; y: number; w: number; h: number; kind: string; label: string; tag: string }[];
 const env = {
   ...process.env,
   CORPUS_SOURCE: 'fixtures',
@@ -37,9 +41,14 @@ const env = {
   VITE_CHAT_ENDPOINT: `http://127.0.0.1:${PORT}/__fake-chat?forceFunctionRegion=fake`,
 };
 
+async function inject(page: Page) {
+  await page.addScriptTag({ type: 'module', content: `${VISIBLE_THINGS}\nwindow.__visibleThings = { collectPlatformSamples };` });
+  await page.waitForFunction(() => '__visibleThings' in window);
+}
+
 async function measure(page: Page, panelOpen: boolean) {
   return page.evaluate(
-    ({ selector, excludeSelector, anchorIds, panelOpen: open }) => {
+    ({ anchorIds, startSelector, panelOpen: open }) => {
       const r = (el: Element) => {
         const b = el.getBoundingClientRect();
         return { x: Math.round(b.left + scrollX), y: Math.round(b.top + scrollY), w: Math.round(b.width), h: Math.round(b.height) };
@@ -49,6 +58,8 @@ async function measure(page: Page, panelOpen: boolean) {
         const el = document.getElementById(id);
         if (el) anchors[id] = r(el);
       }
+      const start = document.querySelector(startSelector);
+      if (start) anchors['start'] = r(start);
       const footer = document.querySelector('footer');
       if (footer) anchors['footer'] = r(footer);
       const main = document.querySelector('main')!;
@@ -59,13 +70,11 @@ async function measure(page: Page, panelOpen: boolean) {
       const content = { x: Math.round(mr.x + padL), w: Math.round(mr.w - padL - padR) };
       const aside = document.querySelector('aside');
       const panelLeft = open && aside ? Math.round(aside.getBoundingClientRect().left + scrollX) : null;
-      const elements = [...document.querySelectorAll(selector)].map((el) => ({
-        ...r(el),
-        excluded: el.closest(excludeSelector) !== null,
-      }));
+      const collect = (window as unknown as { __visibleThings: { collectPlatformSamples: Collect } }).__visibleThings.collectPlatformSamples;
+      const elements = collect().map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.w), h: Math.round(p.h), kind: p.kind, tag: p.tag, label: p.label }));
       return { panelLeft, pageHeight: document.documentElement.scrollHeight, content, anchors, elements };
     },
-    { selector: PLATFORM_SELECTOR, excludeSelector: GAME_UI_SELECTOR, anchorIds: ANCHOR_IDS, panelOpen },
+    { anchorIds: [...ANCHOR_IDS], startSelector: START_SELECTOR, panelOpen },
   );
 }
 
@@ -94,6 +103,7 @@ try {
       const page = await context.newPage();
       await page.goto(`http://127.0.0.1:${PORT}/`);
       await page.getByRole('button', { name: /^Switch to/ }).waitFor(); // hydrated
+      await inject(page);
       if (panel) {
         await page.locator('[data-chat-opener="ask"]').click();
         await page.locator('aside[aria-label^="Chat with"]').waitFor();

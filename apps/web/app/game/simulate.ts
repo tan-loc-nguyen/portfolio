@@ -1,7 +1,7 @@
 // Test-only simulation helpers (Task 9.2, review issue 11): a scripted bot and a jump-reachability graph, both driven
 // through the REAL physics (`advance` / `step`), so they cannot cheat. Nothing in the app imports this file.
-import { advance, IDLE_INPUT, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
-import { reachesCastle } from './platforms';
+import { advance, IDLE_INPUT, JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
+import { CLIMB_NEAR_PX, findUnclimbable, reachesCastle } from './platforms';
 import { collectibleTouchable } from './safetyNet';
 
 export type BotPhase = 'walk' | 'drop' | 'fall' | 'unstick' | 'done';
@@ -138,4 +138,36 @@ export function reachablePlatforms(platforms: Rect[], bounds: Bounds, start: Bod
 export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<number>): boolean {
   for (const i of reachable) if (collectibleTouchable(c, platforms[i]!)) return true;
   return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Gaps (D33): the page is the level and there are no stones, so some platforms have nothing within climbing reach above them. That is
+// allowed (climbing back is never required: the visitor can always drop to the castle), but it is the to-do list for designing stones
+// once the content is final, and the input of the dev gap report.
+
+export type Gap = {
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  /** Vertical distance to the nearest platform above that is near horizontally; null when there is none. */
+  rise: number | null;
+};
+
+const xGap = (a: Rect, b: Rect) => Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+
+/** The platforms (the castle ground included) that break D31's climb rule: no platform within 0.8 jump heights above, near horizontally. Top to bottom. */
+export function climbGaps(platforms: readonly (Rect & { label?: string })[], bounds: Bounds, jumpHeight: number = JUMP_HEIGHT_PX): Gap[] {
+  const floor: Rect & { label?: string } = { x: bounds.minX, y: bounds.floorY, w: Math.max(1, bounds.maxX - bounds.minX), h: 10, label: 'castle ground' };
+  const all = [...platforms, floor];
+  return findUnclimbable(all, jumpHeight)
+    .map((p) => {
+      let rise: number | null = null;
+      for (const q of all) {
+        const r = p.y - q.y;
+        if (r >= 1 && xGap(p, q) <= CLIMB_NEAR_PX && (rise === null || r < rise)) rise = r;
+      }
+      return { label: (p as { label?: string }).label ?? '', x: p.x, y: p.y, w: p.w, rise };
+    })
+    .sort((a, b) => a.y - b.y || a.x - b.x);
 }

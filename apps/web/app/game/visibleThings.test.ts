@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  GAME_UI_SELECTOR,
+  MIN_INK_W,
+  NO_PLATFORM_ATTR,
+  PLATFORM_ATTR,
+  platformFromCandidate,
+  platformsFromCandidates,
+  unionBox,
+  type PlatformCandidate,
+} from './visibleThings';
+
+// D33: the PURE half of "what is a platform". The DOM layer (collectPlatformSamples) only extracts these facts from the real page
+// and is covered by e2e/game.spec.ts; everything it decides is decided here from plain numbers.
+
+const text = (over: Partial<PlatformCandidate> = {}): PlatformCandidate => ({
+  tag: 'p',
+  label: 'hello',
+  kind: 'text',
+  textBoxes: [{ x: 100, y: 200, w: 120, h: 24 }],
+  box: { x: 100, y: 200, w: 600, h: 24 },
+  glyphGap: 0,
+  visible: true,
+  excluded: false,
+  decorative: false,
+  ...over,
+});
+
+describe('ink bounds: the platform is the visible extent, not the container', () => {
+  it('a short heading inside a wide container is only as wide as its text', () => {
+    const s = platformFromCandidate(text({ tag: 'h3', label: 'Acme', textBoxes: [{ x: 300, y: 500, w: 92, h: 48 }], box: { x: 300, y: 500, w: 540, h: 48 } }));
+    expect(s).toMatchObject({ x: 300, y: 500, w: 92, label: 'Acme', kind: 'text' });
+  });
+
+  it('a paragraph is ONE block: top = its first line, width = its widest line, left = the leftmost line', () => {
+    const s = platformFromCandidate(
+      text({
+        textBoxes: [
+          { x: 100, y: 300, w: 560, h: 24 },
+          { x: 100, y: 324, w: 540, h: 24 },
+          { x: 100, y: 348, w: 210, h: 24 },
+        ],
+        box: { x: 100, y: 300, w: 620, h: 72 },
+      }),
+    )!;
+    expect(s).toMatchObject({ x: 100, y: 300, w: 560 });
+    expect(s.h).toBe(72);
+  });
+
+  it('wrapped text that is indented on a later line still spans the union (one platform, not three)', () => {
+    const s = platformFromCandidate(text({ textBoxes: [{ x: 120, y: 10, w: 300, h: 20 }, { x: 100, y: 30, w: 200, h: 20 }] }))!;
+    expect(s).toMatchObject({ x: 100, y: 10, w: 320 });
+  });
+
+  it('the top is the visual top of the glyphs: the text box top plus the gap above the letters', () => {
+    const s = platformFromCandidate(text({ textBoxes: [{ x: 0, y: 1000, w: 300, h: 56 }], glyphGap: 11 }))!;
+    expect(s.y).toBe(1011);
+    expect(s.h).toBe(45);
+  });
+
+  it('a gap that would swallow the whole line is clamped (the platform never ends above its own bottom)', () => {
+    const s = platformFromCandidate(text({ textBoxes: [{ x: 0, y: 1000, w: 300, h: 10 }], glyphGap: 40 }))!;
+    expect(s.y).toBeLessThan(1010);
+    expect(s.h).toBeGreaterThan(0);
+  });
+
+  it('a control or anything that paints its own box (button, chip, input, image) uses its border box, not its text', () => {
+    const s = platformFromCandidate(
+      text({ tag: 'button', kind: 'box', label: 'go to chat', textBoxes: [{ x: 120, y: 410, w: 90, h: 20 }], box: { x: 100, y: 400, w: 140, h: 40 } }),
+    )!;
+    expect(s).toMatchObject({ x: 100, y: 400, w: 140, h: 40, kind: 'box' });
+  });
+
+  it('a decorative marked line (the divider) is its border box, even only 3 px tall', () => {
+    const s = platformFromCandidate(text({ tag: 'div', kind: 'box', label: 'divider', textBoxes: [], box: { x: 96, y: 1200, w: 832, h: 3 } }));
+    expect(s).toMatchObject({ x: 96, y: 1200, w: 832, h: 3, label: 'divider' });
+  });
+});
+
+describe('what is NOT a platform', () => {
+  it.each<[string, Partial<PlatformCandidate>]>([
+    ['inside the header, nav, chat aside, footer or game UI (excluded)', { excluded: true }],
+    ['aria-hidden decorative content that is not marked data-platform', { decorative: true }],
+    ['display:none / visibility:hidden / opacity 0 (not visible)', { visible: false }],
+    ['a clipped sr-only element (its own box is 1 x 1)', { box: { x: 0, y: 0, w: 1, h: 1 } }],
+    ['a text node with no text boxes (collapsed whitespace)', { textBoxes: [] }],
+    ['a sliver narrower than 4 px', { textBoxes: [{ x: 10, y: 10, w: MIN_INK_W - 1, h: 20 }] }],
+    ['a zero-height box', { textBoxes: [{ x: 10, y: 10, w: 100, h: 0 }] }],
+  ])('%s', (_name, over) => {
+    expect(platformFromCandidate(text(over))).toBeNull();
+  });
+
+  it('a zero-size box-kind element (an empty divider, an image that has not loaded) is dropped', () => {
+    expect(platformFromCandidate(text({ kind: 'box', textBoxes: [], box: { x: 10, y: 10, w: 0, h: 0 } }))).toBeNull();
+    expect(platformFromCandidate(text({ kind: 'box', textBoxes: [], box: { x: 10, y: 10, w: 300, h: 0 } }))).toBeNull();
+  });
+
+  it('the opt-out vocabulary is one place: header, nav, aside, footer, [data-game-ui] and data-no-platform', () => {
+    for (const part of ['header', 'nav', 'aside', 'footer', '[data-game-ui]', `[${NO_PLATFORM_ATTR}]`]) expect(GAME_UI_SELECTOR).toContain(part);
+    expect(PLATFORM_ATTR).toBe('data-platform');
+    expect(NO_PLATFORM_ATTR).toBe('data-no-platform');
+  });
+});
+
+describe('platformsFromCandidates', () => {
+  it('keeps DOM order and drops everything that is not a platform', () => {
+    const list = platformsFromCandidates([
+      text({ label: 'one' }),
+      text({ label: 'nav', excluded: true }),
+      text({ label: 'two', textBoxes: [{ x: 5, y: 5, w: 50, h: 20 }] }),
+      text({ label: 'ghost', visible: false }),
+    ]);
+    expect(list.map((s) => s.label)).toEqual(['one', 'two']);
+  });
+});
+
+describe('unionBox', () => {
+  it('is null for nothing and the box itself for one box', () => {
+    expect(unionBox([])).toBeNull();
+    expect(unionBox([{ x: 1, y: 2, w: 3, h: 4 }])).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+  });
+  it('covers every box', () => {
+    expect(unionBox([{ x: 10, y: 10, w: 10, h: 10 }, { x: 0, y: 30, w: 5, h: 5 }])).toEqual({ x: 0, y: 10, w: 20, h: 25 });
+  });
+});
+
+describe('single source of truth', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+  it('visibleThings.ts is import-free (the measuring script injects it into the page as plain JS, and the app bundles it)', () => {
+    expect(read('./visibleThings.ts')).not.toMatch(/^\s*import\s/m);
+  });
+  it('the game (domHost) and the fixture generator both use collectPlatformSamples from it, with no platform literals of their own', () => {
+    const host = read('./domHost.ts');
+    expect(host).toMatch(/from '\.\/visibleThings'/);
+    expect(host).toContain('collectPlatformSamples');
+    const script = read('../../scripts/game-measure.ts');
+    expect(script).toMatch(/visibleThings\.ts/);
+    expect(script).toContain('collectPlatformSamples');
+    for (const src of [host, script]) {
+      expect(src).not.toMatch(/'h1,h2,h3/);
+      expect(src).not.toMatch(/'header, nav/);
+      expect(src).not.toContain('PLATFORM_SELECTOR');
+    }
+  });
+  it('the old tag-list selectors and size filters are gone', () => {
+    const platforms = read('./platforms.ts');
+    expect(platforms).not.toContain('filterPlatforms');
+    expect(platforms).not.toContain('MIN_PLATFORM_W');
+    expect(platforms).not.toContain('MAX_PLATFORM_H');
+  });
+});

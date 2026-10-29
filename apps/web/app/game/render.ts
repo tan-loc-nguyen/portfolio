@@ -140,12 +140,6 @@ export type Scene = {
   viewH: number;
   /** Viewport y of the sticky header's bottom edge: the page scrolls under it, so nothing is drawn above this line. */
   clipTop: number;
-  /** Extra stones and the start ledge: heavy ledges. */
-  ledges: readonly Rect[];
-  /** The page's own text blocks the slime can stand on: a thin dashed line at the top of each (the visitor sees where it can land). */
-  textLedges: readonly Rect[];
-  /** The castle ground line (the footer's top), drawn across [floor.x, floor.x + floor.w]. */
-  floor: Rect | null;
   collectibles: readonly { id: string; x: number; y: number }[];
   collected: readonly string[];
   castle: Rect | null;
@@ -161,33 +155,8 @@ export type Scene = {
   fireworksStatic: boolean;
 };
 
-const TEXT_LINE_H = 2;
-const TEXT_ON = 8;
-const TEXT_OFF = 6;
-const CAP_H = 3;
-const BODY_H = 4;
-const DASH_ON = 9;
-const DASH_OFF = 3;
+const BOB_PX = 3;
 const MARGIN = 80;
-
-/** A ledge or the ground line: an ink cap on top (the surface the slime stands on) and a dashed line-colour strip below. */
-function drawLedge(ctx: Ctx2D, palette: Palette, x: number, y: number, w: number): void {
-  if (palette['k']) {
-    ctx.fillStyle = palette['k'];
-    ctx.fillRect(x, y, w, CAP_H);
-  }
-  if (palette['s']) {
-    ctx.fillStyle = palette['s'];
-    for (let dx = 0; dx < w; dx += DASH_ON + DASH_OFF) ctx.fillRect(x + dx, y + CAP_H, Math.min(DASH_ON, w - dx), BODY_H);
-  }
-}
-
-/** A text block's top edge: a thin dashed line in the page's line colour, so every surface the slime can stand on is visible. */
-function drawTextLedge(ctx: Ctx2D, palette: Palette, x: number, y: number, w: number): void {
-  if (!palette['s']) return;
-  ctx.fillStyle = palette['s'];
-  for (let dx = 0; dx < w; dx += TEXT_ON + TEXT_OFF) ctx.fillRect(x + dx, y, Math.min(TEXT_ON, w - dx), TEXT_LINE_H);
-}
 
 export function drawScene(ctx: Ctx2D, s: Scene): void {
   ctx.setTransform(s.ratio, 0, 0, s.ratio, 0, 0);
@@ -200,20 +169,7 @@ export function drawScene(ctx: Ctx2D, s: Scene): void {
   const sy = Math.round(s.scrollY);
   const visibleY = (y: number, h: number) => y + h >= -MARGIN && y <= s.viewH + MARGIN;
 
-  for (const r of s.textLedges) {
-    const y = Math.round(r.y) - sy;
-    if (visibleY(y, TEXT_LINE_H)) drawTextLedge(ctx, s.palette, Math.round(r.x) - sx, y, Math.round(r.w));
-  }
-  for (const r of s.ledges) {
-    const y = Math.round(r.y) - sy;
-    if (visibleY(y, r.h)) drawLedge(ctx, s.palette, Math.round(r.x) - sx, y, Math.round(r.w));
-  }
-  if (s.floor) {
-    const y = Math.round(s.floor.y) - sy;
-    if (visibleY(y, 10)) drawLedge(ctx, s.palette, Math.round(s.floor.x) - sx, y, Math.round(s.floor.w));
-  }
-
-  const bob = (s.tick >> 3) & 1 ? CAP_H : 0;
+  const bob = (s.tick >> 3) & 1 ? BOB_PX : 0;
   const sparkle = (s.tick >> 4) & 1;
   for (const c of s.collectibles) {
     if (s.collected.includes(c.id)) continue;

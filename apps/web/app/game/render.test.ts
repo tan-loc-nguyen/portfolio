@@ -35,9 +35,6 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   viewW: 1000,
   viewH: 800,
   clipTop: 0,
-  ledges: [],
-  textLedges: [],
-  floor: null,
   collectibles: [],
   collected: [],
   castle: null,
@@ -172,28 +169,13 @@ describe('drawScene', () => {
     expect(a.ops).toEqual(b.ops);
   });
 
-  it('draws ledges and the floor as an ink cap plus dashes, skips what is off screen', () => {
+  it('draws NOTHING for platforms (D33): with no slime, gem, castle or fireworks the canvas stays empty', () => {
     const r = recorder();
-    drawScene(r.ctx, scene({ body: { x: 0, y: 0 }, showSlime: false, ledges: [{ x: 50, y: 1100, w: 100, h: 10 }, { x: 50, y: 5000, w: 100, h: 10 }] }));
-    const fills = r.fills();
-    expect(fills[0]).toEqual({ op: 'fill', args: [50, 100, 100, 3], fill: 'colour-k' });
-    expect(fills.slice(1).every((f) => f.fill === 'colour-s')).toBe(true);
-    expect(fills.some((f) => f.args[1]! > 800 + 80)).toBe(false); // the ledge at y 5000 is not drawn
-    const floor = recorder();
-    drawScene(floor.ctx, scene({ showSlime: false, floor: { x: 10, y: 1500, w: 300, h: 10 } }));
-    expect(floor.fills()[0]!.args).toEqual([10, 500, 300, 3]);
-  });
-
-  it('draws the page\'s text platforms as thin dashed lines at their top edge, so every surface is visible', () => {
-    const r = recorder();
-    drawScene(r.ctx, scene({ showSlime: false, textLedges: [{ x: 50, y: 1100, w: 100, h: 24 }, { x: 50, y: 9000, w: 100, h: 24 }] }));
-    const fills = r.fills();
-    expect(fills.length).toBe(Math.ceil(100 / 14));
-    for (const f of fills) {
-      expect(f.fill).toBe('colour-s');
-      expect([f.args[1], f.args[3]]).toEqual([100, 2]);
-    }
-    expect(fills[0]!.args[2]).toBe(8);
+    drawScene(r.ctx, scene({ showSlime: false }));
+    expect(r.fills()).toEqual([]);
+    expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['ledges']));
+    expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['textLedges']));
+    expect(Object.keys(scene())).not.toEqual(expect.arrayContaining(['floor']));
   });
 
   it('draws a gem until it is collected', () => {

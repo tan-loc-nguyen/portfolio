@@ -5,49 +5,20 @@ import {
   castleRect,
   CASTLE,
   contentBounds,
-  filterPlatforms,
   findUnclimbable,
   gameBounds,
-  measurePlatforms,
   pageRect,
-  PLATFORM_SELECTOR,
   reachesCastle,
   resnap,
   startBody,
-  startLedge,
 } from './platforms';
 import { LAYOUTS } from './layoutFixtures';
 
 const r = (x: number, y: number, w: number, h = 20): Rect => ({ x, y, w, h });
-const m = (x: number, y: number, w: number, h: number, excluded = false) => ({ x, y, w, h, excluded });
 
-describe('PLATFORM_SELECTOR', () => {
-  it('is the plan selector verbatim', () => {
-    expect(PLATFORM_SELECTOR).toBe('h1,h2,h3,[data-platform],p,li');
-  });
-});
-
-describe('filterPlatforms', () => {
-  it('drops a 40 px wide rect, a 150 px tall rect and anything excluded; keeps 60 px wide and 100 px tall', () => {
-    const kept = filterPlatforms([m(0, 0, 40, 20), m(0, 50, 300, 150), m(0, 100, 300, 20, true), m(0, 150, 60, 20), m(0, 200, 300, 100), m(0, 300, 59.9, 20)]);
-    expect(kept).toEqual([r(0, 150, 60), r(0, 200, 300, 100)]);
-  });
-  it('returns plain rects (no excluded flag)', () => {
-    expect(Object.keys(filterPlatforms([m(1, 2, 100, 20)])[0]!).sort()).toEqual(['h', 'w', 'x', 'y']);
-  });
-});
-
-describe('measurePlatforms / pageRect (the pure half of measuring)', () => {
-  it('adds the scroll offsets to viewport boxes, then filters', () => {
-    const rects = measurePlatforms(
-      [
-        { rect: { left: 10, top: 20, width: 200, height: 30 }, excluded: false },
-        { rect: { left: 10, top: 80, width: 200, height: 30 }, excluded: true },
-        { rect: { left: 10, top: 90, width: 30, height: 30 }, excluded: false },
-      ],
-      { x: 5, y: 1000 },
-    );
-    expect(rects).toEqual([{ x: 15, y: 1020, w: 200, h: 30 }]);
+describe('pageRect (the pure half of measuring)', () => {
+  it('adds the scroll offsets to a viewport box', () => {
+    expect(pageRect({ left: 10, top: 20, width: 200, height: 30 }, { x: 5, y: 1000 })).toEqual({ x: 15, y: 1020, w: 200, h: 30 });
     expect(pageRect({ left: 1, top: 2, width: 3, height: 4 }, { x: 10, y: 20 })).toEqual({ x: 11, y: 22, w: 3, h: 4 });
   });
 });
@@ -81,22 +52,26 @@ describe('contentBounds / gameBounds / castle / start', () => {
     expect(reachesCastle(at(520, 600), castle)).toBe(false); // above the roof
     expect(reachesCastle(at(400, 700), castle)).toBe(false); // beside it
   });
-  it.each(LAYOUTS)('the run starts standing on the ground line of the ask section ($name)', ({ layout }) => {
-    const ask = layout.anchors['ask']!;
-    const body = startBody(ask);
-    const ledge = startLedge(ask);
-    expect(ledge.y).toBe(ask.y + ask.h);
-    expect(body.y + SLIME.h).toBe(ledge.y);
+  it.each(LAYOUTS)('the run starts standing on the idle slime button, a platform like any other ($name)', ({ layout }) => {
+    const button = layout.anchors['start']!;
+    const body = startBody(button);
+    expect(body.y + SLIME.h).toBe(button.y);
     expect(body.onGround).toBe(true);
-    expect(body.x).toBeGreaterThanOrEqual(ask.x);
-    expect(body.x + SLIME.w).toBeLessThanOrEqual(ask.x + ask.w);
-    // it really stays put under physics
+    expect(body.x).toBeGreaterThanOrEqual(button.x - 0.5);
+    expect(body.x + SLIME.w).toBeLessThanOrEqual(button.x + button.w + 0.5);
+    // the button IS one of the measured platforms, and the slime stays put on it under real physics
+    const own = layout.elements.find((e) => Math.abs(e.x - button.x) <= 1 && Math.abs(e.y - button.y) <= 1 && Math.abs(e.w - button.w) <= 1);
+    expect(own, 'the idle slime button is in the platform list').toBeDefined();
     const bounds = gameBounds(layout.content, layout.panelLeft, layout.anchors['footer']!);
     let b = body;
     let acc = 0;
-    for (let i = 0; i < 60; i++) ({ body: b, acc } = advance(b, IDLE_INPUT, [ledge], bounds, STEP_MS, acc));
+    for (let i = 0; i < 60; i++) ({ body: b, acc } = advance(b, IDLE_INPUT, layout.elements, bounds, STEP_MS, acc));
     expect(b.y).toBe(body.y);
     expect(b.onGround).toBe(true);
+  });
+  it('a wide platform centres the start on it; a narrow one is stood on at its middle', () => {
+    expect(startBody(r(100, 500, 48)).x).toBe(100);
+    expect(startBody(r(100, 500, 248)).x).toBe(200);
   });
 });
 
@@ -295,8 +270,8 @@ describe('resnap', () => {
       const a = LAYOUTS.find((l) => l.name === from)!.layout;
       const b = LAYOUTS.find((l) => l.name === to)!.layout;
       const newBounds = gameBounds(b.content, b.panelLeft, b.anchors['footer']!);
-      const newPlatforms = filterPlatforms(b.elements);
-      const oldPlatforms = filterPlatforms(a.elements);
+      const newPlatforms: Rect[] = b.elements;
+      const oldPlatforms: Rect[] = a.elements;
       oldPlatforms.forEach((p, i) => {
         if (i % 3 !== 0) return;
         const standing = body(p.x + Math.min(p.w - 10, 30), p.y);

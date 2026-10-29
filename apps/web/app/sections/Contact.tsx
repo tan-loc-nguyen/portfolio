@@ -1,12 +1,14 @@
 import type { ProfileFm } from '../content/types';
 import { Button } from '../ui/button';
 import { TextLink } from './ExternalLink';
+import { GroundLine } from '../ui/ground-line';
 import { SectionHeading } from './SectionHeading';
 
 export function Contact({ profile }: { profile: ProfileFm }) {
   const first = profile.name.split(/\s+/)[0] ?? profile.name;
   return (
     <section id="contact" aria-labelledby="contact-title" className="ground-top py-14 sm:py-20">
+      <GroundLine />
       <SectionHeading id="contact-title">contact</SectionHeading>
       <p className="mt-6 max-w-[52ch]">Email is the quickest way to reach {first}.</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}

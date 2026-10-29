@@ -148,7 +148,8 @@ test.describe('the UI showcase route (Task 7.3)', () => {
 // Task 9.4: the game is a lazy easter egg. It is its own chunk (never in the initial JS), and its e2e test hook exists in the
 // showcase build only.
 test.describe('the game (Task 9.4)', () => {
-  const MARKERS = ['portfolio:game-best', 'portfolio:game-set', 'Wombat poop'];
+  // (D33: the placement sets are unused by the run, so their storage key is no longer in the chunk; the run's fallback fact stands in.)
+  const MARKERS = ['portfolio:game-best', 'Nothing to see here, but nice find.', 'Wombat poop'];
   const assets = (dir: string) => walk(join(dir, 'assets')).filter((p) => p.endsWith('.js'));
 
   test('the game code and the fun facts are only in the lazy Game chunk; the initial chunks have none of it', () => {

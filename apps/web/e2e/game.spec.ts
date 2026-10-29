@@ -44,7 +44,7 @@ const slimeShot = async (page: Page, name: string) => {
   await page.screenshot({ path: join(SHOT_DIR, `${name}.png`), clip: { x: Math.max(0, s.x - 20), y: Math.max(0, s.y - s.scrollY - 20), width: 90, height: 70 } });
 };
 
-type Snap = { x: number; y: number; onGround: boolean; phase: string; setId: string; maxX: number; minX: number; floorY: number; scrollY: number; standing: boolean; total: number; collected: number };
+type Snap = { x: number; y: number; onGround: boolean; phase: string; maxX: number; minX: number; floorY: number; scrollY: number; standing: boolean; total: number; collected: number };
 const snap = (page: Page): Promise<Snap> =>
   page.evaluate(() => {
     const s = (window as unknown as W).__game!.state;
@@ -56,7 +56,6 @@ const snap = (page: Page): Promise<Snap> =>
       y: b.y,
       onGround: b.onGround,
       phase: s.run.phase,
-      setId: s.setId,
       maxX: s.world.bounds.maxX,
       minX: s.world.bounds.minX,
       floorY: s.world.bounds.floorY,
@@ -137,11 +136,11 @@ test.describe('start, play, exit', () => {
     await expect(liveRegion(page)).toHaveText('Game mode on, press Escape to exit');
     // the game never takes focus: nothing in the page is focused (the button that started it let go of its focus)
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-    // the slime starts where the idle one stood
+    // the slime starts standing on the idle slime button (a visible element, so a platform like any other; D33)
     const s = await snap(page);
     expect(s.standing).toBe(true);
-    const ask = (await page.locator('#ask').boundingBox())!;
-    expect(s.y + 33).toBeCloseTo(ask.y + ask.height + s.scrollY, 0);
+    const button = (await slimeButton(page).boundingBox())!;
+    expect(s.y + 33).toBeCloseTo(button.y + s.scrollY, 0);
     await shot(page, 'start-light');
   });
 
@@ -348,54 +347,225 @@ test.describe('the chat and the game side by side', () => {
   });
 });
 
-test.describe('collecting and the end of the run (test hook)', () => {
-  test('a collectible shows a fact once: toast, live region, no repeat', async ({ page }) => {
+test.describe('every visible element is a platform (D33), on the real page', () => {
+  type P = { x: number; y: number; w: number; h: number; label: string; kind: string; tag: string };
+  const platforms = (page: Page): Promise<P[]> => page.evaluate(() => JSON.parse(JSON.stringify((window as unknown as W).__game!.state.world.platforms)));
+  const ink = (page: Page, label: string) =>
+    page.evaluate((text) => {
+      const own = (el: Element) =>
+        [...el.childNodes]
+          .filter((n) => n.nodeType === 3 && /\S/.test(n.nodeValue ?? ''))
+          .map((n) => n.nodeValue ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const el = [...document.querySelectorAll('main *')].find((e) => own(e) === text);
+      if (!el) return null;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      // only the element's own text nodes: the union of their boxes
+      let left = Infinity;
+      let right = -Infinity;
+      for (const n of el.childNodes) {
+        if (n.nodeType !== 3 || !/\S/.test(n.nodeValue ?? '')) continue;
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) {
+          left = Math.min(left, r.left);
+          right = Math.max(right, r.right);
+        }
+      }
+      const box = el.getBoundingClientRect();
+      return { textWidth: right - left, boxWidth: box.width, boxTop: box.top + scrollY, boxHeight: box.height };
+    }, label);
+
+  test('the platform list has the expected elements, at their INK width (not their container\'s), with the divider lines', async ({ page }) => {
     await play(page);
-    const before = await page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles[0]!);
-    await page.evaluate((c) => (window as unknown as W).__game!.teleport(c.x, c.y), before);
-    const toast = page.locator('.game-toast');
-    await expect(toast).toBeVisible();
-    const fact = await page.evaluate((id) => (window as unknown as W).__game!.state.run.facts[id]!, before.id);
-    await expect(toast).toHaveText(fact);
-    await expect(liveRegion(page)).toHaveText(fact);
-    await shot(page, 'toast');
-    // collected: not collected twice
-    await page.evaluate((c) => (window as unknown as W).__game!.teleport(c.x, c.y), before);
-    await page.waitForTimeout(200);
-    expect((await snap(page)).collected).toBe(1);
-    // the toast goes away by itself
-    await expect(toast).toBeHidden({ timeout: 6000 });
+    const list = await platforms(page);
+    const by = (label: string) => list.find((p) => p.label === label);
+    const texts = ['experience', 'Acme', 'Senior Software Engineer', 'Jan 2023 – present', 'Mar 2019 – Dec 2022', 'Globex', 'skills', 'projects', 'contact'];
+    for (const label of texts) {
+      const p = by(label);
+      expect(p, `platform "${label}" is missing; have ${list.map((x) => x.label).join(' | ')}`).toBeDefined();
+      const measured = (await ink(page, label))!;
+      expect(measured, `no element with the text "${label}"`).not.toBeNull();
+      expect(Math.abs(p!.w - measured.textWidth), `"${label}": platform ${p!.w}, text ${measured.textWidth}`).toBeLessThanOrEqual(4);
+      // the top is the visual top of the letters: inside the element's own box, in its upper part
+      expect(p!.y, label).toBeGreaterThanOrEqual(measured.boxTop - 1);
+      expect(p!.y, label).toBeLessThanOrEqual(measured.boxTop + measured.boxHeight * 0.6);
+    }
+    // "Acme" sits in a wide container: the platform is only as wide as the word
+    const acme = (await ink(page, 'Acme'))!;
+    expect(acme.boxWidth).toBeGreaterThan(by('Acme')!.w + 100);
+    // the dividers: one per section (ask, experience, skills, projects, contact), each as wide as its section
+    const dividers = list.filter((p) => p.label === 'divider');
+    expect(dividers.length).toBeGreaterThanOrEqual(5);
+    // links, buttons and chips are platforms too
+    expect(list.some((p) => p.tag === 'a' && p.label === 'GitHub')).toBe(true);
+    expect(list.some((p) => p.tag === 'button' && p.label.startsWith('What did'))).toBe(true);
+    expect(list.some((p) => p.tag === 'li' && p.label === 'TypeScript' && p.kind === 'box')).toBe(true);
+    // header, nav, the footer, the chat panel and the game's own UI are not
+    expect(list.filter((p) => /^(Switch to|Ask .*assistant|play the game|©|Skip to content)/.test(p.label))).toEqual([]);
+    const footerTop = await page.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().top + scrollY);
+    expect(list.every((p) => p.y < footerTop)).toBe(true);
   });
 
-  test('finishing: input locks, the end card shows facts x/N, time and best, focus lands on "play again", the contact links flash', async ({ page }) => {
+  test('NOTHING is drawn for platforms: the only painted pixels are the slime\'s', async ({ page }) => {
     await play(page);
-    const c = await page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles[0]!);
-    await page.evaluate((x) => (window as unknown as W).__game!.teleport(x.x, x.y), c);
-    await expect.poll(async () => (await snap(page)).collected).toBe(1);
-    const first = (await snap(page)).setId;
+    await page.waitForTimeout(400); // the canvas draws on the 40 ms frame cadence
+    const painted = await page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
+      const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -1;
+      let y1 = -1;
+      let n = 0;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (d[(y * c.width + x) * 4 + 3]! === 0) continue;
+          n++;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      return { n, x0, y0, x1, y1, ratio: c.width / innerWidth };
+    });
+    expect(painted.n).toBeGreaterThan(100); // the slime is there
+    const s = await snap(page);
+    const r = painted.ratio;
+    // everything painted is inside the slime's box (no ledge, no dashed line, no stone anywhere on the screen)
+    expect(painted.x0 / r).toBeGreaterThanOrEqual(s.x - 8);
+    expect(painted.x1 / r).toBeLessThanOrEqual(s.x + 48 + 8);
+    expect(painted.y0 / r).toBeGreaterThanOrEqual(s.y - s.scrollY - 8);
+    expect(painted.y1 / r).toBeLessThanOrEqual(s.y - s.scrollY + 33 + 8);
+    await shot(page, 'd33-start');
+  });
+
+  test('walking off the edge of the short heading "Acme" falls onto "Senior Software Engineer" below it', async ({ page }) => {
+    await play(page);
+    const list = await platforms(page);
+    const acme = list.find((p) => p.label === 'Acme')!;
+    const senior = list.find((p) => p.label === 'Senior Software Engineer')!;
+    await page.evaluate((a) => (window as unknown as W).__game!.teleport(a.x, a.y - 33 - 2), acme);
+    await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - acme.y) < 1.5; }).toBe(true);
+    await page.waitForTimeout(500);
+    await shot(page, 'd33-on-acme');
+    // walk right until the slime is past the end of the word, then let go: it must fall onto the line below (not stay on the word, not pass it)
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction((edge) => (window as unknown as W).__game!.state.body.x > edge, acme.x + acme.w - 4, { polling: 'raf' });
+    await page.keyboard.up('ArrowRight');
+    await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - senior.y) < 1.5; }, { timeout: 8000 }).toBe(true);
+    await page.waitForTimeout(500);
+    await shot(page, 'd33-on-senior');
+  });
+
+  test('dropping from the left-column date "Jan 2023 – present" lands on "Mar 2019 – Dec 2022"', async ({ page }) => {
+    await play(page);
+    const list = await platforms(page);
+    const jan = list.find((p) => p.label === 'Jan 2023 – present')!;
+    const mar = list.find((p) => p.label === 'Mar 2019 – Dec 2022')!;
+    await page.evaluate((a) => (window as unknown as W).__game!.teleport(a.x, a.y - 33 - 2), jan);
+    await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - jan.y) < 1.5; }).toBe(true);
+    await page.keyboard.down('ArrowDown');
+    await page.waitForTimeout(80);
+    await page.keyboard.up('ArrowDown');
+    await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - mar.y) < 1.5; }, { timeout: 8000 }).toBe(true);
+  });
+
+  test('the rule is generic: removing the divider element removes its platform, adding content or a marked element adds one, opt-outs work', async ({ page }) => {
+    await play(page);
+    const count = async (label: string) => (await platforms(page)).filter((p) => p.label === label).length;
+    const remeasure = () => page.evaluate(() => (window as unknown as W).__game!.remeasure());
+    const dividers = await count('divider');
+    // 1. no game code involved: just take the GroundLine out of the experience section
+    await page.evaluate(() => document.querySelector('#experience > .ground-line')!.remove());
+    await remeasure();
+    expect(await count('divider')).toBe(dividers - 1);
+    // 2. and put an equivalent element back
+    await page.evaluate(() => {
+      const d = document.createElement('div');
+      d.className = 'ground-line';
+      d.setAttribute('aria-hidden', 'true');
+      d.setAttribute('data-platform', 'divider');
+      document.getElementById('experience')!.prepend(d);
+    });
+    await remeasure();
+    expect(await count('divider')).toBe(dividers);
+    // 3. new content is a platform with no marker at all
+    await page.evaluate(() => {
+      const p = document.createElement('p');
+      p.id = 'brand-new';
+      p.textContent = 'brand new paragraph';
+      document.getElementById('experience')!.append(p);
+    });
+    await remeasure();
+    expect(await count('brand new paragraph')).toBe(1);
+    // 4. the opt-out marker removes it again; aria-hidden decoration is not a platform unless marked
+    await page.evaluate(() => document.getElementById('brand-new')!.setAttribute('data-no-platform', ''));
+    await remeasure();
+    expect(await count('brand new paragraph')).toBe(0);
+    await page.evaluate(() => {
+      const mk = (id: string, text: string, platform: boolean) => {
+        const p = document.createElement('p');
+        p.id = id;
+        p.textContent = text;
+        p.setAttribute('aria-hidden', 'true');
+        if (platform) p.setAttribute('data-platform', '');
+        document.getElementById('experience')!.append(p);
+      };
+      mk('decor', 'decoration', false);
+      mk('marked', 'marked decoration', true);
+    });
+    await remeasure();
+    expect(await count('decoration')).toBe(0);
+    expect(await count('marked decoration')).toBe(1);
+  });
+
+  test('with the chat panel open, nothing under the panel and nothing from the panel is a platform', async ({ page }) => {
+    await play(page);
+    await navAsk(page).click();
+    await expect(page.getByRole('complementary', { name: `Chat with ${OWNER}'s assistant` })).toBeVisible();
+    await page.waitForFunction(() => getComputedStyle(document.body).paddingRight === '416px');
+    await page.waitForTimeout(500); // the push has settled and the world was measured again
+    const list = await platforms(page);
+    const maxX = (await snap(page)).maxX;
+    expect(list.length).toBeGreaterThan(30);
+    expect(list.every((p) => p.x + p.w <= maxX + 2), 'a platform reaches into the panel').toBe(true);
+    expect(list.filter((p) => /Your question|^Close|^Send/.test(p.label))).toEqual([]);
+  });
+});
+
+test.describe('the end of the run (test hook)', () => {
+  // Collectibles are placed at runtime above the platforms (D33, round B): until then a run has none (N = 0), and the end card says nothing about facts.
+  test('a run starts with no collectibles yet (N = 0)', async ({ page }) => {
+    await play(page);
+    expect(await page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles.length)).toBe(0);
+    expect((await snap(page)).total).toBe(0);
+  });
+
+  test('finishing: input locks, the end card shows time and best (no facts line while N = 0), focus lands on "play again", the contact links flash', async ({ page }) => {
+    await play(page);
     await page.evaluate(() => (window as unknown as W).__game!.finishNow());
     await expect.poll(async () => (await snap(page)).phase).toMatch(/entering|fireworks|cleared/);
     await shot(page, 'castle-enter');
     const card = page.getByRole('region', { name: 'you made it' });
     await expect(card).toBeVisible({ timeout: 8000 });
-    const total = (await snap(page)).total;
-    await expect(card).toContainText(`1/${total}`);
-    await expect(card.locator('dd').nth(1)).toHaveText(/^\d+\.\d s$/);
-    await expect(card.locator('dd').nth(2)).toContainText(/\d+\.\d s/);
-    await expect(card.getByRole('listitem')).toHaveCount(1);
+    await expect(card).not.toContainText('facts found');
+    await expect(card.locator('dd').nth(0)).toHaveText(/^\d+\.\d s$/);
+    await expect(card.locator('dd').nth(1)).toContainText(/\d+\.\d s/);
+    await expect(card.getByRole('listitem')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'play again' })).toBeFocused();
-    await expect(liveRegion(page)).toContainText(`Cleared. You found 1 of ${total} facts`);
+    await expect(liveRegion(page)).toContainText('Cleared. Your time was');
     await expect(page.locator('#contact')).toHaveAttribute('data-game-flash', '');
     expect(await page.locator('#contact a').first().evaluate((a) => getComputedStyle(a).animationName)).toBe('game-flash');
     await shot(page, 'end-card');
-    // the loop stops once cleared (no idle rendering), and the card's buttons are real buttons
-    // play again: the NEXT placement set, a fresh run, the card is gone, nothing focused, the flash is off
+    // play again: a fresh run, the card is gone, nothing focused, the flash is off
     await card.getByRole('button', { name: 'play again' }).click();
     await expect(card).toHaveCount(0);
     await expect.poll(async () => (await snap(page)).phase).toBe('playing');
-    const second = await snap(page);
-    expect(second.setId).not.toBe(first);
-    expect(second.collected).toBe(0);
+    expect((await snap(page)).collected).toBe(0);
     await expect(page.locator('[data-game-flash]')).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   });
@@ -523,7 +693,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.evaluate(() => (window as unknown as W).__game!.finishNow());
       const card = page.getByRole('region', { name: 'you made it' });
       await expect(card).toBeVisible({ timeout: 8000 });
-      await page.waitForTimeout(700); // the contact flash is stepped colour changes: let it end
+      // the contact flash is three stepped colour changes (3 x 480 ms): let it end, so axe never samples a half-way colour
+      await page.waitForFunction(() => document.getAnimations().every((an) => an.playState === 'finished' || an.effect?.getTiming().iterations === Infinity));
       await shot(page, `end-${colorScheme}`);
       expect(names(await axe(page))).toEqual([]);
     });
