@@ -103,6 +103,25 @@ export function platformsFromCandidates(candidates: readonly PlatformCandidate[]
   return out;
 }
 
+/** A 2D transform as `DOMMatrix` reports it (`matrix(a, b, c, d, e, f)`). */
+export type Matrix2D = { a: number; b: number; c: number; d: number; e: number; f: number };
+
+/**
+ * The box an element would have WITHOUT its own scale/translate transform, from the box the browser reports WITH it
+ * (`getBoundingClientRect` includes transforms) and the transform's origin (px, from the element's untransformed top-left).
+ * A decorative animation (the idle slime's `slime-bob` squash) must never move a platform: platforms are layout, not paint.
+ * Rotations and skews cannot be undone from the bounding box: the reported box is returned as is.
+ */
+export function untransformedBox(box: Box, m: Matrix2D, origin: { x: number; y: number }): Box {
+  if (m.b !== 0 || m.c !== 0 || m.a === 0 || m.d === 0) return box;
+  const w = box.w / Math.abs(m.a);
+  const h = box.h / Math.abs(m.d);
+  // where the untransformed left/right (top/bottom) edges land, relative to the untransformed top-left corner
+  const mapX = (x: number) => origin.x + m.a * (x - origin.x) + m.e;
+  const mapY = (y: number) => origin.y + m.d * (y - origin.y) + m.f;
+  return { x: box.x - Math.min(mapX(0), mapX(w)), y: box.y - Math.min(mapY(0), mapY(h)), w, h };
+}
+
 /** A computed colour that paints nothing (`transparent`, or any colour function with alpha 0). */
 export function isTransparent(c: string): boolean {
   return c === '' || c === 'transparent' || /^rgba\((?:[^,)]+,){3}\s*0(?:\.0+)?\s*\)$|\/\s*0(?:\.0+)?\s*\)$/.test(c);
@@ -158,14 +177,25 @@ function paintFactsOf(el: Element): PaintFacts {
  * the slime stands on what the visitor sees, not on empty padding. (The picture may be hidden: its box still counts.)
  */
 export function visibleBox(el: Element): Box {
-  const toBox = (r: DOMRect): Box => ({ x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height });
-  const own = el.getBoundingClientRect();
   if (!/\S/.test(el.textContent ?? '') && !paintsOwnBox(paintFactsOf(el))) {
-    const pictures = [...el.querySelectorAll('svg, img')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-    const u = unionBox(pictures.map(toBox));
+    const pictures = [...el.querySelectorAll('svg, img')].map(layoutBox).filter((b) => b.w > 0 && b.h > 0);
+    const u = unionBox(pictures);
     if (u) return u;
   }
-  return toBox(own);
+  return layoutBox(el);
+}
+
+/** The element's border box in page coordinates, as laid out: its own scale/translate transform (an animation) is undone. */
+export function layoutBox(el: Element): Box {
+  const r = el.getBoundingClientRect();
+  const box = { x: r.left, y: r.top, w: r.width, h: r.height };
+  const cs = getComputedStyle(el);
+  let out = box;
+  if (cs.transform !== 'none' && cs.transform !== '') {
+    const [ox = '0', oy = '0'] = cs.transformOrigin.split(' ');
+    out = untransformedBox(box, new DOMMatrixReadOnly(cs.transform), { x: parseFloat(ox) || 0, y: parseFloat(oy) || 0 });
+  }
+  return { x: out.x + window.scrollX, y: out.y + window.scrollY, w: out.w, h: out.h };
 }
 
 /** Facts about every element that could be a platform, in DOM order. Page coordinates. */
@@ -235,14 +265,14 @@ export function collectCandidates(root: ParentNode = document): PlatformCandidat
     const box = controlLike || (marked && !hasText) || (link && !hasText) || (hasText && paintsOwnBox(paintFactsOf(el)));
     const kind: PlatformCandidate['kind'] = box ? 'box' : 'text';
     const ariaHidden = el.closest('[aria-hidden="true"]');
-    const label = kind === 'text' ? textNodes.map((n) => n.nodeValue ?? '').join('') : (el.getAttribute('aria-label') || el.getAttribute(PLATFORM_ATTR) || el.getAttribute('alt') || el.textContent || tag);
+    const label = kind === 'text' ? textNodes.map((n, i) => (i > 0 && n.previousSibling?.nodeName === 'BR' ? ' ' : '') + (n.nodeValue ?? '')).join('') : (el.getAttribute('aria-label') || el.getAttribute(PLATFORM_ATTR) || el.getAttribute('alt') || el.textContent || tag);
 
     out.push({
       tag,
       label: clean(label),
       kind,
       textBoxes: kind === 'text' ? boxesOf(textNodes) : [],
-      box: kind === 'box' ? visibleBox(el) : toBox(el.getBoundingClientRect()),
+      box: kind === 'box' ? visibleBox(el) : layoutBox(el),
       glyphGap: kind === 'text' && textNodes[0] ? glyphGap(el, textNodes[0]) : 0,
       visible: isVisible(el),
       excluded: el.closest(GAME_UI_SELECTOR) !== null,

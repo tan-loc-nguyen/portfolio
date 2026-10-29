@@ -140,7 +140,8 @@ test.describe('start, play, exit', () => {
     const s = await snap(page);
     expect(s.standing).toBe(true);
     // ... at the top of the SPRITE (the 33 px picture bottom-aligned in the 40 px button), not 7 px above it
-    const sprite = await slimeButton(page).locator('svg').evaluate((e) => e.getBoundingClientRect().top);
+    // (measured from layout: the button's bottom edge minus the sprite's height. The sprite's own rect would include the running bob.)
+    const sprite = await slimeButton(page).evaluate((b) => b.getBoundingClientRect().bottom - b.querySelector('svg')!.clientHeight);
     expect(s.y + 33).toBeCloseTo(sprite + s.scrollY, 0);
     await shot(page, 'start-light');
   });
@@ -418,6 +419,31 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(list.filter((p) => /^(Switch to|Ask .*assistant|play the game|©|Skip to content)/.test(p.label))).toEqual([]);
     const footerTop = await page.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().top + scrollY);
     expect(list.every((p) => p.y < footerTop)).toBe(true);
+  });
+
+  test('the start platform does not move with the idle sprite\'s bob: identical at both phases of the animation', async ({ page }) => {
+    await play(page); // (motion is NOT reduced here: the bob runs)
+    const phases = await page.evaluate(async () => {
+      const g = (window as unknown as W).__game!;
+      const svg = document.querySelector('.slime-btn svg')!;
+      const bob = svg.getAnimations().find((a) => (a as CSSAnimation).animationName === 'slime-bob')!;
+      const out: { t: number; scaleY: number; start: { x: number; y: number; w: number; h: number } | null; platform: { y: number; h: number } | undefined }[] = [];
+      bob.pause();
+      for (const t of [100, 700]) {
+        bob.currentTime = t; // steps(1): unsquashed for the first half of the second, squashed (scaleY 0.909) for the second
+        g.remeasure();
+        const m = new DOMMatrixReadOnly(getComputedStyle(svg).transform);
+        const p = g.state.world.platforms.find((x) => x.label.startsWith('Start the slime game'));
+        out.push({ t, scaleY: m.d, start: g.state.world.startPlatform, platform: p && { y: p.y, h: p.h } });
+      }
+      return out;
+    });
+    expect(phases[0]!.scaleY).toBeCloseTo(1, 3);
+    expect(phases[1]!.scaleY, 'the sprite really is squashed in the second phase').toBeLessThan(0.95);
+    // identical up to layout-unit rounding of the squashed rect (about 1e-5 px), never the 3 px of the squash itself
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(phases[1]!.start![k], `start.${k}`).toBeCloseTo(phases[0]!.start![k], 2);
+    for (const k of ['y', 'h'] as const) expect(phases[1]!.platform![k], `platform.${k}`).toBeCloseTo(phases[0]!.platform![k], 2);
+    expect(phases[0]!.start!.h).toBeCloseTo(33, 1);
   });
 
   test('NOTHING is drawn for platforms: the only painted pixels are the slime\'s', async ({ page }) => {

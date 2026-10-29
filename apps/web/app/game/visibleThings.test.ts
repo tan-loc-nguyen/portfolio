@@ -10,6 +10,7 @@ import {
   paintsOwnBox,
   platformsFromCandidates,
   unionBox,
+  untransformedBox,
   type PaintFacts,
   type PlatformCandidate,
 } from './visibleThings';
@@ -192,5 +193,40 @@ describe('paintsOwnBox: an element that draws a box is a platform at that box, n
     const fn = (name: string, args: string) => `${name}(${args})`;
     for (const c of ['transparent', fn('rgba', '0, 0, 0, 0'), fn('rgba', '12, 34, 56, 0.0'), fn('color', 'srgb 0 0 0 / 0'), '']) expect(isTransparent(c), c).toBe(true);
     for (const c of [fn('rgb', '133, 153, 0'), fn('rgb', '0, 0, 0'), fn('rgba', '0, 0, 0, 0.5'), fn('color', 'srgb 0 0 0 / 0.4'), 'ink']) expect(isTransparent(c), c).toBe(false);
+  });
+});
+
+describe('untransformedBox: a decorative animation never moves a platform', () => {
+  // the idle slime: a 48 x 33 sprite at (864, 747), `transform-origin: 50% 100%`, `slime-bob` squashes it to scaleY(0.909) every other second
+  const rest = { x: 864, y: 747, w: 48, h: 33 };
+  const origin = { x: 24, y: 33 };
+  const ident = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const squash = { ...ident, d: 0.909 };
+  // what getBoundingClientRect reports for each phase
+  const reported = { x: 864, y: 747 + 33 - 33 * 0.909, w: 48, h: 33 * 0.909 };
+
+  it('gives the same box in both phases of the bob', () => {
+    expect(untransformedBox(rest, ident, origin)).toEqual(rest);
+    const squashed = untransformedBox(reported, squash, origin);
+    expect(squashed.x).toBeCloseTo(rest.x, 6);
+    expect(squashed.y).toBeCloseTo(rest.y, 6);
+    expect(squashed.w).toBeCloseTo(rest.w, 6);
+    expect(squashed.h).toBeCloseTo(rest.h, 6);
+  });
+  it('undoes a translate and a scale about any origin, and a mirrored scale', () => {
+    const m = { a: 1.5, b: 0, c: 0, d: 0.5, e: 10, f: -4 };
+    const o = { x: 5, y: 20 };
+    const base = { x: 100, y: 200, w: 40, h: 60 };
+    const img = (x: number, y: number) => ({ x: o.x + m.a * (x - o.x) + m.e, y: o.y + m.d * (y - o.y) + m.f });
+    const p0 = img(0, 0);
+    const p1 = img(40, 60);
+    const seen = { x: base.x + p0.x, y: base.y + p0.y, w: p1.x - p0.x, h: Math.abs(p1.y - p0.y) };
+    expect(untransformedBox(seen, m, o)).toEqual(base);
+    const flip = { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    const o2 = { x: 20, y: 0 };
+    expect(untransformedBox({ x: 100, y: 5, w: 40, h: 10 }, flip, o2)).toEqual({ x: 100, y: 5, w: 40, h: 10 });
+  });
+  it('a rotation or skew cannot be undone from a bounding box: the reported box is returned', () => {
+    expect(untransformedBox(reported, { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 0, f: 0 }, origin)).toBe(reported);
   });
 });
