@@ -1,9 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { createGameStore } from './gameStore';
+import { createGameStore, TOUCH_NOTE } from './gameStore';
 import { PlayGameLink } from './PlayGameLink';
-import { SlimeButton, TOUCH_NOTE } from './SlimeButton';
+import { SlimeButton } from './SlimeButton';
 
 const el = {} as HTMLElement;
 
@@ -30,6 +30,13 @@ describe('gameStore', () => {
     expect(store.getSnapshot()).toMatchObject({ running: false, note: 'ask' });
     store.start(el, 'footer');
     expect(store.getSnapshot()).toMatchObject({ running: false, note: 'footer' });
+  });
+
+  it('the touch note is ANNOUNCED through the always-present live region (a note inserted already filled is not spoken)', () => {
+    const store = createGameStore(() => true);
+    store.start(el, 'ask');
+    expect(store.getSnapshot().announcement).toBe(TOUCH_NOTE);
+    expect(SlimeButton.toString()).not.toContain('role="status"');
   });
 
   it('announces through the snapshot (the live region lives in the initial chunk)', () => {

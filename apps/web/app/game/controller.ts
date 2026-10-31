@@ -77,6 +77,11 @@ export type GameState = {
 };
 
 export const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/**
+ * Where the game never takes a key (and never swallows the wheel): the chat panel and its focusable scroll regions, the game's own
+ * cards, dialogs. Arrows and Space there belong to the widget (scrolling the transcript). Escape stays the game's everywhere.
+ */
+export const KEY_EXEMPT_SELECTOR = 'aside, [data-game-ui], [role="dialog"], [role="region"][tabindex]';
 const INTERACTIVE_SELECTOR = 'button, a[href], summary, [role="button"], [role="link"]';
 
 /** True when typing goes into a field: the game must not take the key (the chat input). */
@@ -88,6 +93,11 @@ export function isEditableTarget(t: unknown): boolean {
   if (el.isContentEditable === true) return true;
   return typeof el.closest === 'function' && el.closest(EDITABLE_SELECTOR) != null;
 }
+
+const inExemptRegion = (t: unknown): boolean => {
+  const el = t as TargetLike;
+  return !!el && typeof el === 'object' && typeof el.closest === 'function' && el.closest(KEY_EXEMPT_SELECTOR) != null;
+};
 
 const isInteractiveTarget = (t: unknown): boolean => {
   const el = t as TargetLike;
@@ -381,13 +391,14 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
   // ---- input ---------------------------------------------------------------------------------------------------
   const onKeyDown = (e: EventLike): void => {
     if (!state.running) return;
+    if (e.isComposing) return; // an IME composition owns every key, Escape (cancel the composition) included
     if (e.key === 'Escape') {
       if (hooks.onExit) hooks.onExit();
       else stop();
       return;
     }
-    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (isEditableTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isEditableTarget(e.target) || inExemptRegion(e.target)) return;
     if (state.run.phase !== 'playing') return;
     const action = keyAction(e.key, isInteractiveTarget(e.target));
     if (!action) return;
@@ -414,9 +425,9 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
 
   const swallowScroll = (e: EventLike): void => {
     if (!state.running || e.cancelable === false) return;
-    const el = e.target as TargetLike;
-    // the chat panel (aside) and the game's own cards scroll normally
-    if (el && typeof el.closest === 'function' && el.closest('aside, [data-game-ui]') != null) return;
+    if (state.run.phase === 'cleared') return; // the end card is up and the loop has stopped: the page scrolls again
+    // the chat panel (aside), the game's own cards and other widgets scroll normally
+    if (inExemptRegion(e.target)) return;
     e.preventDefault();
   };
 

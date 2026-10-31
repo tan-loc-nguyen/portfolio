@@ -1,13 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { gameStore } from './gameStore';
+import { gameStore, TOUCH_NOTE } from './gameStore';
 import { prefetchGameProps } from './loadGame';
 import { GroundLine } from '../../ui/ground-line';
 import { pixelRuns, SLIME_IDLE } from './slimeIdle';
 
 const RUNS = pixelRuns(SLIME_IDLE);
 const COLOUR: Record<string, string> = { o: 's-o', b: 's-b', l: 's-l', h: 's-h', e: 's-e' };
-
-export const TOUCH_NOTE = 'This one needs a keyboard. Try it on desktop!';
 
 /**
  * D6: the idle slime on the ask section's ground line, with the hint "psst, click me". Static markup (prerendered, no JS to see
@@ -22,7 +20,7 @@ export function SlimeButton() {
     <div className="ask-ground">
       <GroundLine />
       {note === 'ask' ? (
-        <span role="status" className="slime-hint">
+        <span className="slime-hint">
           {TOUCH_NOTE}
         </span>
       ) : (

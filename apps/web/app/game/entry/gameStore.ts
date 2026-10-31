@@ -16,6 +16,9 @@ export type EntryPoint = 'ask' | 'footer';
 export const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
 export const isTouchOnly = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_ONLY_QUERY).matches;
 
+/** Shown (and announced through the live region) on a touch-only device. */
+export const TOUCH_NOTE = 'This one needs a keyboard. Try it on desktop!';
+
 const INITIAL: GameSnapshot = { running: false, announcement: '', note: null };
 
 export function createGameStore(touchOnly: () => boolean = isTouchOnly) {
@@ -38,7 +41,7 @@ export function createGameStore(touchOnly: () => boolean = isTouchOnly) {
     start(from: HTMLElement | null, entry: EntryPoint): void {
       if (state.running) return;
       if (touchOnly()) {
-        set({ ...state, note: entry });
+        set({ ...state, note: entry, announcement: TOUCH_NOTE }); // spoken by the live region that exists since first paint
         return;
       }
       opener = from;

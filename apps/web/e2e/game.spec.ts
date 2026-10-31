@@ -309,6 +309,31 @@ test.describe('the chat and the game side by side', () => {
     await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
   });
 
+  test('with focus on the chat\'s Conversation region, ArrowDown and Space scroll the transcript and the slime does not move', async ({ page }) => {
+    await play(page);
+    await navAsk(page).click();
+    const log = page.getByRole('region', { name: 'Conversation' });
+    await expect(log).toBeVisible();
+    // make the transcript scrollable (the empty chat has nothing to scroll)
+    await log.evaluate((el) => el.insertAdjacentHTML('beforeend', '<div data-test-filler style="height:3000px"></div>'));
+    await log.focus();
+    await expect(log).toBeFocused();
+    const a = await snap(page);
+    const top0 = await log.evaluate((el) => el.scrollTop);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(top0);
+    await page.waitForTimeout(400);
+    const b = await snap(page);
+    expect(b.x).toBe(a.x);
+    expect(b.y).toBe(a.y);
+    expect(b.standing).toBe(true);
+    // the game is still on, and Esc is still its key from here (the layered Esc closes the panel first)
+    await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
+  });
+
   test('opening the panel shrinks the bounds to the panel edge and leaves the slime standing on a platform, never inside the panel', async ({ page }) => {
     await play(page);
     const start = await snap(page);

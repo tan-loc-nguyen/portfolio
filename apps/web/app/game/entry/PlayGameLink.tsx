@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { gameStore } from './gameStore';
+import { gameStore, TOUCH_NOTE } from './gameStore';
 import { prefetchGameProps } from './loadGame';
-import { TOUCH_NOTE } from './SlimeButton';
 
 /** The footer's "play the game": a button (it starts something, it does not navigate) that looks like the page's text links. */
 export function PlayGameLink() {
@@ -18,7 +17,7 @@ export function PlayGameLink() {
         play the game<span className="sr-only"> (keyboard required)</span>
       </button>
       {note === 'footer' ? (
-        <span role="status" className="ml-3 text-sm">
+        <span className="ml-3 text-sm">
           {TOUCH_NOTE}
         </span>
       ) : null}

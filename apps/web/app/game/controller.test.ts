@@ -379,6 +379,57 @@ describe('cleanup (no leaks)', () => {
   });
 });
 
+describe('keys and wheel belong to widgets (review 9.4)', () => {
+  /** A target inside `region` (what `closest` finds): the chat aside, its focusable Conversation region. */
+  const inside = (region: string) => ({ tagName: 'DIV', closest: (sel: string) => (sel.startsWith('input') ? null : sel.includes(region) ? {} : null) });
+
+  it('arrows, Space and Up inside the chat panel (aside) or its focusable scroll region are NOT the game: no preventDefault, the slime stays', () => {
+    const { f, game } = started();
+    const x = game.state.body.x;
+    for (const region of ['aside', '[role="region"][tabindex]', '[data-game-ui]', '[role="dialog"]']) {
+      for (const k of ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', ' ']) {
+        const ev = f.fire('window', 'keydown', { key: k, target: inside(region) });
+        expect(ev.prevented, `${region} ${JSON.stringify(k)}`).toBe(false);
+      }
+    }
+    f.frames(20);
+    expect(game.state.body.x).toBe(x);
+  });
+
+  it('the same keys on the page body are the game (control: the exemption is by region, not blanket)', () => {
+    const { f } = started();
+    expect(f.fire('window', 'keydown', key('ArrowRight')).prevented).toBe(true);
+  });
+
+  it('Escape still exits from inside the chat panel', () => {
+    let exited = 0;
+    const { f } = started({}, { onExit: () => void exited++ });
+    f.fire('window', 'keydown', { key: 'Escape', target: inside('aside') });
+    expect(exited).toBe(1);
+  });
+
+  it('Escape during an IME composition is not the game\'s (it only cancels the composition)', () => {
+    let exited = 0;
+    const { f } = started({}, { onExit: () => void exited++ });
+    f.fire('window', 'keydown', { key: 'Escape', isComposing: true, target: { tagName: 'BODY' } });
+    expect(exited).toBe(0);
+    f.fire('window', 'keydown', { key: 'Escape', target: { tagName: 'BODY' } });
+    expect(exited).toBe(1);
+  });
+
+  it('the wheel is swallowed while playing, not inside the chat panel, and not once the run is cleared (the end card is up)', () => {
+    const { f, game } = started();
+    expect(f.fire('window', 'wheel', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(true);
+    expect(f.fire('window', 'wheel', { target: inside('aside'), cancelable: true }).prevented).toBe(false);
+    const { castle, bounds } = game.state.world;
+    game.state.body = { ...game.state.body, x: castle.x + 8, y: bounds.floorY - SLIME.h, vx: 0, vy: 0, onGround: true };
+    f.frames(Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS));
+    expect(game.state.run.phase).toBe('cleared');
+    expect(f.fire('window', 'wheel', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(false);
+    expect(f.fire('window', 'touchmove', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(false);
+  });
+});
+
 describe('layout changes', () => {
   it('opening the chat panel shrinks the bounds and puts the standing slime on a platform inside them (never inside the panel)', () => {
     const { f, game } = started({ layout: 2 });

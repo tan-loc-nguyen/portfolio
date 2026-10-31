@@ -16,12 +16,19 @@ async function mockChat(page: Page) {
   return calls;
 }
 
-/** The dev server optimises dependencies it discovers late (the lazy chat chunk's) and may reload the page once: do that first. */
+/**
+ * The cold dev server transforms modules on demand and optimises dependencies it discovers LATE (the lazy chat chunk's), then
+ * reloads the page. Both tests run in parallel against the same fresh server, so a reload can land at any time during the first
+ * visit. A fixed sleep cannot know when that is over; this loop can: open the chat for real (that makes the server load every
+ * dependency of the chat chunk) and wait until the chat is usable. A reload in the middle fails that wait, and the loop starts
+ * over; once one pass completes without a reload the server has nothing left to discover.
+ */
 async function warmUp(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: /^ask anything about Alex's work$/i }).hover();
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(1500);
+  await expect(async () => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /^ask anything about Alex's work$/i }).click({ timeout: 20_000 });
+    await expect(page.getByRole('textbox', { name: 'Your question' })).toBeEnabled({ timeout: 20_000 });
+  }).toPass({ timeout: 90_000 });
 }
 
 const panel = (page: Page) => page.getByRole('complementary', { name: "Chat with Alex's assistant" });
@@ -33,7 +40,7 @@ test.describe('StrictMode (dev server)', () => {
     const calls = await mockChat(page);
     await warmUp(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: CHIP }).click();
     await expect(panel(page)).toContainText('Senior Software Engineer at Acme', { timeout: 30_000 });
     await expect(panel(page).locator('.chat-cut, .chat-notice')).toHaveCount(0); // not cancelled, not "unavailable"
@@ -45,7 +52,7 @@ test.describe('StrictMode (dev server)', () => {
     const calls = await mockChat(page);
     await warmUp(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: /^ask anything about Alex's work$/i }).click();
     const input = page.getByRole('textbox', { name: 'Your question' });
     await expect(input).toBeEnabled({ timeout: 30_000 });
