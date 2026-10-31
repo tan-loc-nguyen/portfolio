@@ -1,26 +1,23 @@
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv } from 'vite';
-import { functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './dev/functionsDevProxy.ts';
-import { applyBuildEnv, BUILD_ENV_PREFIXES } from './dev/rootEnv.ts';
+import { defineConfig } from 'vite';
+import { assertLoopbackHost, functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './dev/functionsDevProxy.ts';
+import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
 
-// One env file for the whole repo: the ROOT `.env.local` (template: `.env.example`). Vite reads it through `envDir` and
-// only VITE_-prefixed names reach the browser (D28); no secret may carry that prefix.
+// Root .env.local via envDir; only VITE_* reaches the browser (D28).
 const ROOT = resolve(import.meta.dirname, '../..');
 
 // __GAME_TEST_HOOK__ (Task 9.4): true only in the e2e showcase build (UI_SHOWCASE=1, its own build directory); in every other
 // build it is a compile-time false, so the game's `window.__game` test hook is dead code that is never bundled.
-export default defineConfig(({ command, mode, isPreview }) => {
-  // The build-time loader reads process.env: copy its few names (explicit list, process env wins) from the root file.
-  // The rest of the root file is never loaded into this process (dev/rootEnv.ts).
-  applyBuildEnv(loadEnv(mode, ROOT, BUILD_ENV_PREFIXES), process.env);
+export default defineConfig(({ command, isPreview }) => {
+  // loader names only (dev/rootEnv.ts)
+  const rootFile = readBuildEnvFile(ROOT);
+  applyBuildEnv(rootFile, process.env);
 
-  // Dev-only: LOCAL_API_URL (not VITE_-prefixed, so it never reaches the bundle) proxies /functions/v1/ to the local Supabase
-  // API (dev/functionsDevProxy.ts) and makes the client's functions base the same-origin prefix. `vite build` has no dev
-  // server, and `vite preview` (same `command`) is excluded explicitly, so neither the variable nor the header can reach a build.
+  // dev only: preview shares `command`, so it is excluded explicitly
   const isDev = command === 'serve' && !isPreview;
-  const localApiUrl = isDev ? loadEnv(mode, ROOT, ['LOCAL_API_'])['LOCAL_API_URL'] : undefined;
+  const localApiUrl = isDev ? (process.env['LOCAL_API_URL'] ?? rootFile['LOCAL_API_URL']) : undefined;
   const proxy = functionsDevProxy(localApiUrl);
 
   return {
@@ -34,9 +31,19 @@ export default defineConfig(({ command, mode, isPreview }) => {
     },
     // `~/` = app/ (tsconfig paths): the alias the shadcn CLI (components.json) writes imports with.
     resolve: { tsconfigPaths: true },
-    plugins: [tailwindcss(), reactRouter()],
+    plugins: [
+      tailwindcss(),
+      reactRouter(),
+      {
+        // sees CLI flags, so `--host` is visible
+        name: 'functions-dev-proxy-host-guard',
+        config: (userConfig) => {
+          if (proxy) assertLoopbackHost(userConfig.server?.host);
+        },
+      },
+    ],
     server: { ...(proxy && { proxy }) },
-    // `vite preview` would inherit server.proxy, so it is emptied explicitly.
+    // preview would inherit server.proxy
     preview: { proxy: {} },
   };
 });

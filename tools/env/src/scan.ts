@@ -8,7 +8,7 @@ const SKIP_DIRS = new Set([
 const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TESTS = /\.(test|spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 
-/** Repo-relative paths of the code files that count as "source": tests, e2e and this tool itself are not. */
+/** Code files that count as source (not tests, e2e or this tool). */
 export function sourceFiles(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
@@ -28,7 +28,7 @@ export function sourceFiles(root: string): string[] {
 }
 
 const NAME = '([A-Z][A-Z0-9_]*)';
-/** The ways source code reads a variable by a literal name. */
+/** Literal-name reads. */
 const ACCESSORS: RegExp[] = [
   new RegExp(String.raw`process\.env\.${NAME}`, 'g'),
   new RegExp(String.raw`process\.env\[\s*['"]${NAME}['"]\s*\]`, 'g'),
@@ -41,7 +41,7 @@ const ACCESSORS: RegExp[] = [
 
 export type Usage = { names: Map<string, string[]>; text: string };
 
-/** Variable names read by accessor in the given files (name -> files), plus the concatenated text for whole-word lookups. */
+/** name -> files that read it, plus all text. */
 export function scanUsage(root: string, files: string[]): Usage {
   const names = new Map<string, string[]>();
   const chunks: string[] = [];
@@ -60,7 +60,7 @@ export function scanUsage(root: string, files: string[]): Usage {
   return { names, text: chunks.join('\n') };
 }
 
-/** True when `name` appears as a whole identifier anywhere in the scanned text. */
+/** Whole-word match. */
 export function mentions(usage: Usage, name: string): boolean {
   return new RegExp(String.raw`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(usage.text);
 }

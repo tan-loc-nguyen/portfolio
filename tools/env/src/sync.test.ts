@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { describeFunctionEnv, formatEnvLine, FUNCTION_ENV_PATH, SyncError, syncFunctionEnv } from './sync.ts';
+import { describeFunctionEnv, formatEnvLine, FUNCTION_ENV_PATH, SyncError, syncFunctionEnv, TARGETS } from './sync.ts';
 import { FN_VARS, fakeRepo, template } from './testkit.ts';
 
 const TEMPLATE = template({
@@ -96,6 +96,9 @@ describe('formatEnvLine', () => {
   it('single-quotes plain values so # and spaces survive', () => {
     expect(formatEnvLine('A', 'x # y $Z \\.')).toBe("A='x # y $Z \\.'");
   });
+  it('routes a value ending in a backslash to the escaping path (single quotes would read it as an escaped quote)', () => {
+    expect(formatEnvLine('A', 'abc\\')).toBe('A="abc\\\\"');
+  });
   it('double-quotes (escaping) a value that holds a single quote, and rejects line breaks', () => {
     expect(formatEnvLine('A', `it's "q" $x \\`)).toBe('A="it\'s \\"q\\" \\$x \\\\"');
     expect(() => formatEnvLine('A', 'a\nb')).toThrow(SyncError);
@@ -122,5 +125,114 @@ describe('describeFunctionEnv (--print function)', () => {
 
   it('fails like sync on missing required variables', () => {
     expect(() => describeFunctionEnv(repo('SALT=x\n'))).toThrow(/missing required function variables in \.env\.local: SECRET_KEY, ORIGINS_LIST/);
+  });
+});
+
+describe('syncFunctionEnv --target prod (separate source, separate output)', () => {
+  const PTEMPLATE = template({
+    'function-runtime': `# SECRET_KEY (required, secret): k.
+# SECRET_KEY=x
+# IP_HASH_SALT (required, secret): s.
+# IP_HASH_SALT=x
+# ALLOWED_ORIGINS (required, public): o.
+ALLOWED_ORIGINS=http://localhost:5173
+`,
+  });
+  const prodRepo = (prod: string | null, local: string | null = 'SECRET_KEY=sk-LOCAL\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\n') =>
+    fakeRepo({ '.env.example': PTEMPLATE, ...(prod !== null && { '.env.prod.local': prod }), ...(local !== null && { '.env.local': local }) });
+  const GOOD = 'SECRET_KEY=sk-PROD\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=https://site.example,https://www.site.example\n';
+  const messageOf = (fn: () => unknown): string => {
+    try {
+      fn();
+    } catch (error) {
+      expect(error).toBeInstanceOf(SyncError);
+      return (error as Error).message;
+    }
+    throw new Error('expected a throw');
+  };
+
+  it('reads .env.prod.local and writes supabase/functions/.env.prod (0600), never touching the local file', () => {
+    const root = prodRepo(GOOD);
+    expect(TARGETS.prod).toEqual({ source: '.env.prod.local', out: 'supabase/functions/.env.prod' });
+    expect(syncFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['SECRET_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] });
+    const file = join(root, 'supabase/functions/.env.prod');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(parseEnv(readFileSync(file, 'utf8'))).toMatchObject({ SECRET_KEY: 'sk-PROD', ALLOWED_ORIGINS: 'https://site.example,https://www.site.example' });
+    expect(readFileSync(file, 'utf8')).not.toContain('sk-LOCAL');
+    expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
+  });
+
+  it('the local target never reads .env.prod.local', () => {
+    const root = prodRepo(GOOD);
+    syncFunctionEnv(root, 'local');
+    expect(readFileSync(join(root, FUNCTION_ENV_PATH), 'utf8')).toContain('sk-LOCAL');
+    expect(existsSync(join(root, 'supabase/functions/.env.prod'))).toBe(false);
+  });
+
+  it.each([
+    ['http://localhost:5173'], ['https://site.example,http://site2.example'], ['https://localhost'], ['https://127.0.0.1:8443'], ['https://[::1]'],
+    ['HTTP://site.example'], ['https://site.example, http://127.0.0.1:5173'],
+  ])('refuses ALLOWED_ORIGINS=%s, names the variable, writes nothing', (origins) => {
+    const root = prodRepo(`SECRET_KEY=sk-PROD-SENTINEL\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=${origins}\n`);
+    const message = messageOf(() => syncFunctionEnv(root, 'prod'));
+    expect(message).toContain('ALLOWED_ORIGINS');
+    expect(message).not.toContain('sentinel');
+    expect(message).not.toContain('sk-PROD-SENTINEL');
+    expect(existsSync(join(root, 'supabase/functions/.env.prod'))).toBe(false);
+  });
+
+  it('refuses an IP_HASH_SALT equal to the local one, without printing it', () => {
+    const root = prodRepo('SECRET_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n');
+    const message = messageOf(() => syncFunctionEnv(root, 'prod'));
+    expect(message).toContain('IP_HASH_SALT');
+    expect(message).not.toContain('local-salt-0123456789');
+    expect(existsSync(join(root, 'supabase/functions/.env.prod'))).toBe(false);
+  });
+
+  it('accepts the same salt check only when the local file exists (nothing to compare otherwise)', () => {
+    const root = prodRepo('SECRET_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n', null);
+    expect(() => syncFunctionEnv(root, 'prod')).not.toThrow();
+  });
+
+  it.each([['ANTHROPIC_BASE_URL=http://127.0.0.1:9'], ['ANTHROPIC_BASE_URL=']])('refuses a prod file with %s present', (line) => {
+    const root = prodRepo(`${GOOD}${line}\n`);
+    const message = messageOf(() => syncFunctionEnv(root, 'prod'));
+    expect(message).toContain('ANTHROPIC_BASE_URL');
+    expect(message).not.toContain('127.0.0.1');
+  });
+
+  it('lists every problem at once', () => {
+    const root = prodRepo('SECRET_KEY=k\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\nANTHROPIC_BASE_URL=x\n');
+    const message = messageOf(() => syncFunctionEnv(root, 'prod'));
+    for (const name of ['ALLOWED_ORIGINS', 'IP_HASH_SALT', 'ANTHROPIC_BASE_URL']) expect(message).toContain(name);
+  });
+
+  it('fails with a clear message when .env.prod.local is missing, or a required name is', () => {
+    expect(messageOf(() => syncFunctionEnv(prodRepo(null), 'prod'))).toMatch(/\.env\.prod\.local not found/);
+    expect(messageOf(() => syncFunctionEnv(prodRepo('ALLOWED_ORIGINS=https://site.example\n'), 'prod'))).toMatch(/missing required function variables in \.env\.prod\.local: SECRET_KEY, IP_HASH_SALT/);
+  });
+
+  it('refuses a symlink at the prod output', () => {
+    const root = prodRepo(GOOD);
+    mkdirSync(join(root, 'supabase/functions'), { recursive: true });
+    writeFileSync(join(root, 'victim'), 'precious');
+    symlinkSync(join(root, 'victim'), join(root, 'supabase/functions/.env.prod'));
+    expect(messageOf(() => syncFunctionEnv(root, 'prod'))).toContain('supabase/functions/.env.prod is a symlink');
+    expect(readFileSync(join(root, 'victim'), 'utf8')).toBe('precious');
+  });
+
+  it('--print function --target prod describes the prod file only (names, no values, no write)', () => {
+    const root = prodRepo(GOOD);
+    expect(describeFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['SECRET_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'], status: 'missing' });
+    syncFunctionEnv(root, 'prod');
+    expect(describeFunctionEnv(root, 'prod').status).toBe('in-sync');
+    expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
+  });
+
+  it('leaves no temp file behind when the rename fails (the target is a directory)', () => {
+    const root = prodRepo(GOOD);
+    mkdirSync(join(root, 'supabase/functions/.env.prod'), { recursive: true });
+    expect(() => syncFunctionEnv(root, 'prod')).toThrow();
+    expect(readdirSync(join(root, 'supabase/functions')).filter((n) => n.includes('.tmp-'))).toEqual([]);
   });
 });

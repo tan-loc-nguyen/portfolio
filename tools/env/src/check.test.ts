@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkLocal, checkTemplate, runCheck } from './check.ts';
+import { checkLocal, checkTemplate, listKeys, liveLookingSecretLines, runCheck } from './check.ts';
 import { fakeRepo, template } from './testkit.ts';
 
 const VARS = '# A_VAR (optional, public): a.\n# A_VAR=1\n# B_VAR (optional, secret): b.\n# B_VAR=placeholder\n';
@@ -114,5 +114,80 @@ describe('runCheck', () => {
   it('the full check fails on an old name', () => {
     const root = repo({ '.env.local': 'VITE_CHAT_ENDPOINT=x\n' });
     expect(runCheck(root, { templateOnly: false }).errors).toHaveLength(1);
+  });
+});
+
+describe('checkLocal: output hygiene and browser exposure', () => {
+  it('never prints a junk line: a "https://x?token=abc" line is reported only as an invalid line number', () => {
+    const root = repo({ '.env.local': 'A_VAR=1\nhttps://x.example/?token=SENTINEL-SECRET\nlowercase_name=SENTINEL2\nJUST A SENTENCE SENTINEL3\n' });
+    const { errors, warnings } = checkLocal(root);
+    const all = JSON.stringify({ errors, warnings });
+    expect(all).not.toContain('SENTINEL');
+    expect(all).not.toContain('token');
+    expect(warnings).toContain('.env.local: invalid line 2 (not NAME=value; its content is not shown)');
+    expect(warnings.filter((w) => w.includes('invalid line'))).toHaveLength(3);
+  });
+
+  it('listKeys returns only well-formed upper-case names', () => {
+    expect(listKeys('# c\n\nexport A_B=1\nC=2\nd=3\nE F=4\nG\n')).toEqual({ names: ['A_B', 'C'], invalid: [5, 6, 7] });
+  });
+
+  it('reports an unknown VITE_ name as EXPOSED to the browser, not as ignored', () => {
+    const { errors, warnings } = checkLocal(repo({ '.env.local': 'VITE_SOMETHING=1\nOTHER_THING=2\n' }));
+    expect(errors).toEqual([]);
+    expect(warnings.find((w) => w.includes('VITE_SOMETHING'))).toMatch(/EXPOSED to the browser/);
+    expect(warnings.find((w) => w.includes('VITE_SOMETHING'))).not.toMatch(/ignored/);
+    expect(warnings.find((w) => w.includes('OTHER_THING'))).toMatch(/ignored/);
+  });
+
+  it.each(['VITE_API_KEY', 'VITE_SECRET_X', 'VITE_AUTH_TOKEN', 'VITE_IP_SALT', 'VITE_DB_PASSWORD', 'VITE_PRIVATE_THING'])('rejects %s in .env.local (a secret-looking name under the browser prefix)', (name) => {
+    const { errors } = checkLocal(repo({ '.env.local': `${name}=SENTINEL\n` }));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(name);
+    expect(errors[0]).toContain('EXPOSED to the browser');
+    expect(errors[0]).not.toContain('SENTINEL');
+  });
+
+  it('also checks .env.prod.local (old names, browser exposure)', () => {
+    const { errors } = checkLocal(repo({ '.env.prod.local': 'ANTHROPIC_BASE_URL=x\nVITE_X_TOKEN=y\n' }));
+    expect(errors.some((e) => e.startsWith('.env.prod.local has ANTHROPIC_BASE_URL'))).toBe(true);
+    expect(errors.some((e) => e.includes('VITE_X_TOKEN'))).toBe(true);
+  });
+});
+
+describe('checkTemplate: secrets and browser names', () => {
+  const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR']; process.env['VITE_PUBLIC'];" });
+
+  it('rejects a VITE_-prefixed variable that is marked secret or has a secret-looking name', () => {
+    const marked = checkTemplate(tpl('# VITE_PUBLIC (optional, secret): x.\n# VITE_PUBLIC=x\n# A_VAR (optional, public): a.\n# A_VAR=1\n'));
+    expect(marked.errors.join('\n')).toMatch(/VITE_PUBLIC is VITE_-prefixed \(EXPOSED to the browser\) but marked secret/);
+    const named = checkTemplate(tpl('# VITE_API_KEY (optional, public): x.\n# VITE_API_KEY=x\n# A_VAR (optional, public): a.\n# A_VAR=1\n'));
+    expect(named.errors.join('\n')).toMatch(/VITE_API_KEY is VITE_-prefixed/);
+  });
+
+  it('rejects a LIVE assignment of a secret-marked variable', () => {
+    const { errors } = checkTemplate(tpl('# A_VAR (optional, secret): a.\nA_VAR=placeholder\n'));
+    expect(errors.join('\n')).toMatch(/A_VAR is a secret with a LIVE assignment/);
+  });
+
+  it.each([
+    'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZSJ9.abcdefghij',
+    'sb_secret_AbCdEfGhIjKlMnOp',
+    'postgresql://corpus_reader:Sup3rS3cret@db.example.supabase.co:5432/postgres',
+  ])('flags a real-looking secret pasted into the template (%s...) by line number only', (value) => {
+    const root = fakeRepo({ '.env.example': template({ 'web-build': `# A_VAR (optional, secret): a.\n# A_VAR=${value}\n` }), 'src/a.ts': "process.env['A_VAR'];" });
+    const { errors } = checkTemplate(root);
+    const hit = errors.find((e) => e.includes('looks like a real secret'));
+    expect(hit).toBeDefined();
+    expect(hit).not.toContain(value.slice(0, 12));
+  });
+
+  it('accepts the obvious placeholders the real template uses', () => {
+    const text = [
+      'sk-ant-your-key-here', 'postgresql://corpus_reader:your-password@127.0.0.1:54322/postgres', 'postgresql://corpus_reader:<password>@127.0.0.1:<db port>/postgres',
+      'https://api.vercel.com/v1/integrations/deploy/<id>/<token>',
+    ].join('\n');
+    expect(liveLookingSecretLines(text)).toEqual([]);
   });
 });

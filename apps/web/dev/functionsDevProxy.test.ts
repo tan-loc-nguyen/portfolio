@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FUNCTIONS_DEV_PREFIX, functionsDevProxy, parseLocalApiUrl } from './functionsDevProxy';
+import { assertLoopbackHost, FUNCTIONS_DEV_PREFIX, functionsDevProxy, parseLocalApiUrl } from './functionsDevProxy';
 
 describe('parseLocalApiUrl', () => {
   it.each([
@@ -56,5 +56,15 @@ describe('functionsDevProxy', () => {
 
   it('injects cf-connecting-ip (lower-case, so it overwrites a client value) and asks for no compression', () => {
     expect(opts.headers).toMatchObject({ 'cf-connecting-ip': '127.0.0.1', 'accept-encoding': 'identity' });
+  });
+});
+
+describe('assertLoopbackHost (the proxy must not be reachable from the network)', () => {
+  it.each([[undefined], [false], ['127.0.0.1'], ['localhost'], ['::1'], ['[::1]']])('accepts %s', (host) => {
+    expect(() => assertLoopbackHost(host)).not.toThrow();
+  });
+
+  it.each([[true], ['0.0.0.0'], ['::'], ['192.168.1.20'], ['my-laptop.local'], ['127.0.0.1.evil.com'], ['']])('refuses %j with a clear message', (host) => {
+    expect(() => assertLoopbackHost(host)).toThrow(/non-loopback host.*Remove --host/);
   });
 });

@@ -1,18 +1,42 @@
-/**
- * How the web app sees the repo-root `.env.local` (README "Environment variables"):
- *  - Vite reads the root file through `envDir` and exposes ONLY `VITE_*` names to the browser;
- *  - `LOCAL_API_URL` (dev proxy) is read with an explicit `loadEnv(mode, root, ['LOCAL_API_'])`;
- *  - the build-time loader (app/content/load.server.ts) reads `process.env`, so the few names it needs are copied from the
- *    root file into `process.env` here, by exact name, and only when the process does not already define them
- *    (Vercel and the e2e suite set theirs in the process, and win). The rest of the root file (service keys, Anthropic
- *    keys, ...) is never loaded into the web process.
- */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
+
+// Root .env.local -> process.env for a few names only (process env wins); parseEnv like ops/env:sync, since Vite loadEnv expands `$`.
 export const BUILD_ENV_NAMES = ['CORPUS_SOURCE', 'CORPUS_READER_DATABASE_URL', 'SITE_URL', 'CORPUS_REQUIRE_ACTIVE'] as const;
+/** Dev only, never copied into process.env. */
+const DEV_ENV_NAMES = ['LOCAL_API_URL'] as const;
+const FILE_NAMES: readonly string[] = [...BUILD_ENV_NAMES, ...DEV_ENV_NAMES];
 
-/** `loadEnv` prefixes that cover every name in BUILD_ENV_NAMES (and nothing unrelated). */
-export const BUILD_ENV_PREFIXES = ['CORPUS_', 'SITE_'];
+/** An unquoted `#` cuts the value: refuse. */
+export function assertNoTruncatedValues(text: string): void {
+  for (const raw of text.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/.exec(raw);
+    const name = match?.[1];
+    const value = match?.[2] ?? '';
+    if (name === undefined || !FILE_NAMES.includes(name)) continue;
+    if (!/^['"`]/.test(value) && value.includes('#')) {
+      throw new Error(`${name} in .env.local contains an unquoted '#', which cuts the value there: put the whole value in single quotes`);
+    }
+  }
+}
 
-/** Copies the allow-listed names from `fileEnv` into `target` when `target` has no value (not even an empty one) for them. */
+/** Allow-listed names of <root>/.env.local. */
+export function readBuildEnvFile(root: string): Record<string, string> {
+  const path = join(root, '.env.local');
+  if (!existsSync(path)) return {};
+  const text = readFileSync(path, 'utf8');
+  assertNoTruncatedValues(text);
+  const parsed = parseEnv(text);
+  const out: Record<string, string> = {};
+  for (const name of FILE_NAMES) {
+    const value = parsed[name];
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
+/** Copies names the target lacks (even empty counts as set). */
 export function applyBuildEnv(fileEnv: Record<string, string>, target: NodeJS.ProcessEnv): string[] {
   const applied: string[] = [];
   for (const name of BUILD_ENV_NAMES) {

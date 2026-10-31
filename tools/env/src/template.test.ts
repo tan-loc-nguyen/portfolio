@@ -41,6 +41,13 @@ describe('the committed .env.example', () => {
     expect(REAL).not.toMatch(/^[A-Z][A-Z0-9_]*=\s*$/m);
   });
 
+  it('has no VITE_ variable that is secret or secret-looking (they are exposed to the browser)', () => {
+    for (const v of parsed.vars.filter((x) => x.name.startsWith('VITE_'))) {
+      expect(v.secret, v.name).toBe(false);
+      expect(v.name).not.toMatch(/KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE/);
+    }
+  });
+
   it('lists the removed names nowhere as a variable', () => {
     const names = parsed.vars.map((v) => v.name);
     for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF']) {

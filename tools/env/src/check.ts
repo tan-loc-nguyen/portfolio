@@ -1,9 +1,8 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseEnv } from 'node:util';
 import { PLATFORM_PROVIDED, REMOVED_NAMES, TOOLING_ONLY } from './names.ts';
 import { mentions, scanUsage, sourceFiles } from './scan.ts';
-import { parseTemplate, type Template } from './template.ts';
+import { BROWSER_PREFIX, browserNameProblem, parseTemplate, type Template } from './template.ts';
 
 export type CheckResult = { errors: string[]; warnings: string[] };
 
@@ -11,11 +10,26 @@ export function readTemplate(root: string): Template {
   return parseTemplate(readFileSync(join(root, '.env.example'), 'utf8'));
 }
 
-/** The committed template against itself and against the code. Never touches `.env.local`. */
+const SECRET_SHAPES: RegExp[] = [
+  /sk-ant-(?!your)[A-Za-z0-9_-]{20,}/, // Anthropic key
+  /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/, // JWT
+  /sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}/, // Supabase key
+  /:\/\/[^:/@\s<]+:(?!your-|<)[^@\s]+@/, // URL password
+];
+
+/** Line numbers of real-looking secrets. */
+export function liveLookingSecretLines(text: string): number[] {
+  return text.split(/\r?\n/).flatMap((line, i) => (SECRET_SHAPES.some((re) => re.test(line)) ? [i + 1] : []));
+}
+
+/** Template vs itself and the code; never reads .env.local. */
 export function checkTemplate(root: string): CheckResult {
   const errors: string[] = [];
   const template = readTemplate(root);
   errors.push(...template.problems.map((p) => `.env.example: ${p}`));
+  for (const line of liveLookingSecretLines(readFileSync(join(root, '.env.example'), 'utf8'))) {
+    errors.push(`.env.example: line ${line} looks like a real secret (key, token or URL with a password): use an obvious placeholder`);
+  }
 
   const usage = scanUsage(root, sourceFiles(root));
   const known = new Set(template.vars.map((v) => v.name));
@@ -32,21 +46,57 @@ export function checkTemplate(root: string): CheckResult {
   return { errors, warnings: [] };
 }
 
-/** Names only, never values. Reports old names and superseded files of an existing root `.env.local`. */
+/** Valid names, plus line numbers (never content) of the rest. */
+export function listKeys(text: string): { names: string[]; invalid: number[] } {
+  const names: string[] = [];
+  const invalid: number[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) return;
+    const key = /^(?:export\s+)?([^=\s]*)\s*=/.exec(line)?.[1];
+    if (key !== undefined && /^[A-Z][A-Z0-9_]*$/.test(key)) names.push(key);
+    else invalid.push(i + 1);
+  });
+  return { names, invalid };
+}
+
+/** Root files with real values. */
+export const LOCAL_FILES = ['.env.local', '.env.prod.local'] as const;
+
+function checkLocalFile(root: string, rel: string, known: Set<string>): CheckResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const { names, invalid } = listKeys(readFileSync(join(root, rel), 'utf8'));
+  const present = new Set(names);
+  for (const [name, advice] of REMOVED_NAMES) {
+    if (present.has(name)) errors.push(`${rel} has ${name}, which was removed: ${advice}`);
+  }
+  for (const name of [...present].sort()) {
+    const browser = browserNameProblem(name);
+    if (browser) errors.push(`${rel}: ${browser}`);
+  }
+  const removed = new Set(REMOVED_NAMES.map(([name]) => name));
+  const unknown = [...present].filter((name) => !known.has(name) && !removed.has(name)).sort();
+  const exposed = unknown.filter((name) => name.startsWith(BROWSER_PREFIX) && !browserNameProblem(name));
+  const ignored = unknown.filter((name) => !name.startsWith(BROWSER_PREFIX));
+  if (exposed.length > 0) warnings.push(`${rel} has unknown VITE_ names that are EXPOSED to the browser bundle (Vite reads the root file): ${exposed.join(', ')}`);
+  if (ignored.length > 0) warnings.push(`${rel} has names that .env.example does not know (ignored by the tooling): ${ignored.join(', ')}`);
+  for (const line of invalid) warnings.push(`${rel}: invalid line ${line} (not NAME=value; its content is not shown)`);
+  return { errors, warnings };
+}
+
+/** Old names, browser-exposed names, superseded files; names only. */
 export function checkLocal(root: string): CheckResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const local = join(root, '.env.local');
-  if (existsSync(local)) {
-    const present = new Set(Object.keys(parseEnv(readFileSync(local, 'utf8'))));
-    for (const [name, advice] of REMOVED_NAMES) {
-      if (present.has(name)) errors.push(`.env.local has ${name}, which was removed: ${advice}`);
+  const existing = LOCAL_FILES.filter((rel) => existsSync(join(root, rel)));
+  if (existing.length > 0) {
+    const known = new Set(readTemplate(root).vars.map((v) => v.name));
+    for (const rel of existing) {
+      const result = checkLocalFile(root, rel, known);
+      errors.push(...result.errors);
+      warnings.push(...result.warnings);
     }
-    const template = readTemplate(root);
-    const known = new Set(template.vars.map((v) => v.name));
-    const removed = new Set(REMOVED_NAMES.map(([name]) => name));
-    const unknown = [...present].filter((name) => !known.has(name) && !removed.has(name)).sort();
-    if (unknown.length > 0) warnings.push(`.env.local has names that .env.example does not know (ignored by the tooling): ${unknown.join(', ')}`);
   }
   for (const rel of ['apps/web/.env.local', 'apps/web/.env.example']) {
     const path = join(root, rel);
