@@ -63,12 +63,14 @@ describe.each(LAYOUTS)('$name', ({ layout }) => {
     expect(r.body.y + SLIME.h).toBe(mar.y);
   });
 
-  it('the slime on the start button stands on its top, which is the button platform itself', () => {
-    const button = find(w, 'Start the slime game (keyboard required)');
-    expect(w.start.y + SLIME.h).toBe(button.y);
-    expect(w.startPlatform).toMatchObject({ x: button.x, y: button.y });
+  it('the idle slime button is NOT a platform; the run starts where its sprite is: its x, feet on its bottom edge, on the ask ground line', () => {
+    expect(w.platforms.some((p) => p.label.startsWith('Start the slime game'))).toBe(false);
+    const sprite = layout.anchors['start']!;
+    expect(w.start.y + SLIME.h).toBe(sprite.y + sprite.h);
+    expect(w.start.x).toBe(sprite.x + (sprite.w - SLIME.w) / 2);
+    expect(w.startPlatform).toMatchObject({ label: 'divider', y: sprite.y + sprite.h });
     const r = settle(w, w.start, noInput, 60);
-    expect(r.left).toBe(false);
+    expect(r.left).toBe(false); // it stays: no pop, no fall
   });
 
   it('the dividers are platforms spanning their section, and nothing but the dividers is wider than the column', () => {

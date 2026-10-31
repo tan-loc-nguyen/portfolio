@@ -136,14 +136,70 @@ test.describe('start, play, exit', () => {
     await expect(liveRegion(page)).toHaveText('Game mode on, press Escape to exit');
     // the game never takes focus: nothing in the page is focused (the button that started it let go of its focus)
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-    // the slime starts standing on the idle slime button (a visible element, so a platform like any other; D33)
     const s = await snap(page);
     expect(s.standing).toBe(true);
-    // ... at the top of the SPRITE (the 33 px picture bottom-aligned in the 40 px button), not 7 px above it
-    // (measured from layout: the button's bottom edge minus the sprite's height. The sprite's own rect would include the running bob.)
-    const sprite = await slimeButton(page).evaluate((b) => b.getBoundingClientRect().bottom - b.querySelector('svg')!.clientHeight);
-    expect(s.y + 33).toBeCloseTo(sprite + s.scrollY, 0);
     await shot(page, 'start-light');
+  });
+
+  test('the slime starts exactly where the idle sprite was: same x, painted bottom within 1 px of the sprite\'s bottom, no pop, and "play again" restarts there', async ({ page }) => {
+    await ready(page);
+    // the idle sprite, before the game hides it (page coordinates; the sprite is bottom-aligned in its button, so the bob never moves its bottom)
+    const sprite = await slimeButton(page).evaluate((b) => {
+      const r = b.querySelector('svg')!.getBoundingClientRect();
+      return { left: r.left + scrollX, right: r.right + scrollX, bottom: r.bottom + scrollY };
+    });
+    await slimeButton(page).click();
+    await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
+    await page.waitForFunction(() => (window as unknown as W).__game !== undefined);
+    await page.waitForTimeout(300); // the canvas draws on the 40 ms frame cadence
+    const painted = () =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
+        const r = c.width / innerWidth;
+        const body = (window as unknown as W).__game!.state.body;
+        // only the slime's neighbourhood (a gem may be on screen too): its box plus 12 px
+        const ox = Math.max(0, Math.round((body.x - scrollX - 12) * r));
+        const oy = Math.max(0, Math.round((body.y - scrollY - 12) * r));
+        const w = Math.min(c.width - ox, Math.round((48 + 24) * r));
+        const h = Math.min(c.height - oy, Math.round((33 + 24) * r));
+        const d = c.getContext('2d')!.getImageData(ox, oy, w, h).data;
+        let x0 = Infinity;
+        let x1 = -1;
+        let y1 = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            if (d[(y * w + x) * 4 + 3]! === 0) continue;
+            if (x + ox < x0) x0 = x + ox;
+            if (x + ox > x1) x1 = x + ox;
+            if (y + oy > y1) y1 = y + oy;
+          }
+        }
+        return { left: x0 / r + scrollX, right: (x1 + 1) / r + scrollX, bottom: (y1 + 1) / r + scrollY };
+      });
+    const a = await painted();
+    expect(Math.abs(a.bottom - sprite.bottom), `painted bottom ${a.bottom} vs sprite bottom ${sprite.bottom}`).toBeLessThanOrEqual(1);
+    expect(Math.abs((a.left + a.right) / 2 - (sprite.left + sprite.right) / 2), 'same x').toBeLessThanOrEqual(2);
+    const s0 = await snap(page);
+    expect(s0.standing).toBe(true);
+    expect(s0.y + 33).toBeCloseTo(sprite.bottom, 0);
+    await page.waitForTimeout(600);
+    const s1 = await snap(page);
+    expect(s1.y).toBe(s0.y); // nothing pops, nothing falls
+    expect(s1.x).toBe(s0.x);
+    // "play again" restarts at the same place
+    await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+    const card = page.getByRole('region', { name: 'you made it' });
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await card.getByRole('button', { name: 'play again' }).click();
+    await expect(card).toHaveCount(0);
+    await page.waitForTimeout(300);
+    const s2 = await snap(page);
+    expect(s2.phase).toBe('playing');
+    expect(s2.x).toBe(s0.x);
+    expect(s2.y).toBe(s0.y);
+    const b = await painted();
+    expect(Math.abs(b.bottom - sprite.bottom)).toBeLessThanOrEqual(1);
+
   });
 
   test('the canvas backing store is the viewport times min(devicePixelRatio, 2)', async ({ browser }) => {
@@ -446,20 +502,20 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(list.every((p) => p.y < footerTop)).toBe(true);
   });
 
-  test('the start platform does not move with the idle sprite\'s bob: identical at both phases of the animation', async ({ page }) => {
+  test('the start (the ground line under the sprite) does not move with the idle sprite\'s bob: identical at both phases; the button itself is not a platform', async ({ page }) => {
     await play(page); // (motion is NOT reduced here: the bob runs)
     const phases = await page.evaluate(async () => {
       const g = (window as unknown as W).__game!;
       const svg = document.querySelector('.slime-btn svg')!;
       const bob = svg.getAnimations().find((a) => (a as CSSAnimation).animationName === 'slime-bob')!;
-      const out: { t: number; scaleY: number; start: { x: number; y: number; w: number; h: number } | null; platform: { y: number; h: number } | undefined }[] = [];
+      const out: { t: number; scaleY: number; start: { x: number; y: number; w: number; h: number } | null; body: { x: number; y: number }; button: boolean }[] = [];
       bob.pause();
       for (const t of [100, 700]) {
         bob.currentTime = t; // steps(1): unsquashed for the first half of the second, squashed (scaleY 0.909) for the second
         g.remeasure();
         const m = new DOMMatrixReadOnly(getComputedStyle(svg).transform);
-        const p = g.state.world.platforms.find((x) => x.label.startsWith('Start the slime game'));
-        out.push({ t, scaleY: m.d, start: g.state.world.startPlatform, platform: p && { y: p.y, h: p.h } });
+        const button = g.state.world.platforms.some((x) => x.label.startsWith('Start the slime game'));
+        out.push({ t, scaleY: m.d, start: g.state.world.startPlatform, body: { x: g.state.world.start.x, y: g.state.world.start.y }, button });
       }
       return out;
     });
@@ -467,8 +523,9 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(phases[1]!.scaleY, 'the sprite really is squashed in the second phase').toBeLessThan(0.95);
     // identical up to layout-unit rounding of the squashed rect (about 1e-5 px), never the 3 px of the squash itself
     for (const k of ['x', 'y', 'w', 'h'] as const) expect(phases[1]!.start![k], `start.${k}`).toBeCloseTo(phases[0]!.start![k], 2);
-    for (const k of ['y', 'h'] as const) expect(phases[1]!.platform![k], `platform.${k}`).toBeCloseTo(phases[0]!.platform![k], 2);
-    expect(phases[0]!.start!.h).toBeCloseTo(33, 1);
+    for (const k of ['x', 'y'] as const) expect(phases[1]!.body[k], `start body ${k}`).toBeCloseTo(phases[0]!.body[k], 2);
+    expect(phases.map((p) => p.button)).toEqual([false, false]); // the button is the slime, not a platform
+    expect(phases[0]!.start!.y).toBeCloseTo(phases[0]!.body.y + 33, 1); // the slime's feet are on that ground line
   });
 
   test('NOTHING is drawn for platforms: the only painted pixels are the slime\'s and the gems\' (no ledge, no dashed line, no stone)', async ({ page }) => {

@@ -1,6 +1,7 @@
 // One run's world (Task 9.2, D33): everything 9.4 hands to physics, from one measurement. Pure.
 // The platforms ARE the page: every visible element at its ink bounds (visibleThings.ts). There is nothing else: no stones, no
-// invisible ledge. The slime starts standing on the idle slime button. The collectibles are placed from the same measurement
+// invisible ledge. The idle slime button is NOT a platform (it IS the slime: `data-no-platform`); the run starts exactly where its
+// sprite stands: same x, feet at the sprite's bottom, which is the top of the ask section's ground line (a platform like any other). The collectibles are placed from the same measurement
 // (collectibles.ts), one per content section, so a re-measure moves them with their sections.
 import { placeCollectibles, type Collectible } from './collectibles';
 import type { Body, Bounds, Rect } from './physics';
@@ -26,11 +27,11 @@ export type World = {
   bounds: Bounds;
   castle: Rect;
   start: Body;
-  /** The platform the run starts on (the idle slime button), so a layout shift can keep a standing slime on it. */
+  /** The platform the run starts on (the ask ground line under the idle sprite), so a layout shift can keep a standing slime on it. */
   startPlatform: Rect | null;
 };
 
-/** Needs the `footer` anchor (the castle ground) and a start spot: the idle slime button, or else the bottom of the ask section. */
+/** Needs the `footer` anchor (the castle ground) and a start spot: the idle slime sprite, or else the bottom of the ask section. */
 export function buildWorld(m: Measured): World {
   const footer = m.anchors['footer'];
   const ask = m.anchors['ask'];
@@ -39,8 +40,12 @@ export function buildWorld(m: Measured): World {
   const bounds = gameBounds(m.content, m.panelLeft, footer);
   // Text below the ground line (nothing should be: the footer is excluded) can never be reached; leave it out.
   const platforms = m.elements.filter((p) => p.y < bounds.floorY);
-  const spot = button ?? { x: ask!.x + ask!.w - SLIME.w - 16, y: ask!.y + ask!.h, w: SLIME.w, h: 0 };
-  return { platforms, collectibles: placeCollectibles(platforms, m.anchors, bounds), stones: [], bounds, castle: castleRect(footer), start: startBody(spot), startPlatform: button };
+  // The slime starts where the idle sprite is: its x, its feet on the sprite's bottom edge (no vertical jump when the game starts).
+  const spot = button ? { x: button.x, y: button.y + button.h, w: button.w, h: 0 } : { x: ask!.x + ask!.w - SLIME.w - 16, y: ask!.y + ask!.h, w: SLIME.w, h: 0 };
+  const start = startBody(spot);
+  const feet = start.y + SLIME.h;
+  const startPlatform = platforms.find((p) => Math.abs(p.y - feet) < 1.5 && Math.min(start.x + SLIME.w, p.x + p.w) - Math.max(start.x, p.x) > 0) ?? null;
+  return { platforms, collectibles: placeCollectibles(platforms, m.anchors, bounds), stones: [], bounds, castle: castleRect(footer), start, startPlatform };
 }
 
 /**

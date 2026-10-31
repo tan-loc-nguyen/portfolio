@@ -143,12 +143,17 @@ function started(opts: Parameters<typeof fakeHost>[0] = {}, hooks: GameHooks = {
 }
 
 describe('start', () => {
-  it('stands the slime on the idle slime button (a platform like any other), deals a fact per collectible, and schedules exactly one frame', () => {
+  it('starts exactly where the idle sprite stands (its x, feet at its bottom, no jump), on the ground line under it; the button is not a platform; deals a fact per collectible; schedules exactly one frame', () => {
     const { f, game } = started();
     const { body, world, run } = game.state;
+    const sprite = f.layout().anchors['start']!;
     expect(body.onGround).toBe(true);
-    expect(body.y + SLIME.h).toBe(f.layout().anchors['start']!.y);
-    expect(world.platforms.some((p) => p.y === f.layout().anchors['start']!.y && p.label.startsWith('Start the slime game'))).toBe(true);
+    expect(body.y + SLIME.h).toBe(sprite.y + sprite.h);
+    expect(body.x).toBe(sprite.x + (sprite.w - SLIME.w) / 2);
+    expect(world.startPlatform).toMatchObject({ label: 'divider', y: sprite.y + sprite.h });
+    expect(world.platforms.some((p) => p.label.startsWith('Start the slime game'))).toBe(false);
+    f.frames(30);
+    expect(game.state.body.y).toBe(body.y); // and it stays: nothing pops
     expect(Object.keys(run.facts)).toEqual(world.collectibles.map((c) => c.id));
     expect(f.pending()).toBe(1);
     expect(f.calls.measure).toBe(1);
@@ -321,10 +326,15 @@ describe('input', () => {
 
   it('holding Space jumps once (no bunny hop)', () => {
     const { f, game } = started();
+    const y0 = game.state.body.y;
     f.fire('window', 'keydown', key(' '));
-    f.frames(120); // 2 s held: one jump, landed on a ledge above
+    let top = y0;
+    for (let i = 0; i < 120; i++) {
+      f.frame(); // 2 s held: one jump, back down on the start
+      top = Math.min(top, game.state.body.y);
+    }
+    expect(top).toBeLessThan(y0 - 100); // it did jump
     const y = game.state.body.y;
-    expect(y).toBeLessThan(f.layout().anchors['ask']!.y + f.layout().anchors['ask']!.h - SLIME.h);
     expect(game.state.body.onGround).toBe(true);
     f.frames(120); // still held: no second jump
     f.fire('window', 'keyup', key(' '));
@@ -446,19 +456,19 @@ describe('layout changes', () => {
     expect(stands).toBe(true);
   });
 
-  it('a slime standing on the idle slime button stays on it when the ask section collapses (the chat opens and the button moves up)', () => {
+  it('a slime standing at the start stays on the ask ground line when the ask section collapses (the chat opens and the sprite moves up)', () => {
     const { f, game } = started({ layout: 2 });
     const start0 = f.layout().anchors['start']!;
-    expect(game.state.body.y + SLIME.h).toBe(start0.y);
+    expect(game.state.body.y + SLIME.h).toBe(start0.y + start0.h);
     f.setLayout(4); // 1440 + panel: the ask section is 150 px shorter
     f.fireLayout();
     const start1 = f.layout().anchors['start']!;
     expect(start1.y).toBeLessThan(start0.y - 100);
-    expect(game.state.body.y + SLIME.h).toBe(start1.y);
+    expect(game.state.body.y + SLIME.h).toBe(start1.y + start1.h);
     expect(game.state.body.onGround).toBe(true);
     expect(game.state.body.x + SLIME.w).toBeLessThanOrEqual(game.state.world.bounds.maxX);
     f.frames(10);
-    expect(game.state.body.y + SLIME.h).toBe(start1.y); // and does not fall
+    expect(game.state.body.y + SLIME.h).toBe(start1.y + start1.h); // and does not fall
   });
 
   it('a resize while standing keeps the slime on a platform', () => {
@@ -468,7 +478,7 @@ describe('layout changes', () => {
     f.fire('window', 'resize');
     const b = game.state.body;
     expect(b.onGround).toBe(true);
-    expect(b.y + SLIME.h).toBeCloseTo(f.layout().anchors['start']!.y, 0);
+    expect(b.y + SLIME.h).toBeCloseTo(f.layout().anchors['start']!.y + f.layout().anchors['start']!.h, 0);
   });
 
   it('keeps the SAME collectible ids and facts across re-measures (stable ids)', () => {

@@ -16,7 +16,7 @@ function page(over: { holeAfterExperience?: number; skipHeading?: boolean } = {}
   const ex = 800;
   const co = 1000 + hole;
   const elements: PlatformSample[] = [
-    el(100, 640, 40, 'Start', 'button'),
+    el(100, 673, 200, 'divider', 'div'),
     ...(over.skipHeading ? [] : [el(100, ex + 60, 120, 'experience', 'h2')]),
     el(100, ex + 120, 300, 'Acme line', 'p'),
     el(100, ex + 180, 300, 'Globex line', 'p'),
@@ -87,7 +87,7 @@ describe('analyseLayout: collectibles', () => {
     const l = page();
     const high: ReportLayout = {
       ...l,
-      elements: [el(100, 200, 120, 'experience', 'h2'), el(100, 640, 40, 'Start', 'button'), el(100, 1160, 120, 'contact', 'h2')],
+      elements: [el(100, 200, 120, 'experience', 'h2'), el(100, 673, 200, 'divider', 'div'), el(100, 1160, 120, 'contact', 'h2')],
       anchors: { ...l.anchors, experience: { x: 100, y: 180, w: 700, h: 300 }, contact: { x: 100, y: 1100, w: 700, h: 200 } },
     };
     const r = analyseLayout('high', high);
@@ -124,7 +124,7 @@ describe('formatReport', () => {
   });
   it('says so when there are no gaps, and when there are no collectibles', () => {
     const l = page();
-    const dense = analyseLayout('dense', { ...l, elements: [el(100, 640, 40, 'Start', 'button')], anchors: { ask: l.anchors['ask']!, start: l.anchors['start']!, footer: { x: 100, y: 700, w: 700, h: 50 } } });
+    const dense = analyseLayout('dense', { ...l, elements: [el(100, 673, 200, 'divider', 'div')], anchors: { ask: l.anchors['ask']!, start: l.anchors['start']!, footer: { x: 100, y: 700, w: 700, h: 50 } } });
     expect(dense.gaps).toEqual([]);
     expect(formatReport(dense)).toMatch(/none/);
   });

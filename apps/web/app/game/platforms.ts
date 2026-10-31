@@ -45,7 +45,7 @@ export function reachesCastle(body: Body, castle: Rect): boolean {
 }
 
 /**
- * Where a run starts (D33): standing on top of `on`, centred on it. `on` is the idle slime button in the ask section, a visible
+ * Where a run starts (D33): standing on top of `on`, centred on it. `on` is a zero-height spot at the bottom of the idle slime sprite in the ask section, a visible
  * element and so a platform like any other; no invisible ledge.
  */
 export function startBody(on: Rect): Body {

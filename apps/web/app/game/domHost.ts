@@ -25,7 +25,7 @@ export function measureDom(): PageMeasure {
     const el = document.getElementById(id);
     if (el) anchors[id] = pageRect(el.getBoundingClientRect(), scroll);
   }
-  // The idle slime button: the visible element the run starts on (a platform like any other).
+  // The idle slime button (not a platform: it is the slime): the run starts where its sprite is.
   const start = document.querySelector(START_SELECTOR);
   if (start) {
     const v = visibleBox(start); // the sprite, not the 48 x 40 button around it

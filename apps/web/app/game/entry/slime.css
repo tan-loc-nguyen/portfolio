@@ -5,7 +5,8 @@
  */
 @layer components {
   /* Full width, as tall as the button, and its bottom edge IS the section's bottom edge (the negative margins undo .ask's padding):
-     the slime's feet are on the ground line. The game's slime starts standing on top of this button (D33: the button is a platform). */
+     the slime's feet are on the ground line, which hangs just BELOW that edge, so its top is the sprite's bottom. The game's slime
+     starts exactly there, on the ground line (D33: the button is not a platform, it is the slime). */
   .ask-ground {
     position: relative;
     display: flex;
@@ -25,7 +26,7 @@
 
   /* The section's ground line is a real <GroundLine /> (D33), here at the BOTTOM edge instead of the top. */
   .ask-ground .ground-line {
-    inset: auto 0 0;
+    inset: auto 0 calc(var(--px) * -1);
   }
 
   .slime-hint {

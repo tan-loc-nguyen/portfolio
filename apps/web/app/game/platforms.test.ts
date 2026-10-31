@@ -52,16 +52,18 @@ describe('contentBounds / gameBounds / castle / start', () => {
     expect(reachesCastle(at(520, 600), castle)).toBe(false); // above the roof
     expect(reachesCastle(at(400, 700), castle)).toBe(false); // beside it
   });
-  it.each(LAYOUTS)('the run starts standing on the idle slime button, a platform like any other ($name)', ({ layout }) => {
-    const button = layout.anchors['start']!;
-    const body = startBody(button);
-    expect(body.y + SLIME.h).toBe(button.y);
+  it.each(LAYOUTS)('the run starts where the idle sprite stands: its bottom is the ground line, the button is not a platform ($name)', ({ layout }) => {
+    const sprite = layout.anchors['start']!;
+    const bottom = sprite.y + sprite.h;
+    const body = startBody({ x: sprite.x, y: bottom, w: sprite.w, h: 0 });
+    expect(body.y + SLIME.h).toBe(bottom);
     expect(body.onGround).toBe(true);
-    expect(body.x).toBeGreaterThanOrEqual(button.x - 0.5);
-    expect(body.x + SLIME.w).toBeLessThanOrEqual(button.x + button.w + 0.5);
-    // the button IS one of the measured platforms, and the slime stays put on it under real physics
-    const own = layout.elements.find((e) => Math.abs(e.x - button.x) <= 1 && Math.abs(e.y - button.y) <= 1 && Math.abs(e.w - button.w) <= 1);
-    expect(own, 'the idle slime button is in the platform list').toBeDefined();
+    expect(body.x).toBeGreaterThanOrEqual(sprite.x - 0.5);
+    expect(body.x + SLIME.w).toBeLessThanOrEqual(sprite.x + sprite.w + 0.5);
+    // nothing in the platform list is the button; the ask ground line (a divider) has its top at the sprite's bottom, and the slime stays put on it under real physics
+    expect(layout.elements.some((e) => e.label.startsWith('Start the slime game'))).toBe(false);
+    const ground = layout.elements.find((e) => e.label === 'divider' && Math.abs(e.y - bottom) <= 1 && e.x <= sprite.x && e.x + e.w >= sprite.x + sprite.w);
+    expect(ground, 'the ask ground line is under the sprite').toBeDefined();
     const bounds = gameBounds(layout.content, layout.panelLeft, layout.anchors['footer']!);
     let b = body;
     let acc = 0;

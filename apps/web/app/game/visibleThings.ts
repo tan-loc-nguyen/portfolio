@@ -21,7 +21,7 @@ export const NO_PLATFORM_ATTR = 'data-no-platform';
 /** Nothing inside these is ever a platform: the page chrome, the chat panel, the game's own UI, the footer (the castle sits on its ground line). */
 export const GAME_UI_SELECTOR = `header, nav, aside, footer, [data-game-ui], [${NO_PLATFORM_ATTR}]`;
 
-/** The idle slime button in the ask section: the visible element every run starts on (it is a platform like any other). */
+/** The idle slime button in the ask section. It IS the slime, so it is not a platform (`data-no-platform`); the run starts where its sprite is. */
 export const START_SELECTOR = '[data-game-entry="ask"]';
 /** Section ids the game and the fixtures use as anchors (collectibles anchor to them). */
 export const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'contact'] as const;

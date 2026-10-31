@@ -10,9 +10,9 @@ const COLOUR: Record<string, string> = { o: 's-o', b: 's-b', l: 's-l', h: 's-h',
 /**
  * D6: the idle slime on the ask section's ground line, with the hint "psst, click me". Static markup (prerendered, no JS to see
  * it): the sprite is the same pixel map as the game's, drawn as inline SVG rects in the --slime-* tokens. Activating it starts the
- * lazy game, or, on a touch-only device, shows a note and loads nothing. The button is a visible element, so it is a platform
- * like any other (D33): the game's slime starts standing on top of it. The hint is `data-no-platform`: it is hidden while the game
- * runs, and a platform must not vanish on a re-measure.
+ * lazy game, or, on a touch-only device, shows a note and loads nothing. The button IS the slime, so it is `data-no-platform`
+ * (D33): the game's slime starts exactly where the sprite is, standing on the ground line under it. The hint is `data-no-platform`
+ * too: it is hidden while the game runs, and a platform must not vanish on a re-measure.
  */
 export function SlimeButton() {
   const { note } = useSyncExternalStore(gameStore.subscribe, gameStore.getSnapshot, gameStore.getServerSnapshot);
@@ -33,6 +33,7 @@ export function SlimeButton() {
         className="slime-btn"
         aria-label="Start the slime game (keyboard required)"
         data-game-entry="ask"
+        data-no-platform
         {...prefetchGameProps}
         onClick={(e) => gameStore.start(e.currentTarget, 'ask')}
       >

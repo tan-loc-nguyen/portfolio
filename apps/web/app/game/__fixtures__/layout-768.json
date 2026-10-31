@@ -171,21 +171,12 @@
   },
   {
    "x": 32,
-   "y": 762,
+   "y": 765,
    "w": 704,
    "h": 3,
    "kind": "box",
    "tag": "div",
    "label": "divider"
-  },
-  {
-   "x": 672,
-   "y": 732,
-   "w": 48,
-   "h": 33,
-   "kind": "box",
-   "tag": "button",
-   "label": "Start the slime game (keyboard required)"
   },
   {
    "x": 32,
