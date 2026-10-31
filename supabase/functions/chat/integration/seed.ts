@@ -47,14 +47,14 @@ async function rest(apiUrl: string, key: string, path: string, init: RequestInit
  * Imports the fixture corpus as a draft, records a (fake) passing eval for its DB-computed hash and activates it.
  * Returns the active version id. `key` is the local service-role key; it is never logged.
  */
-export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string; repoRoot: string }): Promise<{ versionId: string }> {
+export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string; repoRoot: string; note?: string }): Promise<{ versionId: string }> {
   assertLocalSupabaseUrl(o.apiUrl);
 
   // Not the `pnpm corpus` script: it loads .env.local, which this suite must never read.
   // The child's environment is the scrubbed one plus exactly the loopback URL and the local key.
   const imported = await runCommand(
     process.execPath,
-    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'evals/fixtures/corpus', '--note', 'TEST ONLY: fixture corpus for the chat integration suite'],
+    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'evals/fixtures/corpus', '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
     { cwd: o.repoRoot, env: { ...scrubbedEnv(), SUPABASE_URL: o.apiUrl, SUPABASE_SERVICE_ROLE_KEY: o.serviceKey }, timeoutMs: 120_000 },
   );
   const versionId = /as draft version ([0-9a-f-]{36})/.exec(imported.stdout)?.[1];

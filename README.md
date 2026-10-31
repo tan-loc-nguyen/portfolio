@@ -136,7 +136,8 @@ pnpm supabase secrets set ANTHROPIC_API_KEY=... IP_HASH_SALT=<random, at least 1
 
 Runs the real chat function (real Anthropic key, **paid calls**) against the local database, with the web app in dev mode. The browser cannot send `cf-connecting-ip` (the function answers 400 `no_client_ip` without it; in production the gateway adds it), so `vite dev` can proxy `/__chat-dev` to the function and add the header. The proxy exists only in `vite dev` (not in `build` or `preview`) and only when `CHAT_DEV_PROXY_TARGET` is set.
 
-1. `pnpm db:start && pnpm db:reset`, then import and activate a corpus (see `tools/corpus`) so there is an active version.
+1. `pnpm db:start`, then `pnpm db:seed-local` (seed-only, no reset: makes the fictional fixture corpus the active version; idempotent; local stack only, it reads the URL and key from `supabase status`, never from `.env.local`).
+   For the real corpus use `pnpm corpus import <dir>` and release it (see `tools/corpus`) instead; `pnpm db:seed-local` would archive it.
 2. Create a function env file **outside the repo** with:
    ```
    ANTHROPIC_API_KEY=<your key>
