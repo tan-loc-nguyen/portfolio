@@ -5,6 +5,6 @@ export default defineConfig({
   define: { __GAME_TEST_HOOK__: false },
   test: {
     environment: 'node',
-    include: ['app/**/*.test.ts', 'test-support/**/*.test.ts'],
+    include: ['app/**/*.test.ts', 'dev/**/*.test.ts', 'test-support/**/*.test.ts'],
   },
 });

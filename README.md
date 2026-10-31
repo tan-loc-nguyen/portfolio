@@ -132,6 +132,28 @@ pnpm supabase secrets set ANTHROPIC_API_KEY=... IP_HASH_SALT=<random, at least 1
 
 **Local smoke** (no Anthropic spend): `pnpm db:start && pnpm db:reset`, import and release a corpus (the eval gate needs a passing `record_eval_pass`), then serve the function with an env file that has the four variables above plus `ANTHROPIC_BASE_URL` pointing at a local fake Anthropic server: `pnpm supabase functions serve chat --env-file <file outside the repo>`. The CLI supplies `SUPABASE_URL` and the keys itself. Call it with `curl -N -H 'Origin: http://localhost:5173' -H 'cf-connecting-ip: 127.0.0.1' -H 'content-type: application/json' -d '{"sessionId":"<uuid v4>","message":"..."}'` (locally there is no gateway, so the client-IP header must be added by hand). `pnpm db:start` excludes the functions service on purpose; `serve` runs the runtime separately.
 
+### Local real-AI run
+
+Runs the real chat function (real Anthropic key, **paid calls**) against the local database, with the web app in dev mode. The browser cannot send `cf-connecting-ip` (the function answers 400 `no_client_ip` without it; in production the gateway adds it), so `vite dev` can proxy `/__chat-dev` to the function and add the header. The proxy exists only in `vite dev` (not in `build` or `preview`) and only when `CHAT_DEV_PROXY_TARGET` is set.
+
+1. `pnpm db:start && pnpm db:reset`, then import and activate a corpus (see `tools/corpus`) so there is an active version.
+2. Create a function env file **outside the repo** with:
+   ```
+   ANTHROPIC_API_KEY=<your key>
+   IP_HASH_SALT=<random, at least 16 characters>
+   ALLOWED_ORIGINS=http://localhost:5173
+   ```
+   Do **not** set `ANTHROPIC_BASE_URL` (that variable is for the fake-Anthropic tests). An empty `ANTHROPIC_BASE_URL=` line also breaks startup, so leave the line out entirely.
+3. `pnpm supabase functions serve chat --env-file <that file>`.
+4. In `apps/web/.env.local` set `VITE_CHAT_ENDPOINT=/__chat-dev` (a same-origin path; no `?forceFunctionRegion` locally).
+5. Start the web app with the local API URL (the `API_URL` printed by `pnpm supabase status --env`, a loopback `http://127.0.0.1:<port>`):
+   ```sh
+   CHAT_DEV_PROXY_TARGET=http://127.0.0.1:<port> pnpm -F @portfolio/web dev
+   ```
+   and open http://localhost:5173 (the origin must match `ALLOWED_ORIGINS`).
+
+`CHAT_DEV_PROXY_TARGET` is a plain process variable (not `VITE_`-prefixed, so it never reaches the bundle) and must be `http://127.0.0.1`, `http://localhost` or `http://[::1]` with an optional port; anything else stops the dev server at startup. The proxy forwards `/__chat-dev[?query]` to `<target>/functions/v1/chat[?query]` with the original `Origin`, overwrites `cf-connecting-ip` with `127.0.0.1`, and streams the SSE response unbuffered. Code: `apps/web/dev/chatDevProxy.ts`. Remove `VITE_CHAT_ENDPOINT=/__chat-dev` again before a production build.
+
 **Pre-launch gate (deployed verification, do before the site points at the function):**
 
 1. Forged-header echo: deploy a throwaway function that returns which of `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for` it receives (values only in the response to your own curl, never logged); send all three forged and confirm `cf-connecting-ip` is your real address. Delete the function afterwards.

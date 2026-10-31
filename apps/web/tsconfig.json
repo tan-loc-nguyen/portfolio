@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "include": [
     "app",
+    "dev",
     "e2e",
     "test-support",
     "scripts",
