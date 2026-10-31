@@ -108,6 +108,9 @@ export function ChatBody() {
       >
         <p className="chat-small">{c.disclosure}</p>
         {chat.messages.length === 0 && !pending ? <p className="chat-small">{c.emptyChat}</p> : null}
+        {/* the conversation was empty when a turn ended without messages (rate limited): its notice and card come first, answers follow */}
+        {lastId === undefined ? noticeBlock : null}
+        {cardFor(null)}
         {chat.messages.map((m, i) => (
           <Fragment key={m.id}>
             <Message message={m} streaming={streaming && i === chat.messages.length - 1} />
@@ -124,8 +127,6 @@ export function ChatBody() {
             <p className="m-0">{pending}</p>
           </div>
         ) : null}
-        {lastId === undefined ? noticeBlock : null}
-        {cardFor(null)}
       </div>
       <form className="chat-composer" onSubmit={submit}>
         <Textarea

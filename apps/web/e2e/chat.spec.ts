@@ -53,6 +53,14 @@ async function ready(page: Page) {
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible(); // hydrated
 }
 
+/** D8: after a close the focus is on a real element of the page (the opener, or the ask button / nav button), never on <body>. */
+const expectFocusOnAnOpener = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => {
+      const a = document.activeElement;
+      return !!a && a !== document.body && a.isConnected && !!a.closest('main, header');
+    }))
+    .toBe(true);
 const askButton = (page: Page) => page.getByRole('button', { name: new RegExp(`^ask anything about ${OWNER}'s work$`, 'i') });
 const chip = (page: Page) => page.getByRole('button', { name: CHIP });
 const panel = (page: Page) => page.getByRole('complementary', { name: ASIDE });
@@ -173,6 +181,27 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('closing the placeholder (Esc or the close button) while the chunk is still loading returns the focus to an opener, not <body>', async ({ page }) => {
+    await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', async (route) => {
+      await new Promise((r) => setTimeout(r, 4000));
+      await route.continue();
+    });
+    await ready(page);
+    await askButton(page).click();
+    const placeholder = page.locator('[data-chat-placeholder]');
+    await expect(placeholder).toBeVisible();
+    await expect(placeholder).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(placeholder).toHaveCount(0);
+    await expectFocusOnAnOpener(page);
+    await askButton(page).click();
+    await expect(placeholder).toBeVisible();
+    await page.getByRole('button', { name: 'Close chat' }).click();
+    await expect(placeholder).toHaveCount(0);
+    await expectFocusOnAnOpener(page);
+  });
+
   test('after a cold open the slide plays again on the next open (the instant swap is for the first one only)', async ({ page }) => {
     await mockChat(page, CITED);
     await page.route('**/assets/ChatRoot-*.js', async (route) => {
@@ -201,6 +230,12 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
     // it can be closed (and reopened) even in this state
     await page.getByRole('button', { name: 'Close chat' }).click();
     await expect(failure).toHaveCount(0);
+    await expectFocusOnAnOpener(page); // not <body>: the close button's view is gone, the focus went back (D8)
+    await chip(page).click();
+    await expect(failure).toBeVisible();
+    await page.keyboard.press('Escape'); // Esc closes it too, and returns the focus the same way
+    await expect(failure).toHaveCount(0);
+    await expectFocusOnAnOpener(page);
     await chip(page).click();
     await expect(failure).toBeVisible();
     await page.unroute('**/assets/ChatRoot-*.js');

@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Textarea } from '../ui/input';
 import { HandoffCard } from './HandoffCard';
 import { chatCopy } from './copy';
+import { restoreFocus } from './focus';
 import { inertSiblings } from './inertPage';
 import { openStore } from './openStore';
 
@@ -15,10 +16,19 @@ function useModalPage(active: boolean, ref: React.RefObject<HTMLElement | null>)
   }, [active, ref]);
 }
 
+/**
+ * Close, and give the focus back to what opened the chat (D8): the real panel does it in ChatRoot, these two views have no ChatRoot.
+ * After the next frame: the view has unmounted by then and the page is no longer inert (below 1024 px these views are modal).
+ */
+function closeAndRestoreFocus() {
+  openStore.close();
+  requestAnimationFrame(() => restoreFocus(openStore.getOpener()));
+}
+
 function closeOnEscape(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     e.stopPropagation();
-    openStore.close();
+    closeAndRestoreFocus();
   }
 }
 
@@ -62,7 +72,7 @@ export function ChatPlaceholder({ first, pending, desktop, onShown }: { first: s
     >
       <header className="chat-header">
         <h2 className="chat-title">{c.asideLabel}</h2>
-        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={() => openStore.close()}>
+        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
           <PixelIcon name="x" />
         </Button>
       </header>
@@ -124,7 +134,7 @@ export function ChatLoadFailed({
     >
       <header className="chat-header">
         <h2 className="chat-title">{c.asideLabel}</h2>
-        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={() => openStore.close()}>
+        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
           <PixelIcon name="x" />
         </Button>
       </header>

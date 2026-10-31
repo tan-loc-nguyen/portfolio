@@ -24,8 +24,9 @@ export function ChatSheet({ open, instant }: { open: boolean; instant: boolean }
     const apply = () => {
       const v = visualViewportVars(vv);
       if (!v) return;
-      root.style.setProperty('--vvh', v.height);
-      root.style.setProperty('--vv-top', v.top);
+      // visualViewport scroll fires continuously while the page is pinched or panned: write only what changed
+      if (root.style.getPropertyValue('--vvh') !== v.height) root.style.setProperty('--vvh', v.height);
+      if (root.style.getPropertyValue('--vv-top') !== v.top) root.style.setProperty('--vv-top', v.top);
     };
     apply();
     vv.addEventListener('resize', apply);

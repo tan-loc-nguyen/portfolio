@@ -98,12 +98,13 @@ function endTurn(state: ChatState, complete: boolean): ChatState {
       messages = updateLast(messages, (m) => ({ ...m, complete }));
     }
   }
-  // a card goes under the answer, else under the visitor's line, else at the end
+  // a card goes under the answer, else under the visitor's line, else under the last message that exists (so later answers stay below it),
+  // else (an empty conversation) at the top
   const turn = state.turn;
   const cards = turn
     ? state.cards.map((c) =>
         c.turnId === turn.assistantId
-          ? { ...c, afterId: messages.some((m) => m.id === turn.assistantId) ? turn.assistantId : messages.some((m) => m.id === turn.userId) ? turn.userId : null }
+          ? { ...c, afterId: messages.some((m) => m.id === turn.assistantId) ? turn.assistantId : messages.some((m) => m.id === turn.userId) ? turn.userId : (messages[messages.length - 1]?.id ?? null) }
           : c,
       )
     : state.cards;

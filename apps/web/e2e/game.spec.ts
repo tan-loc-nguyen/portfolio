@@ -632,7 +632,8 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
     const c = (await gems(page))[0]!;
     // stand next to it (not on it): the camera follows the slime and the gem is on screen
     await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 120, k.y + 100), c);
-    await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // the camera follows the slime in steps: wait until the gem is really inside the viewport (under load that takes a while)
+    await expect.poll(async () => page.evaluate((k) => k.y - scrollY > 60 && k.y + k.h - scrollY < innerHeight - 10, c), { timeout: 20_000 }).toBe(true);
     const painted = () =>
       page.evaluate((k) => {
         const cv = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
@@ -642,10 +643,12 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
         for (let i = 3; i < d.length; i += 4) if (d[i]! > 0) n++;
         return n;
       }, c);
-    await expect.poll(painted).toBeGreaterThan(20);
+    await expect.poll(painted, { timeout: 15_000 }).toBeGreaterThan(20);
     await shot(page, 'gem-visible');
     await grab(page, c.id);
-    await expect.poll(painted).toBe(0);
+    // the slime that collected it still overlaps the gem's rect for a moment: move it away before counting painted pixels there
+    await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 200, k.y + 100), c);
+    await expect.poll(painted, { timeout: 15_000 }).toBe(0);
   });
 
   test('collecting one shows its fun fact once (toast + live region); standing in it again changes nothing', async ({ page }) => {

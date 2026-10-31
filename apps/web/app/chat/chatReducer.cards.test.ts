@@ -62,7 +62,7 @@ describe('per-turn hand-off cards', () => {
     expect(s.status).toBe('idle');
   });
 
-  it('a turn whose answer text is empty (placeholder dropped) puts the card under the visitor line; a dropped visitor line puts it at the end', () => {
+  it('a turn whose answer text is empty (placeholder dropped) puts the card under the visitor line; a dropped visitor line puts it under the last message that exists (top when there is none)', () => {
     const closed = run(initialState(), sent('Q', 1), ev(notice('session_limit')), ev(done(false)));
     expect(closed.messages.map((m) => m.id)).toEqual(['u1']);
     expect(closed.cards[0]).toMatchObject({ afterId: 'u1', question: 'Q' });
@@ -70,6 +70,15 @@ describe('per-turn hand-off cards', () => {
     const limited = run(initialState(), sent('Q', 1), ev(notice('rate_limited')), ev(done(false)));
     expect(limited.messages).toEqual([]);
     expect(limited.cards[0]).toMatchObject({ afterId: null, question: 'Q' });
+  });
+
+  it('a rate-limited turn after an answer anchors its card to that answer, so later answers stay below the card (no drift)', () => {
+    const one = plainTurn(initialState(), 'Q1', 1);
+    const limited = run(one, sent('Q2', 2), ev(notice('rate_limited')), ev(done(false)));
+    expect(limited.messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+    expect(limited.cards).toEqual([expect.objectContaining({ turnId: 'a2', afterId: 'a1', question: 'Q2' })]);
+    const later = plainTurn(limited, 'Q3', 3);
+    expect(later.cards[0]!.afterId).toBe('a1'); // still under the first answer, not after the third
   });
 
   it('a transport failure (unavailable) makes a card for that turn', () => {

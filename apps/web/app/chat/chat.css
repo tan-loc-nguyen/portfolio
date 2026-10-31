@@ -341,7 +341,6 @@
     list-style: none;
   }
 
-
   /* A [n] source button: pixel corners (it is pressable, D7), 28px or more for the touch target (WCAG 2.5.8). */
   .chat-cite {
     --bw: 2px;
