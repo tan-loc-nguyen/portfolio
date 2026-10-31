@@ -224,7 +224,7 @@ describe('source and strictness switches', () => {
     const warn = quiet();
     expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
     expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
-    await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE/);
+    await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE.*active-required/);
   });
 
   it("CI=false and CI=0 are not strict", async () => {
@@ -235,18 +235,38 @@ describe('source and strictness switches', () => {
     }
   });
 
-  it('CORPUS_REQUIRE_ACTIVE=1 fails the build instead of shipping the fallback', async () => {
-    const env = { CORPUS_REQUIRE_ACTIVE: '1' } as NodeJS.ProcessEnv;
-    await expect(loadSiteContent('active', { warn: quiet(), env })).rejects.toThrow(/CORPUS_READER_DATABASE_URL/);
+  it('CORPUS_SOURCE=active-required fails the build instead of shipping the fallback', async () => {
+    const env = { ...LOCAL, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
+    await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/active-required.*CORPUS_READER_DATABASE_URL/);
     const sql = fakeSql([]);
-    await expect(loadSiteContent('active', { sql, warn: quiet(), env })).rejects.toThrow(/no active corpus version/);
+    await expect(loadSiteContent(undefined, { sql, warn: quiet(), env })).rejects.toThrow(/active-required.*no active corpus version/);
     expect(sql.ended).toBe(1);
-    // off (or unset / "0"): the legitimate pre-launch fallback
-    for (const off of ['', '0', 'false']) {
-      expect(await loadSiteContent('active', { warn: quiet(), env: { CORPUS_REQUIRE_ACTIVE: off } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
-    }
     // a good corpus still loads
-    expect((await loadSiteContent('active', { sql: fakeSql(goodRows), warn: quiet(), env })).profile?.name).toBe('Sam Real');
+    expect((await loadSiteContent(undefined, { sql: fakeSql(goodRows), warn: quiet(), env })).profile?.name).toBe('Sam Real');
+  });
+
+  it('plain `active` (or empty) keeps the legitimate pre-launch fallback with a warning', async () => {
+    for (const source of ['active', '']) {
+      const warn = quiet();
+      const env = { ...LOCAL, CORPUS_SOURCE: source } as NodeJS.ProcessEnv;
+      expect(await loadSiteContent(undefined, { warn, env })).toEqual(FALLBACK_CONTENT);
+      expect(await loadSiteContent(undefined, { sql: fakeSql([]), warn, env })).toEqual(FALLBACK_CONTENT);
+    }
+  });
+
+  it('active-required is also strict for a database error (like CI/VERCEL), locally too', async () => {
+    const env = { ...LOCAL, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
+    const boom = Object.assign(new Error('boom'), { code: 'ECONNREFUSED' });
+    await expect(loadSiteContent(undefined, { sql: fakeSql(boom), warn: quiet(), env })).rejects.toThrow(/could not read the active corpus/);
+  });
+
+  it('a leftover CORPUS_REQUIRE_ACTIVE fails fast and names the replacement (whatever the source)', async () => {
+    for (const source of [undefined, 'fixtures', 'active']) {
+      const env = { ...LOCAL, ...(source && { CORPUS_SOURCE: source }), CORPUS_REQUIRE_ACTIVE: '1' } as NodeJS.ProcessEnv;
+      await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/CORPUS_REQUIRE_ACTIVE was removed.*CORPUS_SOURCE=active-required/);
+    }
+    // an empty value is "unset": the e2e/CI env files can leave the line blank
+    expect(await loadSiteContent(undefined, { warn: quiet(), env: { ...LOCAL, CORPUS_REQUIRE_ACTIVE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
   });
 });
 

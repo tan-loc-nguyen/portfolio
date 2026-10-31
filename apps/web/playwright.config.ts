@@ -11,24 +11,29 @@ const SHOWCASE_PORT = 4174;
 const DEV_PORT = 4175;
 
 // The fictional corpus (D29): e2e never reads a database and must not depend on one.
-// The ambient variables that change the output are cleared, so the result does not depend on the machine
+// The ambient variables that change the output are cleared, so the result does not depend on the machine: the web app
+// also reads the repo-root .env.local, and a value set here (even an empty one) always wins over it
 // (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
 const buildEnv = {
   CORPUS_SOURCE: 'fixtures',
   CORPUS_REQUIRE_ACTIVE: '',
+  CORPUS_READER_DATABASE_URL: '',
+  LOCAL_API_URL: '',
   SITE_URL: '',
   VERCEL: '',
   VERCEL_URL: '',
   VERCEL_PROJECT_PRODUCTION_URL: '',
-  // Task 8.2: a fake endpoint on the page's own origin; chat.spec.ts answers it with `page.route`. Wiring it at build
-  // time is what shows the ask section and the chat entry points (without it the page offers the contact card only).
-  VITE_CHAT_ENDPOINT: `http://127.0.0.1:${PORT}/__fake-chat?forceFunctionRegion=fake`,
+  // Task 8.2: a fake functions base on the page's own origin (the chat client calls `${base}/chat?forceFunctionRegion=fake`);
+  // chat.spec.ts answers it with `page.route`. Wiring it at build time is what shows the ask section and the chat entry
+  // points (without it the page offers the contact card only).
+  VITE_FUNCTIONS_URL: `http://127.0.0.1:${PORT}/__fake-functions`,
+  VITE_FUNCTIONS_REGION: 'fake',
 };
 
 // Task 8.2 fix round: the `react-router dev` server (React StrictMode ON: mount, cleanup, mount) with the same fake chat
 // endpoint, for chat-dev.spec.ts only. StrictMode double effects do not happen in a production build, so the built-output
 // project cannot see bugs of that kind.
-const devEnv = { ...buildEnv, VITE_CHAT_ENDPOINT: `http://127.0.0.1:${DEV_PORT}/__fake-chat?forceFunctionRegion=fake` };
+const devEnv = { ...buildEnv, VITE_FUNCTIONS_URL: `http://127.0.0.1:${DEV_PORT}/__fake-functions` };
 
 export default defineConfig({
   testDir: 'e2e',

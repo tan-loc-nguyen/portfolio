@@ -8,12 +8,14 @@
     "node": ">=26"
   },
   "scripts": {
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm env:check --template-only && pnpm -r --if-present test",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "deno:check": "pnpm --filter @portfolio/chat-fn-tests check:deno",
     "build": "pnpm -r --if-present build",
     "e2e": "pnpm --filter @portfolio/web e2e",
+    "env:sync": "node tools/env/src/cli.ts sync",
+    "env:check": "node tools/env/src/cli.ts check",
     "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
     "db:test": "supabase test db",
     "db:reset": "supabase db reset",

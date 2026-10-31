@@ -130,9 +130,10 @@ export function readChatEnv(getEnv: GetEnv): ChatEnv {
   if (!/^https?:\/\/[^\s]+$/.test(supabaseUrl)) throw new EnvError('SUPABASE_URL', 'must be an http(s) URL');
   // The Anthropic SDK honours ANTHROPIC_BASE_URL by itself. Tests use that to talk to a fake server on this machine; anywhere
   // else it would redirect the paid API key. So it is accepted only when unset or a loopback http URL (whatever the platform
-  // markers say), and never on the hosted platform (SB_REGION exists only there, per the docs).
+  // markers say), and never on the hosted platform (SB_REGION exists only there, per the docs). An EMPTY value counts as
+  // unset (the SDK ignores it too), so a stray `ANTHROPIC_BASE_URL=` line in an env file is harmless.
   const baseUrl = getEnv('ANTHROPIC_BASE_URL');
-  if (baseUrl !== undefined && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
+  if (baseUrl !== undefined && baseUrl !== '' && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
     throw new EnvError('ANTHROPIC_BASE_URL', 'must be unset (it is only for local tests, with a loopback http URL, and never on the hosted platform)');
   }
   return {

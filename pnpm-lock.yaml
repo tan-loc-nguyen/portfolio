@@ -315,6 +315,12 @@ importers:
         specifier: 26.6.6
         version: 26.6.6
 
+  tools/env:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+
 packages:
 
   '@anthropic-ai/sdk@1.8.0':

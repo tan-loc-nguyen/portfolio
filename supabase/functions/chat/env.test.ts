@@ -218,12 +218,15 @@ describe('readChatEnv', () => {
     'http://127.0.0.2:1',
     'ftp://127.0.0.1',
     '127.0.0.1:1',
-    '',
     ' ',
     'not a url',
   ])('refuses ANTHROPIC_BASE_URL %j with or without SB_REGION (no dependency on a platform marker)', (url) => {
     expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url }))).toThrow(/ANTHROPIC_BASE_URL/);
     expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url, SB_REGION: 'eu-west-1' }))).toThrow(/ANTHROPIC_BASE_URL/);
+  });
+  it('treats an EMPTY ANTHROPIC_BASE_URL as unset (also on the hosted platform)', () => {
+    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '' }))).not.toThrow();
+    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '', SB_REGION: 'eu-west-1' }))).not.toThrow();
   });
   it('refuses even a loopback ANTHROPIC_BASE_URL on the hosted platform (SB_REGION present)', () => {
     expect(() => readChatEnv(getter({ ...goodEnv, SB_REGION: 'eu-west-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9999' }))).toThrow(/ANTHROPIC_BASE_URL/);

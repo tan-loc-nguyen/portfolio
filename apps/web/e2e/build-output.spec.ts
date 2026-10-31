@@ -57,7 +57,11 @@ test.describe('prerendered output (D22)', () => {
 
   // Task 10.1 adds the CI version of this scan.
   test('contains no secret names or key shapes', () => {
-    const FORBIDDEN = [/ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /CORPUS_READER/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//];
+    // LOCAL_API / cf-connecting-ip: the dev-only functions proxy (dev/functionsDevProxy.ts) must never reach a build.
+    const FORBIDDEN = [
+      /ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /CORPUS_READER/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//,
+      /LOCAL_API/, /cf-connecting-ip/i, /CHAT_DEV_PROXY/, /VITE_CHAT_ENDPOINT/, /CORPUS_REQUIRE_ACTIVE/,
+    ];
     const offenders: string[] = [];
     for (const path of walk(CLIENT)) {
       if (/\.(woff2?|png|jpg|ico)$/.test(path)) continue;
@@ -65,6 +69,11 @@ test.describe('prerendered output (D22)', () => {
       for (const re of FORBIDDEN) if (re.test(text)) offenders.push(`${path.slice(CLIENT.length)} matches ${re}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  // The dev-only proxy (LOCAL_API_URL, dev/functionsDevProxy.ts) is a `vite dev` feature: `vite preview` serves the build and forwards nothing.
+  test('vite preview has no functions proxy: POST /functions/v1/chat is a 404', async ({ request }) => {
+    expect((await request.post('/functions/v1/chat', { data: {} })).status()).toBe(404);
   });
 
   // D28: `postgres` and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules

@@ -111,9 +111,9 @@ function docsToContent(docs: CorpusDoc[], versionId: string | null, where: strin
   return { profile, experience: sortExperience(experience), skills, projects: sortProjects(projects), versionId };
 }
 
-async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void): Promise<SiteContent> {
-  // Opt-in: the build must have a real active corpus (set on Vercel production once the first corpus is released).
-  const requireActive = isOn(env['CORPUS_REQUIRE_ACTIVE']);
+async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void, requireActive: boolean): Promise<SiteContent> {
+  // `requireActive` = CORPUS_SOURCE=active-required: the build must have a real active corpus (set on Vercel production once
+  // the first corpus is released), so a missing URL or version fails the build instead of shipping the fallback page.
   const strict = requireActive || isOn(env['CI']) || isOn(env['VERCEL']);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -121,7 +121,7 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
   if (sql === undefined) {
     const url = env['CORPUS_READER_DATABASE_URL'];
     if (url === undefined || url === '') {
-      if (requireActive) throw new SafeError('CORPUS_REQUIRE_ACTIVE is set but CORPUS_READER_DATABASE_URL is not');
+      if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but CORPUS_READER_DATABASE_URL is not set');
       warn('CORPUS_READER_DATABASE_URL is not set: building the fallback page (hero and contact only).');
       return FALLBACK_CONTENT;
     }
@@ -149,7 +149,7 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
       throw new SafeError(`could not read the active corpus (${describeError(error)})`);
     }
     if (rows.length === 0) {
-      if (requireActive) throw new SafeError('CORPUS_REQUIRE_ACTIVE is set but there is no active corpus version');
+      if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but there is no active corpus version');
       warn('There is no active corpus version: building the fallback page (hero and contact only).');
       return FALLBACK_CONTENT;
     }
@@ -164,20 +164,36 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
   }
 }
 
-/** The content of the page: the fictional fixtures (CI, e2e, local work) or the active corpus version (production). */
+/** CORPUS_REQUIRE_ACTIVE=1 became CORPUS_SOURCE=active-required: a leftover old setting must not silently turn the guard off. */
+function rejectRemovedNames(env: NodeJS.ProcessEnv): void {
+  const old = env['CORPUS_REQUIRE_ACTIVE'];
+  if (old !== undefined && old !== '') {
+    throw new Error('CORPUS_REQUIRE_ACTIVE was removed: set CORPUS_SOURCE=active-required instead and delete CORPUS_REQUIRE_ACTIVE');
+  }
+}
+
+/**
+ * The content of the page, chosen by CORPUS_SOURCE (empty or unset = `active`):
+ *  - `fixtures`: the fictional corpus (CI, e2e, local work);
+ *  - `active`: the active corpus version; without a database URL or a version it builds the fallback page with a warning;
+ *  - `active-required`: like `active`, but the build FAILS in those two cases (production, once the first corpus is released).
+ */
 export async function loadSiteContent(
   explicitSource?: string,
   deps: LoadDeps = {},
 ): Promise<SiteContent> {
   const env = deps.env ?? process.env;
+  rejectRemovedNames(env);
   const source = explicitSource || env['CORPUS_SOURCE'] || 'active'; // '' means unset
   const warn = deps.warn ?? ((message: string) => console.warn(`[site content] ${message}`));
   if (source === 'fixtures') {
     const dir = deps.fixtureDir ?? join(repoRoot(), 'evals/fixtures/corpus');
     return docsToContent(await parseCorpusDir(dir), null, 'the fixture corpus');
   }
-  if (source !== 'active') throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'fixtures' or 'active')`);
-  return loadFromActive(deps, env, warn);
+  if (source !== 'active' && source !== 'active-required') {
+    throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'fixtures', 'active' or 'active-required')`);
+  }
+  return loadFromActive(deps, env, warn, source === 'active-required');
 }
 
 const once = new Map<string, Promise<SiteContent>>();

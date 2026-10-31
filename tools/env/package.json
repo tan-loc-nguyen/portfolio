@@ -1,0 +1,14 @@
+{
+  "name": "@portfolio/env-tools",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "pnpm env:sync (root .env.local -> supabase/functions/.env) and pnpm env:check (keeps .env.example and the code in step). Plain Node, no dependencies.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6"
+  }
+}

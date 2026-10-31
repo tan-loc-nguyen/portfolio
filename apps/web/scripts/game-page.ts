@@ -22,11 +22,14 @@ export function buildEnv(port: number) {
     ...process.env,
     CORPUS_SOURCE: 'fixtures',
     CORPUS_REQUIRE_ACTIVE: '',
+    CORPUS_READER_DATABASE_URL: '',
+    LOCAL_API_URL: '',
     SITE_URL: '',
     VERCEL: '',
     VERCEL_URL: '',
     VERCEL_PROJECT_PRODUCTION_URL: '',
-    VITE_CHAT_ENDPOINT: `http://127.0.0.1:${port}/__fake-chat?forceFunctionRegion=fake`,
+    VITE_FUNCTIONS_URL: `http://127.0.0.1:${port}/__fake-functions`,
+    VITE_FUNCTIONS_REGION: 'fake',
   };
 }
 

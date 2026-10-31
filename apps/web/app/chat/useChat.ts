@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ChatController, type ChatSnapshot } from './ChatController';
+import { chatEndpoint } from './config';
 import { createCancelOnUnmount } from './unmountCancel';
 
 // Server render / hydration: an empty chat; the real state (sessionStorage) shows after hydration.
@@ -8,7 +9,7 @@ const SERVER_SNAPSHOT: ChatSnapshot = {
 };
 
 /** The endpoint is read once, when the hook mounts. Unmounting aborts the request in flight (StrictMode-safe: see unmountCancel.ts). */
-export function useChat(endpoint: string | undefined = import.meta.env.VITE_CHAT_ENDPOINT) {
+export function useChat(endpoint: string | undefined = chatEndpoint()) {
   const [chat] = useState(() => new ChatController({ endpoint }));
   const snapshot = useSyncExternalStore(chat.subscribe, chat.getSnapshot, () => SERVER_SNAPSHOT);
   const [lifecycle] = useState(() => createCancelOnUnmount(chat.cancel));

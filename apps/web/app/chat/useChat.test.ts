@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useChat } from './useChat';
 
 describe('useChat (server render: no DOM here, the logic is tested through ChatController)', () => {
@@ -17,7 +17,10 @@ describe('useChat (server render: no DOM here, the logic is tested through ChatC
     expect(typeof seen!.cancel).toBe('function');
   });
 
-  it('defaults the endpoint to VITE_CHAT_ENDPOINT without throwing when it is unset', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('defaults the endpoint to the build env (VITE_FUNCTIONS_URL) without throwing when it is unset', () => {
+    vi.stubEnv('VITE_FUNCTIONS_URL', '');
     function Probe() {
       useChat();
       return null;
