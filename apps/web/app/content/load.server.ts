@@ -3,14 +3,13 @@
 import { checkFrontmatter, validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc, DocType, Frontmatter } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
+import { corpusDir, layout } from '@portfolio/content-tools/layout';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import postgres from 'postgres';
-import { FALLBACK_CONTENT } from './fallback';
 import { sortExperience, sortProjects } from './format';
 import type { ExperienceFm, ProfileFm, ProjectFm, SiteContent, SkillsFm } from './types';
 
-export { FALLBACK_CONTENT };
 export type { SiteContent };
 
 /** Rows of `public.active_corpus` (supabase/migrations/0004_reader.sql). */
@@ -39,7 +38,9 @@ export type LoadDeps = {
   /** Build-time warnings (stderr). Never receives a URL or credentials. */
   warn?: (message: string) => void;
   timeoutMs?: number;
-  fixtureDir?: string;
+  /** data/example/corpus and data/personal/corpus; the defaults are found from the repo root. */
+  exampleDir?: string;
+  personalDir?: string;
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -108,7 +109,27 @@ function docsToContent(docs: CorpusDoc[], versionId: string | null, where: strin
     else if (fm.type === 'experience') experience.push(fm);
     else if (fm.type === 'project') projects.push(fm);
   }
+  if (profile === null) throw new SafeError(`${where} has no profile document`); // unreachable after validateCorpus; keeps the types honest
   return { profile, experience: sortExperience(experience), skills, projects: sortProjects(projects), versionId };
+}
+
+/**
+ * D29, D34: with no active corpus the page shows only the hero and contact sections. They are built from the profile of
+ * data/personal/corpus when the owner has one on this machine, else from the committed example (so CI and a fresh clone
+ * build). No person is written into the code. `active-required` never gets here: it fails instead of shipping this page.
+ */
+async function loadFallback(deps: LoadDeps, warn: (m: string) => void, why: string): Promise<SiteContent> {
+  const root = repoRoot();
+  const personal = deps.personalDir ?? corpusDir(layout(root).personal);
+  const example = deps.exampleDir ?? corpusDir(layout(root).example);
+  const own = existsSync(personal);
+  const docs = (await parseCorpusDir(own ? personal : example)).filter((d) => d.type === 'profile');
+  if (docs.length === 0) {
+    throw new SafeError(`${own ? 'data/personal/corpus' : 'data/example/corpus'} has no profile.md for the fallback page${own ? ' (run `pnpm content:check`)' : ''}`);
+  }
+  // one warning: why there is a fallback, and (without data/personal) that it shows the example person
+  warn(own ? why : `${why} It shows the example profile because data/personal/corpus does not exist here (\`cp -r data/example data/personal\`, then edit it).`);
+  return docsToContent(docs, null, 'the fallback profile');
 }
 
 async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void, requireActive: boolean): Promise<SiteContent> {
@@ -122,8 +143,7 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
     const url = env['CORPUS_READER_DATABASE_URL'];
     if (url === undefined || url === '') {
       if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but CORPUS_READER_DATABASE_URL is not set');
-      warn('CORPUS_READER_DATABASE_URL is not set: building the fallback page (hero and contact only).');
-      return FALLBACK_CONTENT;
+      return loadFallback(deps, warn, 'CORPUS_READER_DATABASE_URL is not set: building the fallback page (hero and contact only).');
     }
     const options = {
       max: 1,
@@ -150,15 +170,13 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
     }
     if (rows.length === 0) {
       if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but there is no active corpus version');
-      warn('There is no active corpus version: building the fallback page (hero and contact only).');
-      return FALLBACK_CONTENT;
+      return await loadFallback(deps, warn, 'There is no active corpus version: building the fallback page (hero and contact only).');
     }
     return docsToContent(asDocs(rows), rows[0]?.version_id ?? null, 'the active corpus');
   } catch (error) {
     // A configured database that fails must not ship a blank site from CI or Vercel; locally it is a loud fallback.
     if (strict) throw error;
-    warn(`${describeError(error)}: building the fallback page.`);
-    return FALLBACK_CONTENT;
+    return await loadFallback(deps, warn, `${describeError(error)}: building the fallback page.`);
   } finally {
     await sql.end({ timeout: 5 }).catch(() => undefined);
   }
@@ -174,7 +192,7 @@ function rejectRemovedNames(env: NodeJS.ProcessEnv): void {
 
 /**
  * The content of the page, chosen by CORPUS_SOURCE (empty or unset = `active`):
- *  - `fixtures`: the fictional corpus (CI, e2e, local work);
+ *  - `example`: the committed fictional corpus, data/example/corpus (CI, e2e, local work);
  *  - `active`: the active corpus version; without a database URL or a version it builds the fallback page with a warning;
  *  - `active-required`: like `active`, but the build FAILS in those two cases (production, once the first corpus is released).
  */
@@ -186,12 +204,13 @@ export async function loadSiteContent(
   rejectRemovedNames(env);
   const source = explicitSource || env['CORPUS_SOURCE'] || 'active'; // '' means unset
   const warn = deps.warn ?? ((message: string) => console.warn(`[site content] ${message}`));
-  if (source === 'fixtures') {
-    const dir = deps.fixtureDir ?? join(repoRoot(), 'evals/fixtures/corpus');
-    return docsToContent(await parseCorpusDir(dir), null, 'the fixture corpus');
+  if (source === 'fixtures') throw new Error("CORPUS_SOURCE=fixtures was renamed: use CORPUS_SOURCE=example");
+  if (source === 'example') {
+    const dir = deps.exampleDir ?? corpusDir(layout(repoRoot()).example);
+    return docsToContent(await parseCorpusDir(dir), null, 'the example corpus');
   }
   if (source !== 'active' && source !== 'active-required') {
-    throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'fixtures', 'active' or 'active-required')`);
+    throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'example', 'active' or 'active-required')`);
   }
   return loadFromActive(deps, env, warn, source === 'active-required');
 }

@@ -1,4 +1,4 @@
-// LOCAL ONLY: `pnpm db:seed-local`. Seed-only (no db reset, no wipe): makes the fictional fixture corpus (evals/fixtures/corpus,
+// LOCAL ONLY: `pnpm db:seed-local`. Seed-only (no db reset, no wipe): makes the fictional fixture corpus (data/example/corpus,
 // "Alex Example") the ACTIVE version in the LOCAL Supabase stack, so the owner can run the chat function against a real model
 // without the paid eval gate. It goes through the same gate paths as seed.ts (fake eval report, TEST ONLY).
 //
@@ -16,7 +16,7 @@ import { runCommand } from './proc.ts';
 import { assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
-const FIXTURE_DIR = join(REPO_ROOT, 'evals/fixtures/corpus');
+const FIXTURE_DIR = join(REPO_ROOT, 'data/example/corpus');
 const SUPABASE_BIN = join(REPO_ROOT, 'node_modules/.bin/supabase');
 const NOT_RUNNING = 'The local Supabase stack is not running: run `pnpm db:start` first.';
 

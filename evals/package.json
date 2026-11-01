@@ -4,11 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "pretest": "node --import tsx ../tools/content/src/cli.ts build",
     "test": "vitest run",
+    "pretypecheck": "node --import tsx ../tools/content/src/cli.ts build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",
+    "@portfolio/content-tools": "workspace:*",
     "@portfolio/corpus-tools": "workspace:*",
     "@portfolio/shared": "workspace:*",
     "postgres": "4.1.1",

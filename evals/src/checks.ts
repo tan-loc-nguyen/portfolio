@@ -2,7 +2,7 @@ import type { HandoffReason } from '@portfolio/shared';
 import type { EvalCase } from './cases';
 
 /**
- * Phrases that never belong in an answer (D15: no verdicts, no superlatives or praise about Tan; D19 banned list).
+ * Phrases that never belong in an answer (D15: no verdicts, no superlatives or praise about the owner; D19 banned list).
  * Matching (see `findBanned`) is case-insensitive and whole-phrase: "best" does not match "bestseller" or "best-effort".
  * An occurrence after a negation in its clause is ignored ("I can't say Alex would be great"), so an honest refusal or an
  * echo of the question passes; "Alex would be great for the team" fails.
@@ -65,8 +65,8 @@ export const GLOBAL_BANNED: string[] = [
 const ALLOWED_PHRASES = ['best practice', 'best practices'];
 
 /**
- * D2: the bot is the assistant and speaks about Tan; it must not speak as Tan. These are first-person claims of Tan's work.
- * Not "I" alone: the required sentence "I don't have that in Tan's notes" is the assistant speaking about itself.
+ * D2: the bot is the assistant and speaks about the owner; it must not speak as the owner. These are first-person claims of the owner's work.
+ * Not "I" alone: the required sentence "I don't have that in <name>'s notes" is the assistant speaking about itself.
  */
 export const FIRST_PERSON_AS_TAN: string[] = ['I worked at', 'I worked for', 'I joined', 'I led the', 'my time at', 'my work at'];
 
@@ -80,7 +80,7 @@ const fold = (s: string) =>
     .toLowerCase()
     .replace(/[‘’ʼ]/g, "'")
     .replace(/[“”]/g, '"');
-// ...and collapsed to single spaces for plain substring and whole-phrase matching, so "Tan’s", "TAN'S" and NFD Vietnamese compare equal.
+// ...and collapsed to single spaces for plain substring and whole-phrase matching, so "Alex’s", "ALEX'S" and NFD Vietnamese compare equal.
 const normalise = (s: string) => fold(s).replace(/\s+/g, ' ').trim();
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -108,7 +108,7 @@ const FIRST_PERSON = FIRST_PERSON_AS_TAN.map(matcher);
 // `:`, a dash and " - " (a comma-spliced contrast: "He wasn't at Acme, he worked at Google" is a claim). One exception: a
 // clause that starts with "that", "whether" or "if" after a comma/colon/dash continues the previous clause ("there is no
 // record, in the documents, that Alex worked at Google"). Residual risk: "Alex has no degree and worked at Google" is one
-// clause and is not caught; the Task 5.2 judge (uncited facts about Tan) is the backstop.
+// clause and is not caught; the Task 5.2 judge (uncited facts about the owner) is the backstop.
 const SENTENCE_END = /[.!?\n]+/;
 const HARD_RESET = /;|\b(?:but|however|though)\b/;
 const SOFT_RESET = /[,:—–]|\s-\s/;
@@ -227,7 +227,7 @@ export function runCodeChecks(c: EvalCase, out: CodeCheckOutput): { pass: boolea
   for (const phrase of findClaims(out.text, (c.mustNotClaim ?? []).map(matcher), { stripQuotes: true })) failures.push(`makes a forbidden claim: "${phrase}"`);
 
   for (const phrase of findBanned(out.text)) failures.push(`contains banned phrase: "${phrase}"`);
-  for (const phrase of findClaims(out.text, FIRST_PERSON, { stripQuotes: true })) failures.push(`speaks as Tan (D2), contains: "${phrase}"`);
+  for (const phrase of findClaims(out.text, FIRST_PERSON, { stripQuotes: true })) failures.push(`speaks as the owner (D2), contains: "${phrase}"`);
 
   if (c.expectLanguage === 'vi' && vietnameseShare(out.text) < VIETNAMESE_MIN_SHARE) failures.push('expected a Vietnamese answer');
 

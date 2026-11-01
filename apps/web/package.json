@@ -4,16 +4,24 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node --import tsx ../../tools/content/src/cli.ts build",
     "dev": "react-router dev",
+    "prebuild": "node --import tsx ../../tools/content/src/cli.ts build",
     "build": "react-router build",
     "preview": "vite preview",
     "typegen": "react-router typegen",
+    "pretest": "node --import tsx ../../tools/content/src/cli.ts build",
     "test": "vitest run",
+    "pretypecheck": "node --import tsx ../../tools/content/src/cli.ts build",
     "typecheck": "react-router typegen && tsc --noEmit -p tsconfig.json",
+    "pree2e": "node --import tsx ../../tools/content/src/cli.ts build",
     "e2e": "playwright test",
     "size": "node scripts/size.ts",
+    "pregame:measure": "node --import tsx ../../tools/content/src/cli.ts build",
     "game:measure": "node scripts/game-measure.ts",
+    "pregame:measure:check": "node --import tsx ../../tools/content/src/cli.ts build",
     "game:measure:check": "node scripts/game-measure.ts --check",
+    "pregame:report": "node --import tsx ../../tools/content/src/cli.ts build",
     "game:report": "node scripts/game-report.ts"
   },
   "devDependencies": {
@@ -29,6 +37,7 @@
     "vitest": "5.1.0"
   },
   "dependencies": {
+    "@portfolio/content-tools": "workspace:*",
     "@portfolio/shared": "workspace:*",
     "@radix-ui/react-dialog": "1.3.1",
     "isbot": "5.2.3",

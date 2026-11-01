@@ -2,35 +2,54 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_DIR, activeRowsToDocs, loadFixtures } from './sources';
+import { EXAMPLE_CORPUS_DIR, activeRowsToDocs, caseDirsFor, loadCorpusDir, loadSource } from './sources';
 
-describe('loadFixtures', () => {
-  it('parses the fixture corpus and labels it fixtures:<sha256 of the files content>', async () => {
-    const a = await loadFixtures(FIXTURE_DIR);
+describe('loadCorpusDir', () => {
+  it('parses the example corpus and labels it example:<sha256 of the files content>', async () => {
+    const a = await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example');
     expect(a.docs.map((d) => d.slug)).toEqual(['experience-acme', 'experience-globex', 'how-i-work', 'profile', 'project-wishlists', 'skills']);
-    expect(a.contentHashOrFixture).toMatch(/^fixtures:[0-9a-f]{64}$/);
-    expect((await loadFixtures(FIXTURE_DIR)).contentHashOrFixture).toBe(a.contentHashOrFixture);
+    expect(a.contentHashOrFixture).toMatch(/^example:[0-9a-f]{64}$/);
+    expect((await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example')).contentHashOrFixture).toBe(a.contentHashOrFixture);
   });
 
   it('the label changes when a file changes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fx-'));
-    const base = await loadFixtures(FIXTURE_DIR);
+    const base = await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example');
     // copy by re-reading: only the label matters, so a tiny valid doc is enough
     writeFileSync(join(dir, 'how-i-work.md'), '---\ntype: how-i-work\ntitle: How\n---\nBody one.\n');
-    const one = await loadFixtures(dir);
+    const one = await loadCorpusDir(dir, 'personal');
     writeFileSync(join(dir, 'how-i-work.md'), '---\ntype: how-i-work\ntitle: How\n---\nBody two.\n');
-    const two = await loadFixtures(dir);
+    const two = await loadCorpusDir(dir, 'personal');
     expect(one.contentHashOrFixture).not.toBe(two.contentHashOrFixture);
     expect(one.contentHashOrFixture).not.toBe(base.contentHashOrFixture);
   });
 });
 
+describe('personal and example sources', () => {
+  it('a personal corpus label says so, and a missing directory fails with the cp hint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'px-'));
+    writeFileSync(join(dir, 'how-i-work.md'), '---\ntype: how-i-work\ntitle: How\n---\nBody.\n');
+    expect((await loadCorpusDir(dir, 'personal')).contentHashOrFixture).toMatch(/^personal:[0-9a-f]{64}$/);
+    await expect(loadCorpusDir(join(dir, 'nope'), 'personal')).rejects.toThrow(/cp -r data\/example data\/personal/);
+  });
+
+  it('the example source reads data/example/corpus', async () => {
+    expect((await loadSource({ kind: 'example' }, {})).docs.map((d) => d.slug)).toContain('profile');
+  });
+
+  it('the example cases are the generic ones plus data/example/checks', () => {
+    const dirs = caseDirsFor({ kind: 'example' });
+    expect(dirs[0]).toMatch(/content\/assistant\/checks$/);
+    expect(dirs[1]).toMatch(/data\/example\/checks$/);
+  });
+});
+
 describe('activeRowsToDocs', () => {
   const toRows = async () =>
-    (await loadFixtures(FIXTURE_DIR)).docs.map((d) => ({ version_id: 'v1', content_hash: 'h1', ...d }));
+    (await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example')).docs.map((d) => ({ version_id: 'v1', content_hash: 'h1', ...d }));
 
   it('maps view rows to CorpusDoc and takes the hash from the view', async () => {
-    const fixtures = await loadFixtures(FIXTURE_DIR);
+    const fixtures = await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example');
     const r = activeRowsToDocs(await toRows());
     expect(r.contentHashOrFixture).toBe('h1');
     expect(r.docs).toEqual(fixtures.docs);

@@ -72,7 +72,7 @@ export function ChatPlaceholder({ first, pending, desktop, onShown }: { first: s
     >
       <header className="chat-header">
         <h2 className="chat-title">{c.asideLabel}</h2>
-        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
+        <Button size="icon" aria-label={c.closeLabel} className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
           <PixelIcon name="x" />
         </Button>
       </header>
@@ -80,13 +80,13 @@ export function ChatPlaceholder({ first, pending, desktop, onShown }: { first: s
         <div className="chat-log" aria-busy="true">
           {pending ? <PendingQuestion text={pending} /> : null}
           <p className="chat-small" role="status">
-            {pending ? <span className="chat-cursor" aria-hidden="true" /> : null} Opening the chat…
+            {pending ? <span className="chat-cursor" aria-hidden="true" /> : null} {c.opening}
           </p>
         </div>
         <div className="chat-composer">
           <Textarea aria-label={c.inputLabel} disabled placeholder={c.placeholder} rows={2} wrapperClassName="flex-1" />
           <Button variant="primary" disabled>
-            ask
+            {c.send}
           </Button>
         </div>
       </div>
@@ -134,18 +134,18 @@ export function ChatLoadFailed({
     >
       <header className="chat-header">
         <h2 className="chat-title">{c.asideLabel}</h2>
-        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
+        <Button size="icon" aria-label={c.closeLabel} className="ml-auto shrink-0" onClick={closeAndRestoreFocus}>
           <PixelIcon name="x" />
         </Button>
       </header>
       <div className="chat-log">
         {pending ? <PendingQuestion text={pending} /> : null}
         <p className="chat-notice" role="alert">
-          The chat could not be loaded. Check your connection and try again, or reach {first} directly.
+          {c.loadFailed}
         </p>
         <p>
           <Button ref={retryRef} onClick={onRetry}>
-            Try again
+            {c.tryAgain}
           </Button>
         </p>
         <HandoffCard first={first} email={email} linkedin={linkedin} question={pending} />

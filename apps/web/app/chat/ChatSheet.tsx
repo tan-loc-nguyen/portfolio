@@ -44,7 +44,7 @@ export function ChatSheet({ open, instant }: { open: boolean; instant: boolean }
       <SheetContent
         side="fullscreen"
         title={c.asideLabel}
-        closeLabel="Close chat"
+        closeLabel={c.closeLabel}
         bodyClassName="p-0"
         data-chat-sheet=""
         {...(instant ? { 'data-instant': '' } : {})}

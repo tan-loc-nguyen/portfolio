@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { chatCopy, firstName } from '../chat/copy';
+import { askCopy } from '../copy';
 import { HandoffCard } from '../chat/HandoffCard';
 import { SlimeButton } from '../game/entry/SlimeButton';
 import { openStore } from '../chat/openStore';
@@ -18,15 +19,16 @@ import { Chip } from '../ui/chip';
 export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatEnabled: boolean }) {
   const first = firstName(profile.name);
   const c = chatCopy(first);
+  const ask = askCopy(first);
   const { open } = useSyncExternalStore(openStore.subscribe, openStore.getSnapshot, openStore.getServerSnapshot);
 
   if (!chatEnabled) {
     return (
       <section id="ask" aria-labelledby="ask-title" className="ask px-panel mb-16 sm:mb-24">
         <h2 id="ask-title" className="sr-only">
-          Contact {first}
+          {ask.headingContact}
         </h2>
-        <p className="m-0 mb-3 text-fg-strong">The chat assistant is not switched on for this site. The quickest way to reach {first} is by email.</p>
+        <p className="m-0 mb-3 text-fg-strong">{ask.noChat}</p>
         <HandoffCard first={first} email={profile.email} linkedin={profile.links.linkedin} question={null} />
         <SlimeButton />
       </section>
@@ -36,7 +38,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
   return (
     <section id="ask" aria-labelledby="ask-title" data-open={open} className="ask px-panel mb-16 sm:mb-24">
       <h2 id="ask-title" className="sr-only">
-        Ask about {first}&apos;s work
+        {ask.headingChat}
       </h2>
       <div className="ask-idle">
         <button
@@ -54,7 +56,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
             <span className="cursor" aria-hidden="true" />
           </span>
           <span className="ask-cta" aria-hidden="true">
-            ask
+            {ask.cta}
           </span>
         </button>
         <ul className="ask-chips">
@@ -80,7 +82,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
           // no opener argument: Esc still returns focus to what opened the chat in the first place
           onClick={() => openStore.open()}
         >
-          go to chat
+          {ask.goToChat}
         </button>
         <span className="ask-arrow" aria-hidden="true">
           →

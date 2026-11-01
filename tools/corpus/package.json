@@ -8,10 +8,13 @@
     "./release": "./src/release.ts"
   },
   "scripts": {
+    "pretest": "node --import tsx ../../tools/content/src/cli.ts build",
     "test": "vitest run",
+    "pretypecheck": "node --import tsx ../../tools/content/src/cli.ts build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@portfolio/content-tools": "workspace:*",
     "@portfolio/shared": "workspace:*",
     "@supabase/supabase-js": "2.119.0",
     "yaml": "2.9.1"

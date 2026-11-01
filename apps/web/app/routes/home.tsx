@@ -1,7 +1,6 @@
 import { chatEnabled } from '../chat/config';
 import { ChatHost } from '../chat/ChatHost';
 import { firstName } from '../chat/copy';
-import { FALLBACK_CONTENT } from '../content/fallback';
 import { GameHost } from '../game/entry/GameHost';
 import { loadSiteContent, loadSiteContentOnce, resolveSiteUrl } from '../content/load.server';
 import type { Route } from './+types/home';
@@ -16,13 +15,14 @@ import { Skills } from '../sections/Skills';
 
 // Build-time (D21, D22): runs once while React Router prerenders `/`; nothing of it ships to the browser.
 export async function loader() {
-  // Once per build; in dev every request re-reads, so edited fixtures show up.
+  // Once per build; in dev every request re-reads, so edited content shows up.
   const content = await (import.meta.env.DEV ? loadSiteContent() : loadSiteContentOnce());
   return { content, siteUrl: resolveSiteUrl(), year: new Date().getFullYear() };
 }
 
 export const meta: Route.MetaFunction = ({ loaderData }) => {
-  const profile = (loaderData?.content.profile ?? FALLBACK_CONTENT.profile)!;
+  const profile = loaderData?.content.profile;
+  if (!profile) return []; // the loader failed: the error boundary renders, there is nothing to describe
   const title = `${profile.name}: ${profile.tagline.replace(/\.$/, '')}`;
   return [
     { title },
@@ -39,7 +39,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { content, year } = loaderData;
-  const profile = (content.profile ?? FALLBACK_CONTENT.profile)!;
+  const { profile } = content;
   const hasExperience = content.experience.length > 0;
   const hasSkills = content.skills !== null;
   const hasProjects = content.projects.length > 0;

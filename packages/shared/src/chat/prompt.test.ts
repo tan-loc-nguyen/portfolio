@@ -6,13 +6,18 @@ import type { CorpusDoc } from '../corpus/schema';
 import { LIMITS } from '../limits';
 import { CHAT_CONFIG, CHAT_MODEL } from './config';
 import type { ChatConfig } from './config';
-import { HANDOFF_TOOL, SYSTEM_PROMPT, buildMessagesRequest, orderDocs } from './prompt';
+import { PROMPT_TEMPLATE } from '../generated/prompt';
+import { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './prompt';
 import type { StoredTurn } from './types';
 
-const FIXTURES = join(import.meta.dirname, '../../../../evals/fixtures/corpus');
+const FIXTURES = join(import.meta.dirname, '../../../../data/example/corpus');
 const docs: CorpusDoc[] = readdirSync(FIXTURES)
   .filter((f) => f.endsWith('.md'))
   .map((f) => parseMarkdownDoc(f, readFileSync(join(FIXTURES, f), 'utf8')));
+
+// The example corpus is about Alex, so the prompt is built for Alex.
+const SYSTEM_PROMPT = systemPrompt('Alex');
+const HANDOFF_TOOL = handoffTool('Alex');
 
 const cfg: ChatConfig = { model: 'claude-opus-5-5', maxTokens: LIMITS.maxTokens, effort: 'low' };
 
@@ -71,7 +76,7 @@ describe('config', () => {
 describe('SYSTEM_PROMPT', () => {
   it.each([
     'third person',
-    "I don't have that in Tan's notes",
+    "I don't have that in Alex's notes",
     'offer_handoff',
     'never give a verdict',
     "offer_handoff('not_in_corpus')",
@@ -114,8 +119,8 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('Do not name an employer, project, technology or date there');
   });
 
-  it('teaches no fixture facts: no name or employer of the eval corpus appears in the public prompt', () => {
-    for (const word of ['alex', 'acme', 'globex', 'google', 'wishlist', 'kubernetes']) expect(SYSTEM_PROMPT.toLowerCase()).not.toContain(word);
+  it('teaches no fixture facts: no name or employer of the eval corpus appears in the prompt template', () => {
+    for (const word of ['alex', 'acme', 'globex', 'google', 'wishlist', 'kubernetes']) expect(PROMPT_TEMPLATE.toLowerCase()).not.toContain(word);
   });
 
   it('keeps the decline, not-in-notes and handoff lines outside the cited-text rules', () => {
@@ -125,6 +130,32 @@ describe('SYSTEM_PROMPT', () => {
   it('is plain text with nothing that changes between requests (no date, no id)', () => {
     expect(SYSTEM_PROMPT).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
     expect(SYSTEM_PROMPT).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  });
+});
+
+describe('owner name (D34): {{name}} is the first name from the corpus profile', () => {
+  it('the template has only the {{name}} placeholder, and no name of a real owner', () => {
+    expect([...new Set(PROMPT_TEMPLATE.match(/\{\{[^}]*\}\}/g))]).toEqual(['{{name}}']);
+    expect(PROMPT_TEMPLATE).not.toMatch(/\bTan\b/);
+  });
+
+  it('the request for the example corpus carries exactly the prompt and tool captured before the move, with Alex for the old name', () => {
+    const before = JSON.parse(readFileSync(join(import.meta.dirname, '__fixtures__/prompt-alex.json'), 'utf8')) as { system: string; tools: unknown[] };
+    const req = build();
+    expect(req.system).toBe(before.system);
+    expect(req.tools).toEqual(before.tools);
+  });
+
+  it('uses the first name of whichever profile the corpus has, and never a name of its own', () => {
+    const other = docs.map((d) => (d.frontmatter.type === 'profile' ? { ...d, frontmatter: { ...d.frontmatter, name: 'Sam Rivera' } } : d));
+    const req = build({ docs: other });
+    expect(req.system).toContain("You are Sam's assistant on Sam's portfolio site.");
+    expect(JSON.stringify(req.tools)).toContain('contact Sam directly');
+    expect(JSON.stringify([req.system, req.tools])).not.toMatch(/Alex|Tan\b/);
+  });
+
+  it('refuses a corpus without a profile document: the owner would be unknown', () => {
+    expect(() => build({ docs: docs.filter((d) => d.frontmatter.type !== 'profile') })).toThrow(/no profile/);
   });
 });
 
@@ -452,7 +483,10 @@ describe('buildMessagesRequest: refusal fallback (Sonnet 5.5 / Opus 5.5 only)', 
 
 describe('buildMessagesRequest: rendering edge cases', () => {
   const base = docs.find((d) => d.slug === 'experience-acme') as CorpusDoc;
-  const dataOf = (doc: CorpusDoc) => (documentBlocks(build({ docs: [doc] }))[0] as { source: { data: string } }).source.data;
+  // the owner's name comes from the profile, so every request has one
+  const owner = docs.find((d) => d.type === 'profile') as CorpusDoc;
+  const dataOf = (doc: CorpusDoc) =>
+    (documentBlocks(build({ docs: doc === owner ? [doc] : [owner, doc] })).find((b) => b.title === doc.slug) as { source: { data: string } }).source.data;
 
   it('never doubles or invents a period: a value that already ends in one keeps a single one', () => {
     const doc = { ...base, frontmatter: { ...base.frontmatter, company: 'Acme Inc.', role: 'Staff Engineer.', summary: 'Led the move to Node.' } } as CorpusDoc;
@@ -487,9 +521,9 @@ describe('buildMessagesRequest: rendering edge cases', () => {
 
   it('keeps one document block per doc even when a doc has no facts and an empty body', () => {
     const empty = { ...docs.find((d) => d.type === 'how-i-work')!, body: '' } as CorpusDoc;
-    const req = build({ docs: [empty, base] });
+    const req = build({ docs: [owner, empty, base] });
     const blocksOut = documentBlocks(req);
-    expect(blocksOut).toHaveLength(2);
+    expect(blocksOut).toHaveLength(3);
     for (const b of blocksOut) expect((b.source as { data: string }).data.trim()).not.toBe('');
     expect(dataOf(empty)).toContain(empty.title);
   });

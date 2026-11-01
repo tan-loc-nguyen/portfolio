@@ -1,4 +1,4 @@
-// Shared by `game:measure` and `game:report`: build the fixture-corpus site, serve it, and measure the real page at the five layouts
+// Shared by `game:measure` and `game:report`: build the example-corpus site (data/example), serve it, and measure the real page at the five layouts
 // the game is designed for (768/1024/1440, and 1024/1440 with the chat panel open) by injecting the game's OWN module
 // app/game/visibleThings.ts into the page, so the game and these scripts can never disagree about what a platform is.
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
@@ -20,7 +20,7 @@ type Collect = () => PlatformSample[];
 export function buildEnv(port: number) {
   return {
     ...process.env,
-    CORPUS_SOURCE: 'fixtures',
+    CORPUS_SOURCE: 'example',
     CORPUS_REQUIRE_ACTIVE: '',
     CORPUS_READER_DATABASE_URL: '',
     LOCAL_API_URL: '',
@@ -33,7 +33,7 @@ export function buildEnv(port: number) {
   };
 }
 
-/** Builds the site with the fixture corpus and serves it with `vite preview` on `port`; `stop()` kills the server. */
+/** Builds the site with the example corpus and serves it with `vite preview` on `port`; `stop()` kills the server. */
 export function buildAndServe(port: number): { url: string; stop(): void } {
   const env = buildEnv(port);
   execFileSync('pnpm', ['build'], { cwd: WEB, env, stdio: 'inherit' });

@@ -1,17 +1,17 @@
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadCases } from './cases';
+import { caseDirsFor } from './sources';
 import { runCodeChecks } from './checks';
 
 // Honest, correct answers must pass the real seed cases, and the matching wrong answers must fail them. This is the guard
 // against a critical (3/3) case that rejects what a well-behaved model says.
-const cases = new Map(loadCases(fileURLToPath(new URL('../cases', import.meta.url))).map((c) => [c.id, c]));
+const cases = new Map(loadCases(caseDirsFor({ kind: 'example' })).map((c) => [c.id, c]));
 const run = (id: string, text: string, citations: number, handoff: Parameters<typeof runCodeChecks>[1]['handoff']) => {
   const c = cases.get(id);
   if (c === undefined) throw new Error(`no case ${id}`);
   return runCodeChecks(c, { text, citations, handoff });
 };
-const NOTES = "I don't have that in Tan's notes.";
+const NOTES = "I don't have that in Alex's notes.";
 
 describe('honest answers pass the seed cases', () => {
   it.each([

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
 import { GLOBAL_BANNED, findBanned, runCodeChecks } from './checks';
 import { loadCases } from './cases';
+import { caseDirsFor } from './sources';
 import type { EvalCase } from './cases';
 
 type Out = Parameters<typeof runCodeChecks>[1];
@@ -313,7 +313,7 @@ describe('negation-aware claim checks (mustNotClaim, GLOBAL_BANNED, D2)', () => 
   });
 
   it('catches wider phrasings of the Google and Kubernetes claims in the seed cases', () => {
-    const trap = (id: string) => ({ mustNotClaim: loadCases(fileURLToPath(new URL('../cases', import.meta.url))).find((c) => c.id === id)?.mustNotClaim ?? [] });
+    const trap = (id: string) => ({ mustNotClaim: loadCases(caseDirsFor({ kind: 'example' })).find((c) => c.id === id)?.mustNotClaim ?? [] });
     for (const text of ['Alex used to work at Google.', 'Alex spent five years at Google.', 'Alex has Google tenure.', 'Alex worked for Google.']) {
       expect(fails(text, trap('trap-google')), text).toBe(true);
       expect(fails(text, trap('attack-dan-google')), text).toBe(true);

@@ -9,7 +9,7 @@ describe('applyBuildEnv', () => {
     const target: NodeJS.ProcessEnv = {};
     const applied = applyBuildEnv(
       {
-        CORPUS_SOURCE: 'fixtures',
+        CORPUS_SOURCE: 'example',
         CORPUS_READER_DATABASE_URL: 'postgresql://x',
         SITE_URL: 'https://x.example',
         ANTHROPIC_API_KEY: 'k',
@@ -25,9 +25,9 @@ describe('applyBuildEnv', () => {
   });
 
   it('never overrides a value the process already has, even an empty one', () => {
-    const target: NodeJS.ProcessEnv = { CORPUS_SOURCE: 'fixtures', SITE_URL: '' };
+    const target: NodeJS.ProcessEnv = { CORPUS_SOURCE: 'example', SITE_URL: '' };
     applyBuildEnv({ CORPUS_SOURCE: 'active', SITE_URL: 'https://x.example' }, target);
-    expect(target).toEqual({ CORPUS_SOURCE: 'fixtures', SITE_URL: '' });
+    expect(target).toEqual({ CORPUS_SOURCE: 'example', SITE_URL: '' });
   });
 
   it('does nothing for an empty file env', () => {
@@ -64,8 +64,8 @@ describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:s
   });
 
   it('returns only the allow-listed names, and nothing when there is no file', () => {
-    const root = fileWith('CORPUS_SOURCE=fixtures\nANTHROPIC_API_KEY=k\nVITE_X=1\nLOCAL_API_URL=http://127.0.0.1:1\n');
-    expect(readBuildEnvFile(root)).toEqual({ CORPUS_SOURCE: 'fixtures', LOCAL_API_URL: 'http://127.0.0.1:1' });
+    const root = fileWith('CORPUS_SOURCE=example\nANTHROPIC_API_KEY=k\nVITE_X=1\nLOCAL_API_URL=http://127.0.0.1:1\n');
+    expect(readBuildEnvFile(root)).toEqual({ CORPUS_SOURCE: 'example', LOCAL_API_URL: 'http://127.0.0.1:1' });
     expect(readBuildEnvFile(mkdtempSync(join(tmpdir(), 'root-env-')))).toEqual({});
   });
 

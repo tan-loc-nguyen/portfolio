@@ -15,7 +15,7 @@ const DEV_PORT = 4175;
 // also reads the repo-root .env.local, and a value set here (even an empty one) always wins over it
 // (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
 const buildEnv = {
-  CORPUS_SOURCE: 'fixtures',
+  CORPUS_SOURCE: 'example',
   CORPUS_REQUIRE_ACTIVE: '',
   CORPUS_READER_DATABASE_URL: '',
   LOCAL_API_URL: '',

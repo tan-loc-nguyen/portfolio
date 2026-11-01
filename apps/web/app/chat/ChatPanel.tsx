@@ -31,7 +31,7 @@ export function ChatPanel({ open, instant }: { open: boolean; instant: boolean }
     >
       <header className="chat-header">
         <h2 className="chat-title">{c.asideLabel}</h2>
-        <Button size="icon" aria-label="Close chat" className="ml-auto shrink-0" onClick={chat.requestClose}>
+        <Button size="icon" aria-label={c.closeLabel} className="ml-auto shrink-0" onClick={chat.requestClose}>
           <PixelIcon name="x" />
         </Button>
       </header>

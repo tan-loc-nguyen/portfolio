@@ -1,12 +1,21 @@
 import { CHAT_MODEL } from '@portfolio/shared/chat';
 import { describe, expect, it } from 'vitest';
-import { CliUsageError, parseArgs, readConfig } from './cli';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LAYOUT, layout } from '@portfolio/content-tools';
+import { CliUsageError, assertReleaseReady, parseArgs, readConfig, resolveImportDir } from './cli';
 
 describe('parseArgs', () => {
   it('parses import with and without --note', () => {
     expect(parseArgs(['import', 'dir'])).toEqual({ command: 'import', dir: 'dir', note: '' });
     expect(parseArgs(['import', 'dir', '--note', 'fixtures'])).toEqual({ command: 'import', dir: 'dir', note: 'fixtures' });
     expect(parseArgs(['import', '--note=hello world', 'dir'])).toEqual({ command: 'import', dir: 'dir', note: 'hello world' });
+  });
+
+  it('import without a <dir> means the owner\'s data/personal/corpus (resolved later)', () => {
+    expect(parseArgs(['import'])).toEqual({ command: 'import', dir: null, note: '' });
+    expect(parseArgs(['import', '--note', 'x'])).toEqual({ command: 'import', dir: null, note: 'x' });
   });
 
   it('parses export', () => {
@@ -24,7 +33,6 @@ describe('parseArgs', () => {
   it.each([
     [[]],
     [['frobnicate']],
-    [['import']],
     [['import', 'a', 'b']],
     [['import', 'a', '--bogus']],
     [['import', 'a', '--note']],
@@ -35,6 +43,34 @@ describe('parseArgs', () => {
     [['activate', 'a', '--note', 'x']],
   ])('rejects %j with a usage error', (argv) => {
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
+  });
+});
+
+describe('resolveImportDir (D34)', () => {
+  it('uses the given directory as it is', () => {
+    expect(resolveImportDir('some/dir', '/nowhere')).toBe('some/dir');
+  });
+  it('defaults to data/personal/corpus when it exists', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'personal-'));
+    expect(resolveImportDir(null, dir)).toBe(dir);
+  });
+  it('refuses a missing data/personal/corpus and says how to create it', () => {
+    expect(() => resolveImportDir(null, join(tmpdir(), 'does-not-exist-xyz'))).toThrow(/cp -r data\/example data\/personal/);
+  });
+});
+
+describe('assertReleaseReady (the full content check, personal data and its checks included)', () => {
+  it('fails with the missing data/personal and the fix', () => {
+    const root = mkdtempSync(join(tmpdir(), 'repo-'));
+    expect(() => assertReleaseReady(layout(root))).toThrow(/content:check --release failed[\s\S]*cp -r data\/example data\/personal/);
+  });
+  it('passes for a complete data set, and needs the eval cases of data/personal/checks', () => {
+    const root = mkdtempSync(join(tmpdir(), 'repo-'));
+    cpSync(LAYOUT.content, join(root, 'content'), { recursive: true });
+    cpSync(LAYOUT.example, join(root, 'data/personal'), { recursive: true }); // what `cp -r data/example data/personal` does
+    expect(() => assertReleaseReady(layout(root))).not.toThrow();
+    rmSync(join(root, 'data/personal/checks'), { recursive: true });
+    expect(() => assertReleaseReady(layout(root))).toThrow(/data\/personal\/checks\/ has no \.yaml/);
   });
 });
 

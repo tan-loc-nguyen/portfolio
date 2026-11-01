@@ -1,18 +1,32 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { LAYOUT, PERSONAL_HINT, checksDir, corpusDir } from '@portfolio/content-tools';
 import { createSupabaseCorpusDb } from '@portfolio/corpus-tools/db';
 import { validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc, DocType, Frontmatter } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
 import postgres from 'postgres';
 
-export const REPO_ROOT = resolve(import.meta.dirname, '../..');
-export const FIXTURE_DIR = join(REPO_ROOT, 'evals/fixtures/corpus');
-export const CASES_DIR = join(REPO_ROOT, 'evals/cases');
+export const REPO_ROOT = LAYOUT.root;
+export const EXAMPLE_CORPUS_DIR = corpusDir(LAYOUT.example);
+export const PERSONAL_CORPUS_DIR = corpusDir(LAYOUT.personal);
 
 export type Corpus = { docs: CorpusDoc[]; contentHashOrFixture: string };
-export type SourceSpec = { kind: 'fixtures' } | { kind: 'active' } | { kind: 'version'; versionId: string };
+// `example`: the committed fictional corpus; `personal`: the owner's data/personal; `active` and `version`: the database.
+export type SourceSpec = { kind: 'example' } | { kind: 'personal' } | { kind: 'active' } | { kind: 'version'; versionId: string };
+
+/**
+ * The case directories for a source: the generic cases of content/assistant/checks plus the checks that go with the data
+ * (data/example/checks for `example`, data/personal/checks for everything else: the database holds the owner's corpus).
+ */
+export function caseDirsFor(spec: SourceSpec): string[] {
+  const data = spec.kind === 'example' ? LAYOUT.example : LAYOUT.personal;
+  const own = checksDir(data);
+  if (!existsSync(own)) throw new Error(`${own} is missing: it holds the eval cases that go with your corpus. ${PERSONAL_HINT}`);
+  return [LAYOUT.genericChecks, own];
+}
 
 function assertValid(docs: CorpusDoc[], where: string): void {
   const checked = validateCorpus(docs);
@@ -20,10 +34,12 @@ function assertValid(docs: CorpusDoc[], where: string): void {
 }
 
 /**
- * The fictional fixture corpus. The label is `fixtures:<sha256 over the .md files' names and content>`, computed here in
- * Node. It names what was tested in the report and is NOT the database content_hash: it never satisfies the D17 gate.
+ * A corpus read from a directory of .md files (`example` or `personal`). The label is `<kind>:<sha256 over the .md files'
+ * names and content>`, computed here in Node. It names what was tested in the report and is NOT the database content_hash:
+ * it never satisfies the D17 gate.
  */
-export async function loadFixtures(dir: string): Promise<Corpus> {
+export async function loadCorpusDir(dir: string, kind: 'example' | 'personal'): Promise<Corpus> {
+  if (!existsSync(dir)) throw new Error(`${dir} is missing. ${kind === 'personal' ? PERSONAL_HINT : 'It is committed: restore it from git.'}`);
   const docs = await parseCorpusDir(dir);
   const files = (await readdir(dir, { withFileTypes: true }))
     .filter((e) => e.isFile() && e.name.endsWith('.md'))
@@ -31,7 +47,7 @@ export async function loadFixtures(dir: string): Promise<Corpus> {
     .sort();
   const hash = createHash('sha256');
   for (const name of files) hash.update(`${name}\n`).update(await readFile(join(dir, name))).update('\n--\n');
-  return { docs, contentHashOrFixture: `fixtures:${hash.digest('hex')}` };
+  return { docs, contentHashOrFixture: `${kind}:${hash.digest('hex')}` };
 }
 
 export type ActiveRow = {
@@ -95,8 +111,10 @@ async function loadVersion(env: NodeJS.ProcessEnv, versionId: string): Promise<C
 
 export function loadSource(spec: SourceSpec, env: NodeJS.ProcessEnv): Promise<Corpus> {
   switch (spec.kind) {
-    case 'fixtures':
-      return loadFixtures(FIXTURE_DIR);
+    case 'example':
+      return loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example');
+    case 'personal':
+      return loadCorpusDir(PERSONAL_CORPUS_DIR, 'personal');
     case 'active':
       return loadActive(env);
     case 'version':

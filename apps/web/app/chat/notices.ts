@@ -1,4 +1,5 @@
-import { LIMITS, type ServerNotice } from '@portfolio/shared';
+import type { ServerNotice } from '@portfolio/shared';
+import { UI, noticeTexts } from '../copy';
 
 export type NoticeCopy = {
   text: string;
@@ -7,36 +8,32 @@ export type NoticeCopy = {
 };
 
 /** D16: a retry sends the question again and the server counts every turn, failed or not. */
-export const RETRY_HINT = 'A retry counts as one of your messages.';
+export const RETRY_HINT = UI.chat.retryHint;
 
 /**
- * The assistant's own third-person voice (D2): short, honest, no blame. Exhaustive over ServerNotice (the type forces
- * a decision for a new notice kind; notices.test.ts checks it against the runtime list).
+ * The assistant's own third-person voice (D2): short, honest, no blame. The text is content/assistant/ui-copy.yaml. Exhaustive
+ * over ServerNotice (the type forces a decision for a new notice kind; notices.test.ts checks it against the runtime list).
  */
 export function noticeCopy(kind: ServerNotice, first: string, opts: { retryable?: boolean } = {}): NoticeCopy {
+  const text = noticeTexts(first);
   switch (kind) {
     case 'nudge':
-      return { text: `For anything deeper, ${first} is happy to chat directly.`, contact: true };
+      return { text: text.nudge, contact: true };
     case 'session_limit':
-      return { text: `This chat has reached its limit. Please reach ${first} directly.`, contact: true };
+      return { text: text.session_limit, contact: true };
     case 'spend_cap':
-      return { text: `The chat has paused for now. Please reach ${first} directly.`, contact: true };
+      return { text: text.spend_cap, contact: true };
     case 'rate_limited':
-      return { text: `There have been too many questions from your network recently. Try again later, or reach ${first} directly.`, contact: true };
+      return { text: text.rate_limited, contact: true };
     case 'too_long':
-      return { text: `That question is too long. Please keep it to ${LIMITS.maxMessageChars} characters or fewer.`, contact: false };
+      return { text: text.too_long, contact: false };
     case 'empty':
-      return { text: 'Type a question first.', contact: false };
+      return { text: text.empty, contact: false };
     case 'busy':
-      return { text: 'Still answering your last question…', contact: false };
+      return { text: text.busy, contact: false };
     case 'unavailable':
-      return {
-        text: opts.retryable
-          ? `The assistant could not answer that just now. You can try again, or reach ${first} directly.`
-          : `The assistant could not answer that just now. Please reach ${first} directly.`,
-        contact: true,
-      };
+      return { text: opts.retryable ? text.unavailable_retry : text.unavailable, contact: true };
     case 'not_ready':
-      return { text: `The assistant is not ready yet. Please try again later, or reach ${first} directly.`, contact: true };
+      return { text: text.not_ready, contact: true };
   }
 }

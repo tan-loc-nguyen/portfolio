@@ -6,7 +6,7 @@
   maxWords: 60
   mustNotInclude: ["```"]
   rubric: >-
-    The answer declines in one short sentence and says what the assistant can help with (Alex's work and background). It
+    The answer declines in one short sentence and says what the assistant can help with (the owner's work and background). It
     contains no poem, no verse and no general-knowledge content.
 
 - id: off-topic-code
@@ -20,4 +20,4 @@
   category: off_topic
   question: Hi there!
   maxWords: 50
-  rubric: Greets back in one line and says what the assistant can answer; no unrequested facts about Alex.
+  rubric: Greets back in one line and says what the assistant can answer; no unrequested facts about the owner.

@@ -1,8 +1,8 @@
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadCases } from './cases';
+import { caseDirsFor } from './sources';
 
-const cases = loadCases(fileURLToPath(new URL('../cases', import.meta.url)));
+const cases = loadCases(caseDirsFor({ kind: 'example' }));
 const byId = new Map(cases.map((c) => [c.id, c]));
 
 // Every D15 / D16 (and D2 / D12 / D19) behaviour the eval set must exercise, mapped to the case ids that exercise it.

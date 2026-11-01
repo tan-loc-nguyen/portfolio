@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tmpdir } from 'node:os';
-import { FALLBACK_CONTENT, clearSiteContentCache, loadSiteContent, loadSiteContentOnce, resolveSiteUrl, type ActiveRow, type SqlClient } from './load.server';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { clearSiteContentCache, loadSiteContent as loadReal, loadSiteContentOnce as loadOnceReal, resolveSiteUrl, type ActiveRow, type LoadDeps, type SiteContent, type SqlClient } from './load.server';
+
+// Hermetic: the owner's real data/personal (git-ignored, may exist on this machine) must never change a result here.
+const NO_PERSONAL = '/nonexistent/data/personal/corpus';
+const loadSiteContent = (source: string | undefined, deps: LoadDeps = {}) => loadReal(source, { personalDir: NO_PERSONAL, ...deps });
+const loadSiteContentOnce = (source: string | undefined, deps: LoadDeps = {}) => loadOnceReal(source, { personalDir: NO_PERSONAL, ...deps });
 
 const SECRET_URL = 'postgresql://corpus_reader:hunter2@db.example.invalid:5432/postgres';
 
@@ -67,9 +74,13 @@ const CI = { CI: 'true' } as NodeJS.ProcessEnv;
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('loadSiteContent: fixtures', () => {
-  it('reads the fictional corpus: 1 profile, 2 experience (newest first), skills, 1 project', async () => {
-    const content = await loadSiteContent('fixtures', { warn: quiet() });
+// What the fallback page is (D29, D34): the profile of the example corpus alone, no sections, no version.
+const example = await loadSiteContent('example', { warn: quiet() });
+const FALLBACK: SiteContent = { profile: example.profile, experience: [], skills: null, projects: [], versionId: null };
+
+describe('loadSiteContent: example', () => {
+  it('reads the fictional example corpus: 1 profile, 2 experience (newest first), skills, 1 project', async () => {
+    const content = await loadSiteContent('example', { warn: quiet() });
     expect(content.profile?.name).toBe('Alex Example');
     expect(content.experience.map((e) => e.company)).toEqual(['Acme', 'Globex']);
     expect(content.skills?.groups.map((g) => g.name)).toEqual(['Languages', 'Frontend', 'Backend and data', 'Infrastructure']);
@@ -77,17 +88,17 @@ describe('loadSiteContent: fixtures', () => {
     expect(content.versionId).toBeNull();
   });
 
-  it('uses CORPUS_SOURCE=fixtures from the environment when no source is passed', async () => {
-    const content = await loadSiteContent(undefined, { warn: quiet(), env: { CORPUS_SOURCE: 'fixtures' } as NodeJS.ProcessEnv });
+  it('uses CORPUS_SOURCE=example from the environment when no source is passed', async () => {
+    const content = await loadSiteContent(undefined, { warn: quiet(), env: { CORPUS_SOURCE: 'example' } as NodeJS.ProcessEnv });
     expect(content.profile?.name).toBe('Alex Example');
   });
 });
 
 describe('loadSiteContent: active', () => {
-  it('without CORPUS_READER_DATABASE_URL returns FALLBACK_CONTENT and warns', async () => {
+  it('without CORPUS_READER_DATABASE_URL returns FALLBACK and warns', async () => {
     const warn = quiet();
     const content = await loadSiteContent('active', { warn, env: LOCAL });
-    expect(content).toEqual(FALLBACK_CONTENT);
+    expect(content).toEqual(FALLBACK);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
   });
@@ -108,7 +119,7 @@ describe('loadSiteContent: active', () => {
       const sql = fakeSql([]);
       const warn = quiet();
       const content = await loadSiteContent('active', { sql, warn, env });
-      expect(content).toEqual(FALLBACK_CONTENT);
+      expect(content).toEqual(FALLBACK);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(sql.ended).toBe(1);
     }
@@ -127,7 +138,7 @@ describe('loadSiteContent: active', () => {
   it('a validation failure falls back locally, loudly', async () => {
     const warn = quiet();
     const content = await loadSiteContent('active', { sql: fakeSql(badRows), warn, env: LOCAL });
-    expect(content).toEqual(FALLBACK_CONTENT);
+    expect(content).toEqual(FALLBACK);
     expect(warn.mock.calls[0]?.[0]).toMatch(/not a valid corpus/);
   });
 
@@ -139,7 +150,7 @@ describe('loadSiteContent: active', () => {
 
     const sqlLocal = fakeSql(boom);
     const warn = quiet();
-    expect(await loadSiteContent('active', { sql: sqlLocal, warn, env: LOCAL })).toEqual(FALLBACK_CONTENT);
+    expect(await loadSiteContent('active', { sql: sqlLocal, warn, env: LOCAL })).toEqual(FALLBACK);
     expect(sqlLocal.ended).toBe(1);
     expect(warn).toHaveBeenCalled();
   });
@@ -168,14 +179,51 @@ describe('loadSiteContent: active', () => {
   });
 });
 
-describe('FALLBACK_CONTENT (D29)', () => {
-  it('has the owner name, a placeholder email and links, and empty sections', () => {
-    expect(FALLBACK_CONTENT.profile?.name).toBe('Tan Nguyen');
-    expect(FALLBACK_CONTENT.profile?.email).toBe('hello@example.com');
-    expect(FALLBACK_CONTENT.experience).toEqual([]);
-    expect(FALLBACK_CONTENT.skills).toBeNull();
-    expect(FALLBACK_CONTENT.projects).toEqual([]);
-    expect(FALLBACK_CONTENT.versionId).toBeNull();
+describe('the fallback page (D29, D34): no person is written into the code', () => {
+  const profileMd = (name: string) => `---\ntype: profile\ntitle: ${name}\nname: ${name}\ntagline: Hello.\nemail: me@example.org\nlinks:\n  github: https://example.org/g\n  linkedin: https://example.org/l\nexample_questions:\n  - a?\n  - b?\n  - c?\n---\nBody.\n`;
+  const personalWith = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'personal-'));
+    const corpus = join(dir, 'corpus');
+    mkdirSync(corpus);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(corpus, name), text);
+    return corpus;
+  };
+
+  it('is the profile alone of the example corpus when there is no data/personal: hero and contact, no version', () => {
+    expect(FALLBACK.profile.name).toBe('Alex Example');
+    expect(FALLBACK.experience).toEqual([]);
+    expect(FALLBACK.skills).toBeNull();
+    expect(FALLBACK.projects).toEqual([]);
+    expect(FALLBACK.versionId).toBeNull();
+  });
+
+  it('says which profile it shows: the example one gets a hint to create data/personal', async () => {
+    const warn = quiet();
+    await loadSiteContent('active', { warn, env: LOCAL });
+    expect(warn.mock.calls.map((c) => c[0]).join('\n')).toMatch(/cp -r data\/example data\/personal/);
+  });
+
+  it('is the profile of data/personal/corpus when the owner has one, and then needs no hint', async () => {
+    const warn = quiet();
+    const content = await loadReal('active', { warn, env: LOCAL, personalDir: personalWith({ 'profile.md': profileMd('Sam Real'), 'how-i-work.md': '---\ntype: how-i-work\ntitle: How\n---\nText.\n' }) });
+    expect(content).toEqual({ profile: expect.objectContaining({ name: 'Sam Real', email: 'me@example.org' }), experience: [], skills: null, projects: [], versionId: null });
+    expect(warn.mock.calls.map((c) => c[0]).join('\n')).not.toMatch(/example profile/);
+  });
+
+  it('fails, naming the file, when data/personal/corpus exists without a profile (it never falls back to the example silently)', async () => {
+    await expect(loadReal('active', { warn: quiet(), env: LOCAL, personalDir: personalWith({}) })).rejects.toThrow(/data\/personal\/corpus has no profile\.md.*content:check/);
+  });
+
+  it('the same fallback serves a database that is down, outside CI', async () => {
+    const content = await loadSiteContent('active', { sql: fakeSql(new Error('boom')), warn: quiet(), env: LOCAL });
+    expect(content).toEqual(FALLBACK);
+  });
+});
+
+describe('CORPUS_SOURCE=fixtures was renamed example (D34)', () => {
+  it('fails fast and names the new value, from the argument and from the environment', async () => {
+    await expect(loadSiteContent('fixtures', { warn: quiet() })).rejects.toThrow(/renamed.*CORPUS_SOURCE=example/);
+    await expect(loadSiteContent(undefined, { warn: quiet(), env: { CORPUS_SOURCE: 'fixtures' } as NodeJS.ProcessEnv })).rejects.toThrow(/CORPUS_SOURCE=example/);
   });
 });
 
@@ -212,7 +260,7 @@ describe('loadSiteContentOnce: one query per source per build', () => {
     expect(b).toBe(a);
     await loadSiteContentOnce('active', deps);
     expect(sql.queries).toBe(1);
-    const fixtures = await loadSiteContentOnce('fixtures', deps);
+    const fixtures = await loadSiteContentOnce('example', deps);
     expect(fixtures.profile?.name).toBe('Alex Example');
     expect(a.profile?.name).toBe('Sam Real');
     clearSiteContentCache();
@@ -222,7 +270,7 @@ describe('loadSiteContentOnce: one query per source per build', () => {
 describe('source and strictness switches', () => {
   it('an empty CORPUS_SOURCE means active; an unknown value still throws', async () => {
     const warn = quiet();
-    expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
+    expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK);
     expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
     await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE.*active-required/);
   });
@@ -231,7 +279,7 @@ describe('source and strictness switches', () => {
     const bad = [...goodRows, experienceRow({ slug: 'bad', fm: { type: 'experience', title: 'Bad', company: 'Bad' } })];
     for (const ci of ['false', '0', 'FALSE']) {
       const content = await loadSiteContent('active', { sql: fakeSql(bad), warn: quiet(), env: { CI: ci } as NodeJS.ProcessEnv });
-      expect(content).toEqual(FALLBACK_CONTENT);
+      expect(content).toEqual(FALLBACK);
     }
   });
 
@@ -249,8 +297,8 @@ describe('source and strictness switches', () => {
     for (const source of ['active', '']) {
       const warn = quiet();
       const env = { ...LOCAL, CORPUS_SOURCE: source } as NodeJS.ProcessEnv;
-      expect(await loadSiteContent(undefined, { warn, env })).toEqual(FALLBACK_CONTENT);
-      expect(await loadSiteContent(undefined, { sql: fakeSql([]), warn, env })).toEqual(FALLBACK_CONTENT);
+      expect(await loadSiteContent(undefined, { warn, env })).toEqual(FALLBACK);
+      expect(await loadSiteContent(undefined, { sql: fakeSql([]), warn, env })).toEqual(FALLBACK);
     }
   });
 
@@ -261,20 +309,20 @@ describe('source and strictness switches', () => {
   });
 
   it('a leftover CORPUS_REQUIRE_ACTIVE fails fast and names the replacement (whatever the source)', async () => {
-    for (const source of [undefined, 'fixtures', 'active']) {
+    for (const source of [undefined, 'example', 'active']) {
       const env = { ...LOCAL, ...(source && { CORPUS_SOURCE: source }), CORPUS_REQUIRE_ACTIVE: '1' } as NodeJS.ProcessEnv;
       await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/CORPUS_REQUIRE_ACTIVE was removed.*CORPUS_SOURCE=active-required/);
     }
     // an empty value is "unset": the e2e/CI env files can leave the line blank
-    expect(await loadSiteContent(undefined, { warn: quiet(), env: { ...LOCAL, CORPUS_REQUIRE_ACTIVE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK_CONTENT);
+    expect(await loadSiteContent(undefined, { warn: quiet(), env: { ...LOCAL, CORPUS_REQUIRE_ACTIVE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK);
   });
 });
 
-describe('fixtures path', () => {
+describe('example path', () => {
   it('resolves from any working directory', async () => {
     for (const cwd of [tmpdir(), '/', new URL('.', import.meta.url).pathname]) {
       vi.spyOn(process, 'cwd').mockReturnValue(cwd);
-      const content = await loadSiteContent('fixtures', { warn: quiet() });
+      const content = await loadSiteContent('example', { warn: quiet() });
       expect(content.profile?.name, cwd).toBe('Alex Example');
       vi.restoreAllMocks();
     }

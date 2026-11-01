@@ -16,6 +16,7 @@ export default defineConfig(
       'docs/**',
       'corpus.local/**',
       '**/.react-router/**',
+      '**/generated/**',
       '**/playwright-report/**',
       '**/test-results/**',
     ],

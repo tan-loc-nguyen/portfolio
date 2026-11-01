@@ -3,7 +3,7 @@ import { Button } from '../ui/button';
 import { createGame, type Summary } from './controller';
 import { createDomHost } from './domHost';
 import { gameStore } from './entry/gameStore';
-import FACTS from './fun-facts.json';
+import FACTS from '../generated/fun-facts.json';
 import './game.css';
 
 const START_NOTICE = 'Game mode on, press Escape to exit';

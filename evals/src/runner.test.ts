@@ -8,7 +8,7 @@ import { runEvals } from './runner';
 import type { RunEvalsOptions } from './runner';
 
 const root = join(import.meta.dirname, '../..');
-const FIXTURE_DIR = join(root, 'evals/fixtures/corpus');
+const FIXTURE_DIR = join(root, 'data/example/corpus');
 const docs: CorpusDoc[] = ['experience-acme', 'experience-globex', 'how-i-work', 'profile', 'project-wishlists', 'skills'].map((slug) =>
   parseMarkdownDoc(`${slug}.md`, readFileSync(join(FIXTURE_DIR, `${slug}.md`), 'utf8')),
 );
@@ -73,7 +73,7 @@ const opts = (f: ReturnType<typeof fakeClient>, cases: EvalCase[], over: Partial
   cases,
   model: 'claude-haiku-5-5',
   repeats: 3,
-  contentHashOrFixture: 'fixtures:abc',
+  contentHashOrFixture: 'example:abc',
   today: '2026-11-17',
   ...over,
 });
@@ -234,7 +234,7 @@ describe('report', () => {
     const f = fakeClient();
     const r = await runEvals(opts(f, [c('zeta'), c('alpha'), c('mid')]));
     expect(r.model).toBe('claude-haiku-5-5');
-    expect(r.contentHashOrFixture).toBe('fixtures:abc');
+    expect(r.contentHashOrFixture).toBe('example:abc');
     expect(r.results.map((x) => `${x.id}#${x.run}`)).toEqual(['alpha#1', 'alpha#2', 'alpha#3', 'mid#1', 'mid#2', 'mid#3', 'zeta#1', 'zeta#2', 'zeta#3']);
     for (const x of r.results) expect(x).toMatchObject({ pass: true, failures: [] });
     expect(r.cases.map((x) => x.id)).toEqual(['alpha', 'mid', 'zeta']);

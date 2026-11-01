@@ -8,7 +8,7 @@ export type ProjectFm = Extract<Frontmatter, { type: 'project' }>;
 
 /** What the page renders (D21): the structured frontmatter of the active corpus version, nothing else. */
 export type SiteContent = {
-  profile: ProfileFm | null;
+  profile: ProfileFm;
   experience: ExperienceFm[];
   skills: SkillsFm | null;
   projects: ProjectFm[];

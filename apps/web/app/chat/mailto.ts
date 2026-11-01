@@ -1,7 +1,8 @@
 // The hand-off e-mail (D16): `mailto:` with a fixed subject and the visitor's last question in the body.
 import { LIMITS } from '@portfolio/shared';
+import { UI } from '../copy';
 
-export const MAILTO_SUBJECT = 'Question from your portfolio';
+export const MAILTO_SUBJECT = UI.handoff.mailtoSubject;
 
 /** Some mail clients and browsers drop or break a mailto URL beyond roughly 2000 characters; stay well below. */
 const MAX_ENCODED_BODY = 1400;

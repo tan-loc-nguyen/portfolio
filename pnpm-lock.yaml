@@ -193,6 +193,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@portfolio/content-tools':
+        specifier: workspace:*
+        version: link:../../tools/content
       '@portfolio/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -251,6 +254,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.8.0
         version: 1.8.0(zod@4.6.7)
+      '@portfolio/content-tools':
+        specifier: workspace:*
+        version: link:../tools/content
       '@portfolio/corpus-tools':
         specifier: workspace:*
         version: link:../tools/corpus
@@ -299,8 +305,27 @@ importers:
         specifier: 26.6.6
         version: 26.6.6
 
+  tools/content:
+    dependencies:
+      '@portfolio/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+
   tools/corpus:
     dependencies:
+      '@portfolio/content-tools':
+        specifier: workspace:*
+        version: link:../content
       '@portfolio/shared':
         specifier: workspace:*
         version: link:../../packages/shared

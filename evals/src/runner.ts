@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { GATE_REPEATS } from '@portfolio/corpus-tools/release';
 import { CHAT_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
 import type { ChatConfig } from '@portfolio/shared/chat';
-import { estimateTokens, worstCaseUsd } from '@portfolio/shared';
+import { estimateTokens, ownerName, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, HandoffReason, ModelId } from '@portfolio/shared';
 import { markCitations, tapStreams } from './answer';
 import { isCritical } from './cases';
@@ -20,7 +20,7 @@ export type RunEvalsOptions = {
   model: ModelId;
   /** Runs per case (D19: 3). Fewer is for smoke runs only; the pass rule scales (see `requiredRuns`). */
   repeats: number;
-  /** Label of what was tested: the corpus version's content_hash, or `fixtures:<sha256>`. */
+  /** Label of what was tested: the corpus version's content_hash, or `example:<sha256>` / `personal:<sha256>`. */
   contentHashOrFixture: string;
   /** How many cases the loaded case directory has before any `--only` filter. Default: `cases.length`. Fewer `cases` than this makes the report `partial`. */
   casesTotal?: number;
@@ -144,7 +144,7 @@ async function pool<T>(limit: number, items: T[], work: (item: T, index: number)
 /**
  * The D19 eval: every case `repeats` times through the real chat core (`runChatTurn`: no HTTP, limits or ledger), single
  * turn, with the fixed `today`. A run passes iff the turn finished, the code checks pass and the judge says no sentence
- * without a citation states a fact about Tan. The judge runs on every finished, non-empty answer, also when a code check
+ * without a citation states a fact about the owner. The judge runs on every finished, non-empty answer, also when a code check
  * already failed, so a report shows both signals. A critical case needs every run to pass, any other case two thirds.
  * Results are sorted by case id and run, whatever finishes first.
  */
@@ -162,6 +162,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const slugs = new Set(docs.map((d) => d.slug));
   for (const c of cases) for (const slug of c.withoutDocs ?? []) if (!slugs.has(slug)) throw new Error(`case "${c.id}": withoutDocs names "${slug}", which is not in the corpus`);
 
+  const name = ownerName(docs);
   const cfg: ChatConfig = { ...CHAT_CONFIG, model };
   const corpus = await countCorpusTokens(client, docs, cfg, today);
   // What a chat turn costs at most; charged for any turn whose price is unknown so the --max-cost guard never counts it as free.
@@ -243,16 +244,16 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
             const marked = markCitations(sink, caseDocs.length);
             let verdict;
             try {
-              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked);
+              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked, { name });
             } catch (error) {
               // an API error that is worth one retry (JudgeError carries the original error as `cause`; a bad reply has none)
               if (!(error instanceof JudgeError) || error.cause === undefined || !isTransientError(error.cause) || over()) throw error;
               await sleep(retryDelayMs);
-              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked);
+              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked, { name });
             }
             spent += verdict.costUsd;
             judgeReason = verdict.reason;
-            if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about Tan (${verdict.reason})`);
+            if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about ${name} (${verdict.reason})`);
           } catch (error) {
             if (error instanceof JudgeError) spent += error.costUsd;
             failures.push(`judge failed, the run fails closed (${error instanceof Error ? error.message : 'error'})`);

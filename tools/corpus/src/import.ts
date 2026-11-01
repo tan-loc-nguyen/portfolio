@@ -103,14 +103,14 @@ const PLACEHOLDER_EMAIL = /@(?:[a-z0-9-]+\.)*example\.(?:com|net|org)$/i;
 
 /**
  * D29: fixture (fictional) content must never be imported into a real database. Refuses a directory under
- * `evals/fixtures`, or any corpus whose profile email is on an example domain, unless the target is local.
+ * `data/example`, or any corpus whose profile email is on an example domain, unless the target is local.
  */
 export function assertImportAllowed(dir: string, docs: readonly CorpusDoc[], supabaseUrl: string | undefined): void {
   const reasons: string[] = [];
 
   const parts = resolve(dir).split(/[\\/]/);
-  if (parts.some((part, i) => part === 'evals' && parts[i + 1] === 'fixtures')) {
-    reasons.push('the directory is under evals/fixtures');
+  if (parts.some((part, i) => part === 'data' && parts[i + 1] === 'example')) {
+    reasons.push('the directory is under data/example');
   }
   for (const doc of docs) {
     if (doc.frontmatter.type === 'profile' && PLACEHOLDER_EMAIL.test(doc.frontmatter.email)) {

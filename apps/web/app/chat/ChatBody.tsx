@@ -48,7 +48,7 @@ export function ChatBody() {
         <div className="chat-retry">
           <p className="text-sm">{RETRY_HINT}</p>
           <Button onClick={chat.retry} disabled={streaming}>
-            Retry (uses one message)
+            {c.retryButton}
           </Button>
         </div>
       ) : null}
@@ -100,7 +100,7 @@ export function ChatBody() {
         ref={logRef}
         className="chat-log"
         role="region"
-        aria-label="Conversation"
+        aria-label={c.conversationLabel}
         aria-busy={streaming}
         data-chat-log=""
         tabIndex={0}
@@ -133,7 +133,7 @@ export function ChatBody() {
           ref={inputRef}
           data-chat-input=""
           aria-label={c.inputLabel}
-          placeholder={closed ? 'this chat has ended' : c.placeholder}
+          placeholder={closed ? c.placeholderEnded : c.placeholder}
           rows={2}
           maxLength={LIMITS.maxMessageChars}
           value={chat.draft}
@@ -145,7 +145,7 @@ export function ChatBody() {
           wrapperClassName="flex-1"
         />
         <Button type="submit" variant="primary" disabled={closed || streaming || !trimmed}>
-          ask
+          {c.send}
         </Button>
       </form>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">

@@ -12,7 +12,7 @@ import type { ChatEvent } from './types';
 type Raw = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
 type Result = Awaited<ReturnType<typeof run>>['result'];
 
-const FIXTURES = join(import.meta.dirname, '../../../../evals/fixtures/corpus');
+const FIXTURES = join(import.meta.dirname, '../../../../data/example/corpus');
 const docs: CorpusDoc[] = readdirSync(FIXTURES)
   .filter((f) => f.endsWith('.md'))
   .map((f) => parseMarkdownDoc(f, readFileSync(join(FIXTURES, f), 'utf8')));

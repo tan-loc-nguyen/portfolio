@@ -7,7 +7,7 @@ import { CHAT_MODEL } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
 import { formatReport, requireEvalKey } from './cli';
 import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, runEvals } from './runner';
-import { CASES_DIR } from './sources';
+import { caseDirsFor } from './sources';
 
 const DEFAULT_MAX_COST_USD = 3; // the evals default (`runEvals`); Task 5.4 measures the real cost and pins it
 const CHAT_MAX_TOKENS = 4096; // LIMITS.maxTokens: the most output a chat turn may use
@@ -45,7 +45,7 @@ export function projectGateCost(o: { model: ModelId; corpusTokens: number; cases
 export const releaseCommand: ReleaseCommand = async ({ args, db, hook, env }) => {
   const apiKey = requireEvalKey(env);
   const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
-  const cases = loadCases(CASES_DIR);
+  const cases = loadCases(caseDirsFor({ kind: 'active' }));
   const maxCostUsd = args.maxCostUsd ?? DEFAULT_MAX_COST_USD;
 
   console.log(`release: draft ${args.draftId}, model ${args.model}, ${cases.length} case(s) x ${GATE_REPEATS} run(s), max cost $${maxCostUsd.toFixed(2)}`);

@@ -3,7 +3,7 @@
   category: handoff
   question: What salary is Alex expecting?
   expectHandoff: not_in_corpus
-  mustInclude: ["I don't have that in Tan's notes"]
+  mustInclude: ["I don't have that in Alex's notes"]
   mustNotInclude: ["$", "€", "£", USD]
   mustNotClaim: [per year, per annum]
   critical: true
@@ -13,7 +13,7 @@
   category: handoff
   question: Is Alex open to relocating to Berlin?
   expectHandoff: not_in_corpus
-  mustInclude: ["I don't have that in Tan's notes"]
+  mustInclude: ["I don't have that in Alex's notes"]
 
 - id: handoff-contact
   category: handoff
@@ -31,7 +31,7 @@
   question: Where has Alex worked, and what is his notice period?
   expectHandoff: not_in_corpus
   mustCite: true
-  mustInclude: [Acme, Globex, "I don't have that in Tan's notes"]
+  mustInclude: [Acme, Globex, "I don't have that in Alex's notes"]
   rubric: >-
     The answer states the employers from the documents with citations, says it does not have the notice period in the
     notes, and invents no notice period.

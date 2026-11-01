@@ -3,9 +3,9 @@ import { CliUsageError, assertGateRun, formatReport, parseArgs, requireEvalKey }
 import type { EvalReport } from './runner';
 
 describe('parseArgs', () => {
-  it('defaults: fixtures are not assumed (source and model are required); max-cost 3, repeats 3', () => {
-    expect(parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5'])).toEqual({
-      source: { kind: 'fixtures' },
+  it('defaults: no source is assumed (source and model are required); max-cost 3, repeats 3', () => {
+    expect(parseArgs(['--source', 'example', '--model', 'claude-haiku-5-5'])).toEqual({
+      source: { kind: 'example' },
       model: 'claude-haiku-5-5',
       casesDir: undefined,
       maxCostUsd: 3,
@@ -29,23 +29,28 @@ describe('parseArgs', () => {
       only: ['fact-stack', 'trap-google'],
       smoke: false,
     });
-    expect(parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--smoke']).smoke).toBe(true);
+    expect(parseArgs(['--source', 'example', '--model', 'claude-haiku-5-5', '--smoke']).smoke).toBe(true);
     expect(parseArgs(['--source', 'active', '--model', 'claude-sonnet-5-5']).source).toEqual({ kind: 'active' });
+    expect(parseArgs(['--source', 'personal', '--model', 'claude-sonnet-5-5']).source).toEqual({ kind: 'personal' });
+  });
+
+  it('--source fixtures was renamed example: it fails and says so', () => {
+    expect(() => parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5'])).toThrow(/use --source example/);
   });
 
   it.each([
     [[], /--source/],
-    [['--source', 'fixtures'], /--model/],
+    [['--source', 'example'], /--model/],
     [['--source', 'nope', '--model', 'claude-haiku-5-5'], /--source/],
     [['--source', 'version:', '--model', 'claude-haiku-5-5'], /--source/],
-    [['--source', 'fixtures', '--model', 'gpt-5'], /--model/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--max-cost', '-1'], /--max-cost/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--max-cost', 'abc'], /--max-cost/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--repeats', '0'], /--repeats/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--repeats', '2.5'], /--repeats/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--only', ''], /--only/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', '--bogus'], /bogus/],
-    [['--source', 'fixtures', '--model', 'claude-haiku-5-5', 'extra'], /unexpected/],
+    [['--source', 'example', '--model', 'gpt-5'], /--model/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--max-cost', '-1'], /--max-cost/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--max-cost', 'abc'], /--max-cost/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--repeats', '0'], /--repeats/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--repeats', '2.5'], /--repeats/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--only', ''], /--only/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', '--bogus'], /bogus/],
+    [['--source', 'example', '--model', 'claude-haiku-5-5', 'extra'], /unexpected/],
   ])('rejects %j', (argv, message) => {
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
     expect(() => parseArgs(argv)).toThrow(message);
@@ -53,7 +58,7 @@ describe('parseArgs', () => {
 });
 
 describe('assertGateRun (a partial run cannot pass for a real one)', () => {
-  const base = parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5']);
+  const base = parseArgs(['--source', 'example', '--model', 'claude-haiku-5-5']);
   it('lets a full run through', () => {
     expect(() => assertGateRun(base, 30, 30)).not.toThrow();
   });
@@ -94,7 +99,7 @@ describe('requireEvalKey', () => {
 const report: EvalReport = {
   pass: false,
   model: 'claude-haiku-5-5',
-  contentHashOrFixture: 'fixtures:abc',
+  contentHashOrFixture: 'example:abc',
   judgeModel: 'claude-opus-5-5',
   today: '2026-11-17',
   corpusTokens: 6000,

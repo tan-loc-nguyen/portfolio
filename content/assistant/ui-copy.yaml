@@ -1,0 +1,64 @@
+# Text the site and the chat panel show. Placeholders: {{name}} is the owner's first name (from data/*/corpus/profile.md),
+# {{fullName}} the whole name, {{year}} the build year, {{days}} the chat retention and {{maxChars}} the message limit (both from
+# the limits in code), {{n}} and {{slug}} a source's number and document. Every key is required; an unknown key is an error.
+
+site:
+  contact: Email is the quickest way to reach {{name}}.
+  emptyProfile: The full profile is not published yet. For now, the links above are the best way to get in touch.
+  footer: © {{year}} {{fullName}}. The site code is MIT licensed; the writing, name and art are all rights reserved.
+
+header:
+  askLabel: Ask {{name}}'s assistant
+
+ask:
+  headingChat: Ask about {{name}}'s work
+  headingContact: Contact {{name}}
+  noChat: The chat assistant is not switched on for this site. The quickest way to reach {{name}} is by email.
+  prompt: ask anything about {{name}}'s work
+  cta: ask
+  expectation: Answers come only from {{name}}'s resume and project notes, with sources.
+  openLine: chat is open in the panel
+  goToChat: go to chat
+
+chat:
+  asideLabel: Chat with {{name}}'s assistant
+  closeLabel: Close chat
+  disclosure: Chats are kept for {{days}} days and unanswered questions are saved anonymously so {{name}} can improve this assistant.
+  empty: Ask anything about {{name}}'s experience, skills or projects.
+  inputLabel: Your question
+  placeholder: ask anything about {{name}}'s work
+  placeholderEnded: this chat has ended
+  conversationLabel: Conversation
+  send: ask
+  opening: Opening the chat…
+  loadFailed: The chat could not be loaded. Check your connection and try again, or reach {{name}} directly.
+  tryAgain: Try again
+  retryButton: Retry (uses one message)
+  retryHint: A retry counts as one of your messages.
+  youAsked: "You asked: "
+  assistantSaid: "Assistant: "
+  cutOff: This answer was cut off.
+  sourcesLabel: Sources
+  sourceLabel: "Source {{n}}: {{slug}}"
+  sourceQuote: "Source {{n}}, {{slug}}: "
+
+handoff:
+  lead: Reach {{name}} directly
+  email: Email {{name}}
+  copy: copy email
+  linkedin: LinkedIn
+  copied: Email address copied.
+  copyFailed: "Could not copy automatically. The address is selected: press Ctrl+C (Cmd+C on a Mac)."
+  mailtoSubject: Question from your portfolio
+
+notices:
+  nudge: For anything deeper, {{name}} is happy to chat directly.
+  sessionLimit: This chat has reached its limit. Please reach {{name}} directly.
+  spendCap: The chat has paused for now. Please reach {{name}} directly.
+  rateLimited: There have been too many questions from your network recently. Try again later, or reach {{name}} directly.
+  tooLong: That question is too long. Please keep it to {{maxChars}} characters or fewer.
+  empty: Type a question first.
+  busy: Still answering your last question…
+  unavailable: The assistant could not answer that just now. Please reach {{name}} directly.
+  unavailableRetry: The assistant could not answer that just now. You can try again, or reach {{name}} directly.
+  notReady: The assistant is not ready yet. Please try again later, or reach {{name}} directly.

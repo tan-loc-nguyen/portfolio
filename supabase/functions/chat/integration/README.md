@@ -48,4 +48,4 @@ idempotent teardown (`teardown.ts`) over whatever exists at that moment.
 
 Multi-turn evals: the release gate (D19) scores single-turn answers. A multi-turn case set (follow-ups that depend on history,
 second-turn citations, a handoff after a successful answer) would exercise what this suite only checks structurally (the
-byte-identical prefix). Add them to `evals/cases` when the single-turn gate is stable.
+byte-identical prefix). Add them to the eval cases (`content/assistant/checks` for generic ones, `data/example/checks` and `data/personal/checks` for corpus-specific ones) when the single-turn gate is stable.

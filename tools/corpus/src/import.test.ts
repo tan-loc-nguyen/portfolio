@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeCorpusDb } from './fake-db';
 import { CorpusImportError, assertImportAllowed, importCorpus, isLocalUrl } from './import';
 
-const FIXTURES = fileURLToPath(new URL('../../../evals/fixtures/corpus', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('../../../data/example/corpus', import.meta.url));
 
 let tmp: string;
 beforeEach(async () => {
@@ -147,9 +147,9 @@ describe('assertImportAllowed (fixtures never reach production, D29)', () => {
 
   it('refuses the fixtures directory against a non-local URL', async () => {
     const docs = await fixtureDocs();
-    expect(() => assertImportAllowed(FIXTURES, docs, PROD)).toThrow(/non-local.*evals\/fixtures/is);
-    expect(() => assertImportAllowed('evals/fixtures/corpus', [], PROD)).toThrow(/fixtures/i);
-    expect(() => assertImportAllowed('/x/evals/fixtures', [], PROD)).toThrow(/fixtures/i);
+    expect(() => assertImportAllowed(FIXTURES, docs, PROD)).toThrow(/non-local.*data\/example/is);
+    expect(() => assertImportAllowed('data/example/corpus', [], PROD)).toThrow(/data\/example/i);
+    expect(() => assertImportAllowed('/x/data/example', [], PROD)).toThrow(/data\/example/i);
   });
 
   it('refuses any directory whose profile email is on example.com, even when copied elsewhere', async () => {

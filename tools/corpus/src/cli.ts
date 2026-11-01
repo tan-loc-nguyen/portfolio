@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
+import { LAYOUT, PERSONAL_HINT, checkContent, corpusDir } from '@portfolio/content-tools';
 import { activateVersion } from './activate';
 import { createSupabaseCorpusDb } from './db';
 import { triggerDeployHook } from './deployHook';
@@ -11,7 +12,7 @@ import { RELEASE_COMMAND_URL, parseReleaseArgs } from './release';
 import type { ReleaseArgs, ReleaseCommand } from './release';
 
 const USAGE = `usage:
-  pnpm corpus import <dir> [--note "text"]
+  pnpm corpus import [<dir>] [--note "text"]   (no <dir>: data/personal/corpus)
   pnpm corpus export <versionId> <outDir>
   pnpm corpus release <draftId> [--model <id>] [--max-cost <usd>]   (full eval; on pass: ready -> active -> deploy hook; needs ANTHROPIC_EVAL_API_KEY)
   pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)`;
@@ -24,7 +25,7 @@ export class CliUsageError extends Error {
 }
 
 export type Command =
-  | { command: 'import'; dir: string; note: string }
+  | { command: 'import'; dir: string | null; note: string }
   | { command: 'export'; versionId: string; outDir: string }
   | { command: 'activate'; versionId: string }
   | ReleaseArgs;
@@ -42,8 +43,8 @@ export function parseArgs(argv: string[]): Command {
   if (command !== 'release' && (model !== undefined || maxCost !== undefined)) throw new CliUsageError('--model and --max-cost only apply to release');
 
   if (command === 'import') {
-    if (rest.length !== 1) throw new CliUsageError('import takes exactly one <dir>');
-    return { command, dir: rest[0] as string, note: note ?? '' };
+    if (rest.length > 1) throw new CliUsageError('import takes at most one <dir>');
+    return { command, dir: rest[0] ?? null, note: note ?? '' };
   }
   if (command === 'export') {
     if (note !== undefined) throw new CliUsageError('--note only applies to import');
@@ -66,6 +67,19 @@ export function parseArgs(argv: string[]): Command {
   throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
 }
 
+/** The directory `import` reads: the one given, else the owner's data/personal/corpus, which must exist. */
+export function resolveImportDir(dir: string | null, personal: string = corpusDir(LAYOUT.personal)): string {
+  if (dir !== null) return dir;
+  if (!existsSync(personal)) throw new Error(`no <dir> given and ${personal} does not exist. ${PERSONAL_HINT}`);
+  return personal;
+}
+
+/** The release gate needs the owner's whole data set: corpus and eval cases (D17, D34). Throws with every problem and its fix. */
+export function assertReleaseReady(layout: typeof LAYOUT = LAYOUT): void {
+  const { errors } = checkContent(layout, { data: 'personal', release: true });
+  if (errors.length > 0) throw new Error(`pnpm content:check --release failed (${errors.length} problem${errors.length === 1 ? '' : 's'}):\n${errors.map((e) => `  - ${e}`).join('\n')}`);
+}
+
 /** Reads the connection settings from the environment. Error messages name variables, never values. */
 export function readConfig(env: NodeJS.ProcessEnv): { url: string; serviceRoleKey: string } {
   const url = env['SUPABASE_URL'];
@@ -77,15 +91,17 @@ export function readConfig(env: NodeJS.ProcessEnv): { url: string; serviceRoleKe
 
 async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
+  if (args.command === 'release') assertReleaseReady();
+  const importDir = args.command === 'import' ? resolveImportDir(args.dir) : '';
   const config = readConfig(process.env);
   const db = createSupabaseCorpusDb(config.url, config.serviceRoleKey);
 
   if (args.command === 'import') {
-    const note = args.note || `imported from ${basename(resolve(args.dir))}`;
-    const { versionId, contentHash } = await importCorpus(args.dir, db, note, (docs) =>
-      assertImportAllowed(args.dir, docs, config.url),
+    const note = args.note || `imported from ${basename(resolve(importDir))}`;
+    const { versionId, contentHash } = await importCorpus(importDir, db, note, (docs) =>
+      assertImportAllowed(importDir, docs, config.url),
     );
-    console.log(`imported ${args.dir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
+    console.log(`imported ${importDir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
   } else if (args.command === 'release') {
     // The evals live in @portfolio/evals, which depends on this package: it is loaded only here, by file location,
     // so there is no package cycle. It reads ANTHROPIC_EVAL_API_KEY and refuses before touching the database without it.

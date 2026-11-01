@@ -1,4 +1,5 @@
 import type { ProfileFm } from '../content/types';
+import { UI } from '../copy';
 import { TextLink } from './ExternalLink';
 
 /** D6: name with blinking cursor, one-line summary, plain links. The ask section (Task 8.2) goes right after this. */
@@ -40,7 +41,7 @@ export function Hero({ profile, isEmpty }: { profile: ProfileFm; isEmpty: boolea
       </ul>
       {isEmpty ? (
         <p className="mt-10 max-w-[52ch] text-muted">
-          The full profile is not published yet. For now, the links above are the best way to get in touch.
+          {UI.site.emptyProfile}
         </p>
       ) : null}
     </section>

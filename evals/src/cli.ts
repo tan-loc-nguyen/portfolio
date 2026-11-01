@@ -7,12 +7,12 @@ import type { ModelId } from '@portfolio/shared';
 import { loadCases } from './cases';
 import { GATE_REPEATS, runEvals } from './runner';
 import type { EvalReport } from './runner';
-import { CASES_DIR, loadSource } from './sources';
+import { caseDirsFor, loadSource } from './sources';
 import type { SourceSpec } from './sources';
 
 const USAGE = `usage:
-  pnpm eval --source fixtures|active|version:<id> --model <claude-haiku-5-5|claude-sonnet-5-5|claude-opus-5-5>
-            [--cases <dir>] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>] [--smoke]
+  pnpm eval --source example|personal|active|version:<id> --model <claude-haiku-5-5|claude-sonnet-5-5|claude-opus-5-5>
+            [--cases <dir>, replaces the default case directories] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>] [--smoke]
   --only and --repeats below 3 make a partial run, which is refused unless --smoke is given; a smoke run is never valid for the release gate.`;
 
 export class CliUsageError extends Error {
@@ -36,11 +36,13 @@ export type Args = {
 const MODELS = Object.keys(PRICES) as ModelId[];
 
 function parseSource(value: string): SourceSpec {
-  if (value === 'fixtures') return { kind: 'fixtures' };
+  if (value === 'example') return { kind: 'example' };
+  if (value === 'personal') return { kind: 'personal' };
+  if (value === 'fixtures') throw new CliUsageError('--source fixtures was renamed: use --source example');
   if (value === 'active') return { kind: 'active' };
   const versionId = value.startsWith('version:') ? value.slice('version:'.length) : '';
   if (versionId !== '') return { kind: 'version', versionId };
-  throw new CliUsageError('--source must be fixtures, active or version:<id>');
+  throw new CliUsageError('--source must be example, personal, active or version:<id>');
 }
 
 export function parseArgs(argv: string[]): Args {
@@ -143,7 +145,7 @@ async function main(argv: string[]): Promise<void> {
   // Explicit key, no auth token and a fixed base URL: nothing from the environment (a test base URL, another key) can redirect or replace them.
   const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
 
-  const all = loadCases(args.casesDir ?? CASES_DIR);
+  const all = loadCases(args.casesDir ?? caseDirsFor(args.source));
   let cases = all;
   if (args.only !== undefined) {
     const unknown = args.only.filter((id) => !all.some((c) => c.id === id));

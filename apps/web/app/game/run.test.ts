@@ -13,7 +13,7 @@ import {
   tickEnding,
   type RunState,
 } from './run';
-import FACTS from './fun-facts.json';
+import FACTS from '../generated/fun-facts.json';
 
 /** mulberry32: a small seeded PRNG so the property tests are reproducible. */
 const seeded = (seed: number) => () => {

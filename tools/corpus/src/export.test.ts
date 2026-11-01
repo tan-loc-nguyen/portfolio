@@ -7,7 +7,7 @@ import { exportCorpus } from './export';
 import { FakeCorpusDb } from './fake-db';
 import { importCorpus } from './import';
 
-const FIXTURES = fileURLToPath(new URL('../../../evals/fixtures/corpus', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('../../../data/example/corpus', import.meta.url));
 
 let tmp: string;
 beforeEach(async () => {

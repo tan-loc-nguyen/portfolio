@@ -10,7 +10,9 @@
     "./node": "./src/node.ts"
   },
   "scripts": {
+    "pretest": "node --import tsx ../../tools/content/src/cli.ts build",
     "test": "vitest run",
+    "pretypecheck": "node --import tsx ../../tools/content/src/cli.ts build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

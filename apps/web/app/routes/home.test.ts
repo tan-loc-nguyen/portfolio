@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_CONTENT } from '../content/fallback';
 import { loadSiteContent } from '../content/load.server';
 import type { SiteContent } from '../content/types';
 import Home, { meta } from './home';
@@ -10,11 +9,17 @@ type Props = Parameters<typeof Home>[0];
 const render = (content: SiteContent, siteUrl: string | null = null) =>
   renderToStaticMarkup(createElement(Home, { loaderData: { content, siteUrl, year: 2026 } } as unknown as Props));
 
-describe('Home with FALLBACK_CONTENT (D29): hero and contact only', () => {
-  const html = render(FALLBACK_CONTENT);
+// No database and no data/personal here: the fallback page is built from the committed example profile.
+const fallback = (): Promise<SiteContent> =>
+  loadSiteContent('active', { warn: () => undefined, env: {} as NodeJS.ProcessEnv, personalDir: '/nonexistent/data/personal/corpus' });
+
+const fallbackContent = await fallback();
+
+describe('Home with the fallback content (D29): hero and contact only', () => {
+  const html = render(fallbackContent);
   it('renders the name, the links and the contact section', () => {
-    expect(html).toContain('Tan Nguyen');
-    expect(html).toContain('href="mailto:hello@example.com"');
+    expect(html).toContain('Alex Example');
+    expect(html).toContain('href="mailto:alex@example.com"');
     expect(html).toContain('href="/resume.pdf"');
     expect(html).toContain('id="top"');
     expect(html).toContain('id="contact"');
@@ -34,9 +39,9 @@ describe('Home with FALLBACK_CONTENT (D29): hero and contact only', () => {
   });
 });
 
-describe('Home with the fixture corpus', () => {
+describe('Home with the example corpus', () => {
   it('renders every section and every item anchor, newest experience first', async () => {
-    const html = render(await loadSiteContent('fixtures', { warn: () => undefined }));
+    const html = render(await loadSiteContent('example', { warn: () => undefined }));
     for (const id of ['top', 'experience', 'skills', 'projects', 'contact', 'experience-acme', 'experience-globex', 'project-wishlists'])
       expect(html).toContain(`id="${id}"`);
     expect(html.indexOf('experience-acme')).toBeLessThan(html.indexOf('experience-globex'));
@@ -48,12 +53,12 @@ describe('Home with the fixture corpus', () => {
 describe('meta()', () => {
   const run = (loaderData: Parameters<typeof meta>[0]['loaderData']) =>
     (meta as unknown as (a: { loaderData: typeof loaderData }) => Record<string, string>[])({ loaderData });
-  const content = { ...FALLBACK_CONTENT };
+  const content = fallbackContent;
 
   it('has title, description, Open Graph and Twitter tags', () => {
     const tags = run({ content, siteUrl: null, year: 2026 });
     const get = (key: string, value: string) => tags.find((t) => t[key] === value);
-    expect(tags.find((t) => 'title' in t)?.['title']).toContain('Tan Nguyen');
+    expect(tags.find((t) => 'title' in t)?.['title']).toContain('Alex Example');
     expect(get('name', 'description')?.['content']).toBeTruthy();
     for (const p of ['og:title', 'og:description', 'og:type']) expect(get('property', p)?.['content']).toBeTruthy();
     expect(get('name', 'twitter:card')?.['content']).toBe('summary');

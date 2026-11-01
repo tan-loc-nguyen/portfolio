@@ -1,5 +1,5 @@
 // `pnpm -F @portfolio/web game:measure` (Task 9.2): regenerates app/game/__fixtures__/layout-*.json from the REAL
-// prerendered page. Builds with the fictional fixture corpus (CORPUS_SOURCE=fixtures, same env as playwright.config.ts),
+// prerendered page. Builds with the fictional example corpus (CORPUS_SOURCE=example, same env as playwright.config.ts),
 // serves the build with `vite preview`, loads it in headless Chromium at 768/1024/1440 px wide (900 high, light theme,
 // reduced motion so the panel slide is instant) and records PAGE coordinates of everything the game needs:
 //  - the anchors (stable section ids, the footer, the idle slime button = the start), the content column,

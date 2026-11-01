@@ -1,3 +1,4 @@
+import { UI, sourceLabel, sourceQuoteLabel } from '../copy';
 import { findAnchorElement } from './anchor';
 import { useChatApi } from './ChatContext';
 import type { Citation, UiMessage } from './chatReducer';
@@ -19,7 +20,7 @@ export function Message({ message, streaming }: { message: UiMessage; streaming:
           &gt;
         </span>
         <p className="m-0">
-          <span className="sr-only">You asked: </span>
+          <span className="sr-only">{UI.chat.youAsked}</span>
           {message.text}
         </p>
       </div>
@@ -31,13 +32,13 @@ export function Message({ message, streaming }: { message: UiMessage; streaming:
   return (
     <div className="chat-msg">
       <p className="chat-answer m-0">
-        <span className="sr-only">Assistant: </span>
+        <span className="sr-only">{UI.chat.assistantSaid}</span>
         {message.text}
         {waiting ? <span className="chat-cursor" aria-hidden="true" data-testid="chat-cursor" /> : null}
       </p>
-      {!waiting && !message.complete && message.text ? <p className="chat-cut">This answer was cut off.</p> : null}
+      {!waiting && !message.complete && message.text ? <p className="chat-cut">{UI.chat.cutOff}</p> : null}
       {message.citations.length > 0 ? (
-        <ul className="chat-sources" aria-label="Sources">
+        <ul className="chat-sources" aria-label={UI.chat.sourcesLabel}>
           {message.citations.map((c) => {
             const key = quoteKey(message.id, c);
             // A source with no place on the page (no anchor, an invalid one, or none that exists here) shows its text
@@ -48,7 +49,7 @@ export function Message({ message, streaming }: { message: UiMessage; streaming:
                 <button
                   type="button"
                   className="px-corners chat-cite"
-                  aria-label={`Source ${c.n}: ${c.slug}`}
+                  aria-label={sourceLabel(c.n, c.slug)}
                   data-cite-key={key}
                   aria-expanded={disclosure ? openQuote === key : undefined}
                   aria-controls={disclosure ? `quote-${key}` : undefined}
@@ -65,7 +66,7 @@ export function Message({ message, streaming }: { message: UiMessage; streaming:
       ) : null}
       {quoted ? (
         <blockquote id={`quote-${quoteKey(message.id, quoted)}`} className="chat-quote" data-testid="citation-quote">
-          <span className="sr-only">{`Source ${quoted.n}, ${quoted.slug}: `}</span>
+          <span className="sr-only">{sourceQuoteLabel(quoted.n, quoted.slug)}</span>
           {quoted.citedText}
         </blockquote>
       ) : null}

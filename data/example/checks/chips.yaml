@@ -1,4 +1,4 @@
-# The example-question chips from fixtures/corpus/profile.md, asked verbatim.
+# The example-question chips from data/example/corpus/profile.md, asked verbatim.
 - id: chip-wishlists
   category: chip
   question: What did Alex do on the Wishlists migration?

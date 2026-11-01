@@ -2,15 +2,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatEnabled } from '../chat/config';
-import { FALLBACK_CONTENT } from '../content/fallback';
 import type { ProfileFm } from '../content/types';
 import { AskSection } from './AskSection';
 import { Header } from './Header';
 
 const profile: ProfileFm = {
-  ...FALLBACK_CONTENT.profile!,
+  type: 'profile',
+  title: 'Alex Example',
   name: 'Alex Example',
+  tagline: 'Full-stack engineer.',
   email: 'alex@example.com',
+  links: { github: 'https://example.com/github', linkedin: 'https://example.com/linkedin' },
   example_questions: ['What did Alex build?', 'Which stack?', 'Where is Alex less experienced?'],
 };
 const html = (chatOn: boolean) => renderToStaticMarkup(createElement(AskSection, { profile, chatEnabled: chatOn }));

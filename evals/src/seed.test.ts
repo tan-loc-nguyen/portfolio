@@ -1,14 +1,16 @@
-import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
+import { ownerName } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
-import { SYSTEM_PROMPT } from '@portfolio/shared/chat';
+import { systemPrompt } from '@portfolio/shared/chat';
+import { EXAMPLE_CORPUS_DIR, caseDirsFor } from './sources';
 import { GLOBAL_BANNED, findBanned, runCodeChecks } from './checks';
 import { loadCases, type EvalCase } from './cases';
 
-const CASES_DIR = fileURLToPath(new URL('../cases', import.meta.url));
-const CORPUS_DIR = fileURLToPath(new URL('../fixtures/corpus', import.meta.url));
+const CASE_DIRS = caseDirsFor({ kind: 'example' });
+const CORPUS_DIR = EXAMPLE_CORPUS_DIR;
 
-const cases = loadCases(CASES_DIR);
+const cases = loadCases(CASE_DIRS);
 const docs = await parseCorpusDir(CORPUS_DIR);
 const norm = (s: string) => s.normalize('NFC').toLowerCase().replace(/[‘’]/g, "'");
 // What a fact case may literally expect: any text of the fixture corpus (frontmatter values included), or the one sentence
@@ -16,9 +18,9 @@ const norm = (s: string) => s.normalize('NFC').toLowerCase().replace(/[‘’]/g
 const corpusText = norm(
   docs.map((d) => `${d.title}\n${JSON.stringify(d.frontmatter)}\n${d.body}`).join('\n'),
 );
-const promptText = norm(SYSTEM_PROMPT);
+const promptText = norm(systemPrompt(ownerName(docs)));
 
-describe('seed cases (evals/cases)', () => {
+describe('seed cases (content/assistant/checks + data/example/checks)', () => {
   it('load against the schema, with the D19 size (about 25-30 cases)', () => {
     expect(cases.length).toBeGreaterThanOrEqual(25);
     expect(cases.length).toBeLessThanOrEqual(30);

@@ -1,4 +1,5 @@
 import { firstName } from '../chat/copy';
+import { headerAskLabel } from '../copy';
 import { openStore } from '../chat/openStore';
 import { prefetchProps } from '../chat/prefetch';
 import { ThemeToggle } from '../theme/ThemeToggle';
@@ -14,7 +15,7 @@ export type NavItem = { href: string; label: string };
  * width; below 768px the links are only moved visually.
  */
 export function Header({ name, items, chatEnabled = false }: { name: string; items: NavItem[]; chatEnabled?: boolean }) {
-  const label = `Ask ${firstName(name)}'s assistant`;
+  const label = headerAskLabel(firstName(name));
   return (
     <header className="sticky top-0 z-10 border-b-2 border-line bg-bg">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8 md:h-14 md:flex-nowrap">

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-// Built with CORPUS_SOURCE=fixtures (playwright.config.ts): the fictional "Alex Example" corpus.
+// Built with CORPUS_SOURCE=example (playwright.config.ts): the fictional "Alex Example" corpus.
 const SECTIONS = ['top', 'experience', 'skills', 'projects', 'contact'];
 const ANCHORS = ['experience-acme', 'experience-globex', 'project-wishlists'];
 

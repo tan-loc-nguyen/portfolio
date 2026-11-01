@@ -1,4 +1,5 @@
 import type { ProfileFm } from '../content/types';
+import { contactLine } from '../copy';
 import { Button } from '../ui/button';
 import { TextLink } from './ExternalLink';
 import { GroundLine } from '../ui/ground-line';
@@ -10,7 +11,7 @@ export function Contact({ profile }: { profile: ProfileFm }) {
     <section id="contact" aria-labelledby="contact-title" className="ground-top py-14 sm:py-20">
       <GroundLine />
       <SectionHeading id="contact-title">contact</SectionHeading>
-      <p className="mt-6 max-w-[52ch]">Email is the quickest way to reach {first}.</p>
+      <p className="mt-6 max-w-[52ch]">{contactLine(first)}</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}
       <p className="m-0 mt-6">
         <Button href={`mailto:${profile.email}`} variant="primary" className="break-all">

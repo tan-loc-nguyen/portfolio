@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { handoffCopy } from '../copy';
 import { TextLink } from '../sections/ExternalLink';
 import { Button } from '../ui/button';
 import { buildMailto } from './mailto';
@@ -47,6 +48,7 @@ export function HandoffCard({
 }) {
   const [status, setStatus] = useState<CopyStatus>('idle');
   const addressRef = useRef<HTMLElement>(null);
+  const c = handoffCopy(first);
 
   async function copy() {
     setStatus(await copyText(email, addressRef.current));
@@ -54,22 +56,22 @@ export function HandoffCard({
 
   return (
     <div className="chat-card" data-testid="handoff-card">
-      <p className="chat-card-lead">{lead ?? `Reach ${first} directly`}</p>
+      <p className="chat-card-lead">{lead ?? c.lead}</p>
       <div className="chat-card-actions">
         <Button href={buildMailto(email, question)} variant="primary">
-          Email {first}
+          {c.email}
         </Button>
-        <Button onClick={copy}>copy email</Button>
+        <Button onClick={copy}>{c.copy}</Button>
         <TextLink href={linkedin} external>
-          LinkedIn
+          {c.linkedin}
         </TextLink>
       </div>
       <p className="chat-card-email">
         <code ref={addressRef}>{email}</code>
       </p>
       <p role="status" className="chat-card-status">
-        {status === 'copied' ? 'Email address copied.' : null}
-        {status === 'failed' ? 'Could not copy automatically. The address is selected: press Ctrl+C (Cmd+C on a Mac).' : null}
+        {status === 'copied' ? c.copied : null}
+        {status === 'failed' ? c.copyFailed : null}
       </p>
     </div>
   );

@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import { assertLoopbackHost, functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './dev/functionsDevProxy.ts';
+import { contentWatch } from './dev/contentWatch.ts';
 import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
 
 // Root .env.local via envDir; only VITE_* reaches the browser (D28).
@@ -34,6 +35,7 @@ export default defineConfig(({ command, isPreview }) => {
     plugins: [
       tailwindcss(),
       reactRouter(),
+      contentWatch(ROOT),
       {
         // sees CLI flags, so `--host` is visible
         name: 'functions-dev-proxy-host-guard',

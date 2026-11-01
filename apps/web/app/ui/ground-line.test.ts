@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_CONTENT } from '../content/fallback';
-import type { ExperienceFm, ProjectFm, SkillsFm } from '../content/types';
+import type { ExperienceFm, ProfileFm, ProjectFm, SkillsFm } from '../content/types';
 import { Contact } from '../sections/Contact';
 import { Experience } from '../sections/Experience';
 import { Footer } from '../sections/Footer';
@@ -30,7 +29,7 @@ describe('<GroundLine />', () => {
 });
 
 describe('every section that has a divider uses it, as its first child', () => {
-  const profile = { ...FALLBACK_CONTENT.profile!, name: 'Alex Example', email: 'alex@example.com' };
+  const profile = { type: 'profile', title: 'Alex Example', name: 'Alex Example', tagline: 'Engineer.', email: 'alex@example.com', links: { github: 'https://example.com/g', linkedin: 'https://example.com/l' }, example_questions: ['a', 'b', 'c'] } satisfies ProfileFm;
   const experience = [{ type: 'experience', title: 'Acme', company: 'Acme', role: 'Engineer', start: '2023-01', end: null, anchor: 'experience-acme', summary: 'Did things.' }] as unknown as ExperienceFm[];
   const skills = { type: 'skills', groups: [{ name: 'Languages', items: ['TypeScript'] }] } as unknown as SkillsFm;
   const projects = [{ type: 'project', title: 'Wishlists', anchor: 'project-wishlists', summary: 'A service.', tech: ['Node.js'], url: null, repo: null }] as unknown as ProjectFm[];

@@ -1,6 +1,6 @@
 // TEST ONLY: never run against a real project.
 //
-// Seeds the LOCAL Supabase stack with the fictional fixture corpus (evals/fixtures/corpus, "Alex Example") and makes it the
+// Seeds the LOCAL Supabase stack with the fictional fixture corpus (data/example/corpus, "Alex Example") and makes it the
 // active version, for the chat integration suite and `pnpm record:sse`.
 //
 // Why a script and not a SQL seed file: the corpus rows must carry the content hash the database computes, and the gate
@@ -54,7 +54,7 @@ export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string;
   // The child's environment is the scrubbed one plus exactly the loopback URL and the local key.
   const imported = await runCommand(
     process.execPath,
-    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'evals/fixtures/corpus', '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
+    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'data/example/corpus', '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
     { cwd: o.repoRoot, env: { ...scrubbedEnv(), SUPABASE_URL: o.apiUrl, SUPABASE_SERVICE_ROLE_KEY: o.serviceKey }, timeoutMs: 120_000 },
   );
   const versionId = /as draft version ([0-9a-f-]{36})/.exec(imported.stdout)?.[1];

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { CHAT_CONFIG, CHAT_MODEL, LIMITS, buildMessagesRequest, costUsd, estimateTokens, SYSTEM_PROMPT, worstCaseUsd } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, CHAT_MODEL, LIMITS, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
 import type { ChatEvent, StoredTurn } from '@portfolio/shared/chat';
 import { createHandler } from './handler.ts';
 import type { BeginTurnResult, Deps } from './handler.ts';
@@ -160,7 +160,7 @@ describe('a successful turn', () => {
     expect(priced([])).toBeLessThan(priced(history));
     expect(reservedAmount(db)).toBeGreaterThan(priced([]));
     // and more than the naive system prompt + document bodies + question estimate, doubled
-    const naive = SYSTEM_PROMPT + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
+    const naive = systemPrompt('Alex') + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
     expect(reservedAmount(db)).toBeGreaterThanOrEqual(worstCaseUsd(CHAT_MODEL, estimateTokens(naive) * 2, LIMITS.maxTokens));
   });
 
