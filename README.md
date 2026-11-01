@@ -24,13 +24,26 @@ Copy `.env.example` to `.env.local` and fill in values locally (see "Environment
 ### Testing
 
 ```sh
-pnpm test               # unit tests (and `pnpm env:check --template-only`); the integration suite is skipped
+pnpm test               # unit tests, `pnpm env:check --template-only` and `pnpm content:check --example`; the integration suite is skipped
 pnpm deno:check         # type-checks the Edge Function under Deno (needs Deno installed)
 pnpm test:integration   # chat function end to end on the local stack with a fake Anthropic server (~90 s)
 pnpm record:sse         # re-records apps/web/e2e/fixtures/*.sse from the real function (~25 s)
 ```
 
 `pnpm test:integration` and `pnpm record:sse` **wipe the local database** (`db:reset`), start the local stack if it is not running (and stop it again if they started it), and need no secrets and make no Anthropic calls. Details: `supabase/functions/chat/integration/README.md`.
+
+## Content
+
+Two folders hold everything that is text rather than code. `content/` is the app's text (the assistant's prompt, the site and chat copy, the game's fun facts): committed, optional to tweak, see [content/README.md](content/README.md). `data/` is about a person: your git-ignored `data/personal` (corpus and eval cases; start with `cp -r data/example data/personal`) and the committed fictional `data/example`, see [data/README.md](data/README.md).
+
+```sh
+pnpm content:build              # validate content/ and data/example, write the git-ignored generated/ modules
+pnpm content:check              # check data/personal (a missing or invalid file is listed with its fix)
+pnpm content:check --example    # check the committed example (run by `pnpm test`)
+pnpm content:check --release    # also require data/personal/checks (run by `pnpm corpus release`)
+```
+
+`dev`, `build`, `test`, `typecheck`, `deno:check`, `e2e`, `game:measure`, `eval` and `corpus` run `content:build` first (npm pre-hooks, in the root and in each package, so `pnpm -F ... <script>` works too); the dev server also rebuilds when a file in `content/` changes. **CI and deploy steps must run `pnpm content:build` first**: the Edge Function imports the generated prompt, and anything that calls a tool directly skips the hooks.
 
 ## Environment variables
 
@@ -57,7 +70,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `SITE_URL` | web build | no (optional) | unset | Vercel env (falls back to Vercel's host variables) |
 | `VITE_FUNCTIONS_URL` | web build, browser | public by design (optional) | unset; `LOCAL_API_URL` covers local dev | Vercel env: `https://<ref>.supabase.co/functions/v1` |
 | `VITE_FUNCTIONS_REGION` | web build, browser | public (optional) | unset | Vercel env: the database region, e.g. `eu-west-2` |
-| `CORPUS_SOURCE` | web build | no (optional) | `fixtures` | Vercel env: `active-required` (`active` before the first release) |
+| `CORPUS_SOURCE` | web build | no (optional) | `example` | Vercel env: `active-required` (`active` before the first release) |
 | `CORPUS_READER_DATABASE_URL` | web build + ops tools | secret (optional) | the local db URL (below) | Vercel env and GitHub Actions secrets |
 | `ANTHROPIC_EVAL_API_KEY` | ops tools (`pnpm eval`, `pnpm corpus release`) | secret | your own key | GitHub Actions secret |
 | `SUPABASE_URL` | ops tools | no | local API URL | GitHub Actions secret |
@@ -72,23 +85,23 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 
 ## Web app (`apps/web`)
 
-React Router 8 in framework mode, prerendered to static HTML at build time (`ssr: false`, `prerender: ['/']`), Vite, Tailwind v4. The page is built from the corpus: the build-time loader (`app/content/load.server.ts`) reads either the fictional fixture corpus or the active corpus version, so the page and the chat bot show the same version.
+React Router 8 in framework mode, prerendered to static HTML at build time (`ssr: false`, `prerender: ['/']`), Vite, Tailwind v4. The page is built from the corpus: the build-time loader (`app/content/load.server.ts`) reads either the fictional example corpus (`data/example/corpus`) or the active corpus version, so the page and the chat bot show the same version. The site's text (`content/assistant/ui-copy.yaml`) and the game's fun facts are read from the generated modules of `pnpm content:build` (see Content).
 
 ```sh
-pnpm -F @portfolio/web dev                                   # dev server; without a database use the fixtures:
-CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev            # (or put CORPUS_SOURCE=fixtures in the root .env.local)
-CORPUS_SOURCE=fixtures pnpm -F @portfolio/web build          # prerendered site in apps/web/build/client
+pnpm -F @portfolio/web dev                                   # dev server; without a database use the example corpus:
+CORPUS_SOURCE=example pnpm -F @portfolio/web dev             # (or put CORPUS_SOURCE=example in the root .env.local)
+CORPUS_SOURCE=example pnpm -F @portfolio/web build           # prerendered site in apps/web/build/client
 pnpm -F @portfolio/web preview                               # serve that build
 pnpm -F @portfolio/web size                                  # gzipped initial JS of index.html vs the 130 KB budget (after a build)
-pnpm -F @portfolio/web game:measure                          # regenerate the game's layout fixtures from the built fixtures page (game:measure:check: fail when stale)
+pnpm -F @portfolio/web game:measure                          # regenerate the game's layout fixtures from the built example page (game:measure:check: fail when stale)
 pnpm -F @portfolio/web game:report [--strict]                # the game's gap report (below)
 pnpm exec playwright install chromium                        # once (from apps/web, or `pnpm -F @portfolio/web exec ...`)
-pnpm e2e                                                     # builds with CORPUS_SOURCE=fixtures, serves it, runs Playwright + axe
+pnpm e2e                                                     # builds with CORPUS_SOURCE=example, serves it, runs Playwright + axe
 ```
 
-The slime game (D33) uses the page itself as its level: every visible element is a platform at its ink bounds, and one collectible per content section floats about one jump above a platform near the top of that section (placed at runtime from the measured page, id `<section>:0`). Nothing is drawn for platforms, and the automatic stepping stones (`ensureClimbable`) are **off** (`createGame(..., { autoStones: true })` turns them on). `pnpm -F @portfolio/web game:report` is the tool for designing stones once the content is final: it builds the fixtures page (or, with `--url <served page>`, uses one that is already served), loads it at 768, 1024 and 1440 px (and 1024/1440 with the chat panel open), builds the game's world from each measurement exactly as the game does, and prints (a) the platform count, (b) every empty space where climbing back is impossible (a platform with nothing within 0.8 jump heights above it: section id, element text, page y, the rise to the nearest platform above), and (c) every collectible with whether real jump physics can reach it from the start. It exits 0 (informational); with `--strict` it exits 1 when any collectible is unreachable. The logic is `app/game/gapReport.ts` (pure, unit tested).
+The slime game (D33) uses the page itself as its level: every visible element is a platform at its ink bounds, and one collectible per content section floats about one jump above a platform near the top of that section (placed at runtime from the measured page, id `<section>:0`). Nothing is drawn for platforms, and the automatic stepping stones (`ensureClimbable`) are **off** (`createGame(..., { autoStones: true })` turns them on). `pnpm -F @portfolio/web game:report` is the tool for designing stones once the content is final: it builds the example page (or, with `--url <served page>`, uses one that is already served), loads it at 768, 1024 and 1440 px (and 1024/1440 with the chat panel open), builds the game's world from each measurement exactly as the game does, and prints (a) the platform count, (b) every empty space where climbing back is impossible (a platform with nothing within 0.8 jump heights above it: section id, element text, page y, the rise to the nearest platform above), and (c) every collectible with whether real jump physics can reach it from the start. It exits 0 (informational); with `--strict` it exits 1 when any collectible is unreachable. The logic is `app/game/gapReport.ts` (pure, unit tested).
 
-- `CORPUS_SOURCE`: `fixtures`, `active` (no URL or version builds the fallback page with a warning) or `active-required` (that fails the build; use on Vercel production after the first release). Empty means `active`. `CORPUS_REQUIRE_ACTIVE` is gone and fails fast. A database error or invalid corpus fails the build on `CI`/`VERCEL` or `active-required`.
+- `CORPUS_SOURCE`: `example` (`data/example/corpus`; `fixtures` was renamed and fails fast), `active` (no URL or version builds the fallback page with a warning: the profile of `data/personal/corpus` if it exists, else of the example) or `active-required` (that fails the build; use on Vercel production after the first release). Empty means `active`. `CORPUS_REQUIRE_ACTIVE` is gone and fails fast. A database error or invalid corpus fails the build on `CI`/`VERCEL` or `active-required`.
 - The page content is read once per build (the loader result is memoised), so the prerendered HTML and its `.data` file always come from the same corpus version.
 - The web app reads the root `.env.local` (`envDir`); only `VITE_*` reaches the browser. The loader takes `CORPUS_SOURCE`, `CORPUS_READER_DATABASE_URL` and `SITE_URL` from it by name (`apps/web/dev/rootEnv.ts`); process env wins.
 - `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
@@ -98,7 +111,7 @@ The slime game (D33) uses the page itself as its level: every visible element is
 **UI primitives and the `/__ui` showcase.** `app/ui/` holds the pixel-style primitives (`Button`, `Chip`, `Input`/`Textarea`, `Sheet`; styling in `app/ui/pixel.css`, config for the shadcn CLI in `components.json`). The `Sheet` is the only module that imports the dialog library (Radix); the prerendered page never imports it, so the chat UI loads it lazily on first open. `/__ui` shows every primitive in every state and is a **test route**: it exists only when `UI_SHOWCASE=1`.
 
 ```sh
-UI_SHOWCASE=1 CORPUS_SOURCE=fixtures pnpm -F @portfolio/web dev   # open http://localhost:5173/__ui
+UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://localhost:5173/__ui
 ```
 
 `pnpm e2e` builds twice (fake `VITE_FUNCTIONS_URL`, answered with `page.route`): the production site (`build/`, port 4173, everything except `e2e/ui.spec.ts` and `e2e/chat-dev.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, written to `build-showcase/`, port 4174, only `e2e/ui.spec.ts`), then starts the `react-router dev` server on port 4175 (**React StrictMode on**, same fake functions URL, project `dev`, only `e2e/chat-dev.spec.ts`: a chip click and a typed question each send exactly one request and finish; StrictMode double effects do not exist in a production build, so only this project can see that class of bug). The production build is asserted to contain no `/__ui` page and no showcase code, and its dialog library only inside the lazy chat chunk. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
@@ -166,7 +179,7 @@ Real function, real Anthropic key (**paid calls**), local database, web app in d
 
 1. `cp .env.example .env.local`; set `ANTHROPIC_API_KEY`, `IP_HASH_SALT` and `LOCAL_API_URL` (`API_URL` of `pnpm supabase status --env`).
 2. `pnpm env:sync`
-3. `pnpm db:start`, then `pnpm db:seed-local` (fixture corpus; for the real one use `pnpm corpus import`).
+3. `pnpm db:start`, then `pnpm db:seed-local` (the example corpus, `data/example/corpus`; for your own use `pnpm corpus import`, which reads `data/personal/corpus`).
 4. `pnpm supabase functions serve chat`
 5. `pnpm -F @portfolio/web dev`, open http://localhost:5173.
 
@@ -182,5 +195,5 @@ Real function, real Anthropic key (**paid calls**), local database, web app in d
 6. `x-sb-edge-region` shows the database's region with `forceFunctionRegion`, and a stream longer than a minute is not cut by the gateway.
 7. After deploying with secrets, a POST from an allowed origin must return an SSE stream (`text/event-stream`), not `503 {"error":"server_misconfigured"}`: that proves the environment is valid AND the code bundled.
 
-**Bundling check (the function imports `@portfolio/shared/chat` from outside `supabase/functions/`).** Before the real deploy, deploy `chat` to a scratch project that has NO secrets set. The expected answer to any request is `503 {"error":"server_misconfigured"}` with a `chat.startup_error` log: it proves the whole module graph, including `@portfolio/shared/chat`, bundled and loaded. A `BOOT_ERROR`, `LOAD_FUNCTION_ERROR` or import error in the function logs means the bundle is broken. Also check the bundled size is under the 20 MB function limit (the deploy output / dashboard shows it). If the CLI cannot bundle the out-of-folder import, fall back to one of: (a) vendor the shared chat code under `supabase/functions/_shared/chat/` with a copy script and a CI step that fails when the copy differs from `packages/shared/src`, pointing `deno.json` at the copy; or (b) pre-bundle the function with `deno bundle` and deploy the single file.
+**Bundling check (the function imports `@portfolio/shared/chat` from outside `supabase/functions/`, and that imports the generated prompt `packages/shared/src/generated/prompt.ts`, which is git-ignored: run `pnpm content:build` before every deploy, and in CI before the deploy step).** Before the real deploy, deploy `chat` to a scratch project that has NO secrets set. The expected answer to any request is `503 {"error":"server_misconfigured"}` with a `chat.startup_error` log: it proves the whole module graph, including `@portfolio/shared/chat` and the generated prompt, bundled and loaded (a missing generated file shows up as an import error). A `BOOT_ERROR`, `LOAD_FUNCTION_ERROR` or import error in the function logs means the bundle is broken. Also check the bundled size is under the 20 MB function limit (the deploy output / dashboard shows it). If the CLI cannot bundle the out-of-folder import, fall back to one of: (a) vendor the shared chat code under `supabase/functions/_shared/chat/` with a copy script (it must include `generated/prompt.ts`, so run `pnpm content:build` before copying) and a CI step that fails when the copy differs from `packages/shared/src`, pointing `deno.json` at the copy; or (b) pre-bundle the function with `deno bundle` and deploy the single file.
 

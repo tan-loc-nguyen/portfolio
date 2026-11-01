@@ -1,0 +1,23 @@
+# content/
+
+The app's own text: how the assistant behaves, what the site and chat panel say, the game's fun facts. Committed, the same for everyone who clones the repo, and optional to tweak. Plain text only (md, yaml, json): no code lives here (`pnpm content:check` fails on a `.ts`, `.js`, `.sh` ... file).
+
+Text about a person is not here: that is `data/` (see `data/README.md`).
+
+| File | Required? | Needed when |
+| --- | --- | --- |
+| `assistant/system-prompt.md` | yes (committed) | the chat function, evals, `pnpm test`. `{{name}}` is the owner's first name, read from the active corpus's `profile.md` when the chat runs; no other placeholder is allowed. |
+| `assistant/ui-copy.yaml` | yes (committed) | the site build. Every key is required and an unknown key is an error; each string may only use the `{{placeholders}}` listed at the top of the file. |
+| `assistant/checks/*.yaml` | yes, at least one file (committed) | evals and `pnpm corpus release`. Generic eval cases (attacks, off-topic, greetings) that work for any corpus; cases that name a fact of one corpus go in `data/<set>/checks/`. |
+| `game/fun-facts.json` | yes (committed) | the site build (the slime game). At least 25 short facts that are not about the owner. |
+| `game/fun-facts.sources.md` | yes (committed) | `pnpm content:check`: one numbered source line with a URL per fact, same order. Nothing imports it. |
+
+## How it reaches the app
+
+`pnpm content:build` validates these files and writes git-ignored modules: `packages/shared/src/generated/prompt.ts` (the prompt template, for the Edge Function and the evals) and `apps/web/app/generated/ui-copy.json` and `fun-facts.json` (for the site). `pnpm dev`, `build`, `test`, `typecheck`, `deno:check`, `e2e` and the other scripts run it first, and the dev server rebuilds when a file here changes. **CI and deploy steps must run `pnpm content:build` first** (tools called directly, such as the function deploy, do not run the pre-hooks).
+
+An edit to the prompt or to the generic checks changes the assistant: the CI eval run covers it (it triggers on `content/**`); `pnpm corpus release` records only the corpus hash, so a prompt edit is not hash-gated.
+
+```sh
+pnpm content:check --example   # content/ and data/example (what `pnpm test` runs)
+```
