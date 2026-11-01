@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { checkLocal, checkTemplate, listKeys, liveLookingSecretLines, runCheck } from './check.ts';
 import { fakeRepo, template } from './testkit.ts';
 
-const VARS = '# A_VAR (optional, public): a.\n# A_VAR=1\n# B_VAR (optional, secret): b.\n# B_VAR=placeholder\n';
+const VARS = '# A_VAR=\n# B_VAR=\n';
 const repo = (files: Record<string, string> = {}) =>
   fakeRepo({ '.env.example': template({ 'web-build': VARS }), 'src/a.ts': "export const a = process.env['A_VAR'] ?? process.env.B_VAR;", ...files });
 
@@ -55,9 +55,9 @@ describe('checkTemplate', () => {
     expect(checkTemplate(repo(files)).errors).toEqual(['B_VAR is in .env.example but no code uses it (remove it)']);
   });
 
-  it('reports a blank assignment of the template', () => {
-    const root = fakeRepo({ '.env.example': template({ 'web-build': '# A_VAR (optional, public): a.\nA_VAR=\n' }), 'src/a.ts': "process.env['A_VAR'];" });
-    expect(checkTemplate(root).errors.join('\n')).toMatch(/blank assignment 'A_VAR='/);
+  it('accepts blank assignments in the template', () => {
+    const root = fakeRepo({ '.env.example': template({ 'web-build': 'A_VAR=\n# B_VAR=\n' }), 'src/a.ts': "process.env['A_VAR']; process.env['B_VAR'];" });
+    expect(checkTemplate(root).errors).toEqual([]);
   });
 });
 
@@ -158,16 +158,14 @@ describe('checkLocal: output hygiene and browser exposure', () => {
 describe('checkTemplate: secrets and browser names', () => {
   const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR']; process.env['VITE_PUBLIC'];" });
 
-  it('rejects a VITE_-prefixed variable that is marked secret or has a secret-looking name', () => {
-    const marked = checkTemplate(tpl('# VITE_PUBLIC (optional, secret): x.\n# VITE_PUBLIC=x\n# A_VAR (optional, public): a.\n# A_VAR=1\n'));
-    expect(marked.errors.join('\n')).toMatch(/VITE_PUBLIC is VITE_-prefixed \(EXPOSED to the browser\) but marked secret/);
-    const named = checkTemplate(tpl('# VITE_API_KEY (optional, public): x.\n# VITE_API_KEY=x\n# A_VAR (optional, public): a.\n# A_VAR=1\n'));
-    expect(named.errors.join('\n')).toMatch(/VITE_API_KEY is VITE_-prefixed/);
+  it('rejects a secret-looking VITE_ name', () => {
+    expect(checkTemplate(tpl('# VITE_API_KEY=\n# A_VAR=\n')).errors.join('\n')).toMatch(/VITE_API_KEY is VITE_-prefixed/);
   });
 
-  it('rejects a LIVE assignment of a secret-marked variable', () => {
-    const { errors } = checkTemplate(tpl('# A_VAR (optional, secret): a.\nA_VAR=placeholder\n'));
-    expect(errors.join('\n')).toMatch(/A_VAR is a secret with a LIVE assignment/);
+  it('rejects a value on a secret-looking name, by name only', () => {
+    const { errors } = checkTemplate(tpl('# A_VAR=\nB_API_KEY=SENTINEL\n'));
+    expect(errors.join('\n')).toMatch(/B_API_KEY must stay blank/);
+    expect(errors.join('\n')).not.toContain('SENTINEL');
   });
 
   it.each([
@@ -176,7 +174,7 @@ describe('checkTemplate: secrets and browser names', () => {
     'sb_secret_AbCdEfGhIjKlMnOp',
     'postgresql://corpus_reader:Sup3rS3cret@db.example.supabase.co:5432/postgres',
   ])('flags a real-looking secret pasted into the template (%s...) by line number only', (value) => {
-    const root = fakeRepo({ '.env.example': template({ 'web-build': `# A_VAR (optional, secret): a.\n# A_VAR=${value}\n` }), 'src/a.ts': "process.env['A_VAR'];" });
+    const root = fakeRepo({ '.env.example': template({ 'web-build': `# A_VAR=${value}\n` }), 'src/a.ts': "process.env['A_VAR'];" });
     const { errors } = checkTemplate(root);
     const hit = errors.find((e) => e.includes('looks like a real secret'));
     expect(hit).toBeDefined();

@@ -47,7 +47,7 @@ pnpm content:check --release    # also require data/personal/checks (run by `pnp
 
 ## Environment variables
 
-`.env.example` (committed) is the template, organised by consumer; copy it to the root `.env.local` (git-ignored). Production function secrets live in `.env.prod.local`.
+`.env.example` (committed) lists the variables in `==== SECTION ====` blocks per consumer: live `NAME=` lines are required, `# NAME=` lines optional, blank is fine (the function treats an empty `ANTHROPIC_BASE_URL` as unset). Copy it to the root `.env.local` (git-ignored); the table below says what each value is. Production function secrets live in `.env.prod.local`.
 
 ```sh
 cp .env.example .env.local

@@ -12,19 +12,17 @@ export function fakeRepo(files: Record<string, string>): string {
   return root;
 }
 
-const SECTIONS = ['function-runtime', 'web-build', 'ops-tools', 'local-dev', 'ci-only'];
+const TITLES: Record<string, string> = {
+  'function-runtime': 'FUNCTION RUNTIME', 'web-build': 'WEB BUILD', 'ops-tools': 'OPS TOOLS', 'local-dev': 'LOCAL DEV ONLY', 'ci-only': 'CI ONLY',
+};
 
-/** A valid template: every section present; `extra[section]` adds lines to it. */
+/** A valid template: every section present; `extra[id]` adds lines to it. */
 export function template(extra: Record<string, string> = {}): string {
-  return SECTIONS.map((id) => `# [[section: ${id}]]\n# ${id} header\n${extra[id] ?? ''}`).join('\n');
+  return Object.entries(TITLES).map(([id, title]) => `==== ${title} ====\n# comment\n${extra[id] ?? ''}`).join('\n');
 }
 
-export const FN_VARS = `# SECRET_KEY (required, secret): the key.
-# SECRET_KEY=placeholder-key
-# SALT (required, secret): the salt.
-# SALT=placeholder-salt
-# ORIGINS_LIST (required, public): origins.
+export const FN_VARS = `SECRET_KEY=
+SALT=
 ORIGINS_LIST=http://localhost:5173
-# PATTERN (optional, public): pattern.
-# PATTERN=^x$
+# PATTERN=
 `;

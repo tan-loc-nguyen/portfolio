@@ -7,8 +7,8 @@ import { FN_VARS, fakeRepo, template } from './testkit.ts';
 
 const TEMPLATE = template({
   'function-runtime': FN_VARS,
-  'web-build': '# WEB_ONLY (optional, public): w.\n# WEB_ONLY=1\n',
-  'ops-tools': '# OPS_SECRET (optional, secret): o.\n# OPS_SECRET=x\n',
+  'web-build': '# WEB_ONLY=\n',
+  'ops-tools': '# OPS_SECRET=\n',
 });
 const GOOD_LOCAL = ['SECRET_KEY=sk-FUNCTION-SECRET', 'SALT=salt-value-0123456789', 'ORIGINS_LIST=http://localhost:5173', 'WEB_ONLY=web', 'OPS_SECRET=sk-OPS-SECRET', 'UNKNOWN=zzz'].join('\n');
 const repo = (local: string | null = GOOD_LOCAL) => fakeRepo({ '.env.example': TEMPLATE, ...(local !== null && { '.env.local': local }) });
@@ -130,11 +130,8 @@ describe('describeFunctionEnv (--print function)', () => {
 
 describe('syncFunctionEnv --target prod (separate source, separate output)', () => {
   const PTEMPLATE = template({
-    'function-runtime': `# SECRET_KEY (required, secret): k.
-# SECRET_KEY=x
-# IP_HASH_SALT (required, secret): s.
-# IP_HASH_SALT=x
-# ALLOWED_ORIGINS (required, public): o.
+    'function-runtime': `SECRET_KEY=
+IP_HASH_SALT=
 ALLOWED_ORIGINS=http://localhost:5173
 `,
   });

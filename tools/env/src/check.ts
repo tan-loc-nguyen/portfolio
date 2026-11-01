@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLATFORM_PROVIDED, REMOVED_NAMES, TOOLING_ONLY } from './names.ts';
 import { mentions, scanUsage, sourceFiles } from './scan.ts';
-import { BROWSER_PREFIX, browserNameProblem, parseTemplate, type Template } from './template.ts';
+import { BROWSER_PREFIX, browserNameProblem, parseTemplate, SECRET_LOOKING_NAME, type Template } from './template.ts';
 
 export type CheckResult = { errors: string[]; warnings: string[] };
 
@@ -27,6 +27,9 @@ export function checkTemplate(root: string): CheckResult {
   const errors: string[] = [];
   const template = readTemplate(root);
   errors.push(...template.problems.map((p) => `.env.example: ${p}`));
+  for (const v of template.vars) {
+    if (SECRET_LOOKING_NAME.test(v.name) && v.value.trim() !== '') errors.push(`.env.example: line ${v.line}: ${v.name} must stay blank (a secret-looking name holds a value)`);
+  }
   for (const line of liveLookingSecretLines(readFileSync(join(root, '.env.example'), 'utf8'))) {
     errors.push(`.env.example: line ${line} looks like a real secret (key, token or URL with a password): use an obvious placeholder`);
   }
