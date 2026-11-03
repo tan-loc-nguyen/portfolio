@@ -1,8 +1,13 @@
 // @ts-check
 import js from '@eslint/js';
+import { builtinModules } from 'node:module';
 import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+
+// Node built-ins by their bare names too (`fs`, `path/posix`), not only `node:*`.
+const NODE_ROOTS = [...new Set(builtinModules.filter((name) => !name.startsWith('_')).map((name) => name.split('/')[0]))];
+const NODE_BUILTINS = NODE_ROOTS.flatMap((name) => [name, `${name}/*`]);
 
 export default defineConfig(
   {
@@ -33,11 +38,13 @@ export default defineConfig(
     ignores: ['packages/shared/src/node.ts', 'packages/shared/src/corpus/parse-dir.ts', '**/*.test.ts'],
     rules: {
       'no-restricted-imports': 'off',
+      // the same ban for a dynamic import('node:fs') / import('fs'), which the import rule does not see
+      'no-restricted-syntax': ['error', { selector: `ImportExpression[source.value=/^(node:|(?:${NODE_ROOTS.join('|')})(\\/|$))/]`, message: 'Node-only import: keep it in a node-only file (src/node.ts, parse-dir.ts).' }],
       '@typescript-eslint/no-restricted-imports': [
         'error',
         {
           patterns: [
-            { group: ['node:*'], message: 'Node-only import: keep it in a node-only file (src/node.ts, parse-dir.ts).' },
+            { group: ['node:*', ...NODE_BUILTINS], message: 'Node-only import: keep it in a node-only file (src/node.ts, parse-dir.ts).' },
             { group: ['@anthropic-ai/sdk', '@anthropic-ai/sdk/*'], allowTypeImports: true, message: 'Import the Anthropic SDK as a type only (`import type`): the client is injected, and a value import would bundle the SDK.' },
           ],
         },
