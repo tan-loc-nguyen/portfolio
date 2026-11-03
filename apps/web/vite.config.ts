@@ -1,7 +1,8 @@
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { assertFunctionsUrl } from './dev/functionsUrlGuard.ts';
 import { assertLoopbackHost, functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './dev/functionsDevProxy.ts';
 import { contentWatch } from './dev/contentWatch.ts';
 import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
@@ -11,10 +12,11 @@ const ROOT = resolve(import.meta.dirname, '../..');
 
 // __GAME_TEST_HOOK__ (Task 9.4): true only in the e2e showcase build (UI_SHOWCASE=1, its own build directory); in every other
 // build it is a compile-time false, so the game's `window.__game` test hook is dead code that is never bundled.
-export default defineConfig(({ command, isPreview }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   // loader names only (dev/rootEnv.ts)
   const rootFile = readBuildEnvFile(ROOT);
   applyBuildEnv(rootFile, process.env);
+  if (command === 'build') assertFunctionsUrl(process.env, loadEnv(mode, ROOT, 'VITE_FUNCTIONS_URL')['VITE_FUNCTIONS_URL']);
 
   // dev only: preview shares `command`, so it is excluded explicitly
   const isDev = command === 'serve' && !isPreview;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_NOTICES, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types';
+import { CARD_NOTICES, ChatEventClientSchema, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types';
 import type { ChatEvent, ServerNotice } from './types';
 
 const valid: ChatEvent[] = [
@@ -68,5 +68,13 @@ describe('CARD_NOTICES', () => {
   it('only contains valid server notices', () => {
     const all: readonly ServerNotice[] = SERVER_NOTICES;
     for (const k of CARD_NOTICES) expect(all).toContain(k);
+  });
+});
+
+describe('ChatEventClientSchema', () => {
+  it('strips unknown keys but keeps the same validation otherwise', () => {
+    expect(ChatEventClientSchema.parse({ type: 'done', complete: true, retryable: false, visitorMessages: 1, extra: 1 })).toEqual({ type: 'done', complete: true, retryable: false, visitorMessages: 1 });
+    expect(ChatEventClientSchema.safeParse({ type: 'text', text: 5 }).success).toBe(false);
+    expect(ChatEventClientSchema.safeParse({ type: 'mystery' }).success).toBe(false);
   });
 });

@@ -273,6 +273,28 @@ describe('streaming the recorded transcripts', () => {
     await feed(lives[0]!, 'data: {oops\n\n', 'data: {"type":"mystery"}\n\n', text('ok'), done());
     expect(chat.getSnapshot().messages.at(-1)).toMatchObject({ text: 'ok', complete: true });
   });
+
+  it('logs a skipped frame without its content', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { chat, lives } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, 'data: {"type":"mystery","secret":"hunter2"}\n\n', 'data: {oops hunter2\n\n', text('ok'), done());
+    expect(warn.mock.calls.map((c) => c.join(' '))).toEqual(['chat: skipped an invalid stream frame (schema)', 'chat: skipped an invalid stream frame (json)']);
+    warn.mockRestore();
+  });
+
+  it('a done frame with an extra field still completes the answer (server one deploy ahead)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { chat, lives } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('ok'), 'data: {"type":"done","complete":true,"retryable":false,"visitorMessages":1,"newField":"x"}\n\n');
+    expect(chat.getSnapshot()).toMatchObject({ status: 'idle', lastNotice: null });
+    expect(chat.getSnapshot().messages.at(-1)).toMatchObject({ text: 'ok', complete: true });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });
 
 describe('client timeout (D32): 15 s without any bytes', () => {

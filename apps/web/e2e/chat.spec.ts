@@ -523,6 +523,27 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     expect(await panel(page).locator('.chat-log').getAttribute('aria-live')).toBeNull(); // the log itself is not live
   });
 
+  test('a busy turn after an answer announces the notice only, not the previous answer again', async ({ page }) => {
+    await mockChat(page, (n) => (n === 1 ? CITED : notice('busy')));
+    await ready(page);
+    await chip(page).click();
+    await expect(page.getByTestId('chat-cursor')).toHaveCount(0);
+    await expect(live(page).first()).toContainText('Senior Software Engineer at Acme');
+    await ask(page, 'Second question');
+    await expect(live(page).first()).toHaveText('Still answering your last question…');
+  });
+
+  test('a server one deploy ahead (an extra field on done) still completes the answer', async ({ page }) => {
+    const body = frames([{ type: 'text', text: 'All good.' }]) + 'data: {"type":"done","complete":true,"retryable":false,"visitorMessages":1,"newField":1}\n\n';
+    await mockChat(page, body);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Hello?');
+    await expect(panel(page)).toContainText('All good.');
+    await expect(panel(page)).not.toContainText('cut off');
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(0);
+  });
+
   test('Enter sends, Shift+Enter is a new line, the counter counts code points, maxlength is the server limit', async ({ page }) => {
     const calls = await mockChat(page, frames([{ type: 'text', text: 'ok' }, done()]));
     await ready(page);

@@ -161,7 +161,7 @@ export class ChatController {
         void res.body?.cancel().catch(() => {}); // never read or show a response body
         return this.endRun(run, { type: 'failed', retryable: !res.ok ? retryableStatus(res.status) : true });
       }
-      for await (const event of parseSse(res.body, { signal: run.ac.signal, onChunk: () => this.arm(run) })) {
+      for await (const event of parseSse(res.body, { signal: run.ac.signal, onChunk: () => this.arm(run), onInvalid: (reason) => console.warn(`chat: skipped an invalid stream frame (${reason})`) })) {
         if (this.current !== run) return;
         this.dispatch({ type: 'event', event });
         if (event.type === 'done') return this.finish(run); // later frames are ignored; leaving the loop releases the connection

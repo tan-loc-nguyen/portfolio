@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { ServerNotice } from '@portfolio/shared';
+import { announcementFor } from './announce';
 import { findAnchorElement } from './anchor';
 import { ChatContext, type ChatApi } from './ChatContext';
 import { ChatPanel } from './ChatPanel';
@@ -9,7 +10,6 @@ import type { Citation } from './chatReducer';
 import type { ChatInfo } from './ChatHost';
 import { restoreFocus } from './focus';
 import { modeFor } from './mode';
-import { noticeCopy } from './notices';
 import { openStore } from './openStore';
 import { useChat } from './useChat';
 import { useIsDesktop } from './useIsDesktop';
@@ -86,15 +86,13 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   const [announcement, setAnnouncement] = useState('');
   const [seenStatus, setSeenStatus] = useState(chat.status);
   const [seenNudge, setSeenNudge] = useState(chat.nudge);
+  const [seenLastId, setSeenLastId] = useState(chat.messages[chat.messages.length - 1]?.id);
   if (seenStatus !== chat.status || seenNudge !== chat.nudge || seenNotice !== chat.lastNotice) {
     setSeenStatus(chat.status);
     setSeenNudge(chat.nudge);
-    const last = chat.messages[chat.messages.length - 1];
-    const parts: string[] = [];
-    if (seenStatus === 'streaming' && chat.status !== 'streaming' && last?.role === 'assistant' && last.text) parts.push(last.text);
-    if (chat.lastNotice && chat.lastNotice !== seenNotice) parts.push(noticeCopy(chat.lastNotice, info.first, { retryable: chat.unavailableRetryable }).text);
-    if (chat.nudge && !seenNudge) parts.push(noticeCopy('nudge', info.first).text);
-    if (parts.length > 0) setAnnouncement(parts.join(' '));
+    setSeenLastId(chat.messages[chat.messages.length - 1]?.id);
+    const text = announcementFor({ status: seenStatus, nudge: seenNudge, notice: seenNotice, lastId: seenLastId }, { status: chat.status, nudge: chat.nudge, notice: chat.lastNotice, messages: chat.messages, unavailableRetryable: chat.unavailableRetryable }, info.first);
+    if (text) setAnnouncement(text);
   }
 
   // ---- mobile: a history entry per open sheet, so the Back gesture closes it ----

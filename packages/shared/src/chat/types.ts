@@ -42,5 +42,9 @@ export const ChatEventSchema = z.discriminatedUnion('type', [
 ]);
 export type ChatEvent = z.infer<typeof ChatEventSchema>;
 
+// The browser's copy: extra keys are dropped, so a server one deploy ahead does not break an older bundle.
+const [textEvent, citationEvent, handoffEvent, noticeEvent, doneEvent] = ChatEventSchema.options;
+export const ChatEventClientSchema = z.discriminatedUnion('type', [textEvent.strip(), citationEvent.strip(), handoffEvent.strip(), noticeEvent.strip(), doneEvent.strip()]);
+
 // Anthropic content blocks exactly as the API returned them (replayed verbatim into the next request).
 export type StoredTurn = { role: 'user' | 'assistant'; content: unknown };

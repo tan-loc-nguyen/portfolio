@@ -1,6 +1,6 @@
 // Server-Sent Events parser for the chat stream (D12). Pure: no React, no fetch. It turns a byte stream into
-// validated ChatEvents. Import ChatEventSchema from the MAIN entry of @portfolio/shared only (D28).
-import { ChatEventSchema, type ChatEvent } from '@portfolio/shared';
+// validated ChatEvents. Import ChatEventClientSchema from the MAIN entry of @portfolio/shared only (D28).
+import { ChatEventClientSchema, type ChatEvent } from '@portfolio/shared';
 
 // A frame the server can legitimately produce is a few KB (a cited passage). Past this, the stream is not ours.
 export const MAX_FRAME_CHARS = 64 * 1024;
@@ -42,7 +42,7 @@ function decodeFrame(data: string, onInvalid: SseOptions['onInvalid']): ChatEven
     onInvalid?.('json');
     return null;
   }
-  const parsed = ChatEventSchema.safeParse(json);
+  const parsed = ChatEventClientSchema.safeParse(json);
   if (!parsed.success) {
     onInvalid?.('schema');
     return null;

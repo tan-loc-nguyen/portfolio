@@ -17,7 +17,7 @@ export type { LogEvent, LogFields } from '../log.ts';
 export { redactPii } from '../redact.ts';
 export { costUsd, estimateTokens, worstCaseUsd } from '../pricing.ts';
 export type { ModelId, Usage } from '../pricing.ts';
-export { CARD_NOTICES, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types.ts';
+export { CARD_NOTICES, ChatEventClientSchema, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types.ts';
 export type { ChatEvent, HandoffReason, ServerNotice, StoredTurn } from './types.ts';
 export type { CorpusDoc } from '../corpus/schema.ts';
 export { isDocType } from '../corpus/schema.ts';

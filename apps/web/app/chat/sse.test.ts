@@ -92,11 +92,10 @@ describe('parseSse: validation', () => {
     expect(onInvalid.mock.calls).toEqual([['json']]);
   });
 
-  it('skips valid JSON that fails ChatEventSchema (unknown type, extra key, wrong field type)', async () => {
+  it('skips valid JSON that fails ChatEventClientSchema (unknown type, wrong field type)', async () => {
     const onInvalid = vi.fn();
     const bad = [
       '{"type":"mystery"}',
-      '{"type":"text","text":"a","extra":1}',
       '{"type":"text","text":5}',
       '{"type":"notice","kind":"nope"}',
       '{"type":"citation","n":-1,"slug":"s","anchor":null,"citedText":"c"}',
@@ -108,6 +107,14 @@ describe('parseSse: validation', () => {
     expect(await collect(parseSse(body, { onInvalid }))).toEqual([done]);
     expect(onInvalid).toHaveBeenCalledTimes(bad.length);
     expect(onInvalid.mock.calls.every((c) => c[0] === 'schema' || c[0] === 'json')).toBe(true);
+  });
+
+  it('tolerates unknown extra fields and drops them (every event type)', async () => {
+    const onInvalid = vi.fn();
+    const withExtra = [text('a'), { type: 'citation', n: 1, slug: 's', anchor: null, citedText: 'c' }, { type: 'handoff', reason: 'judgement' }, { type: 'notice', kind: 'busy' }, done] as const;
+    const body = streamOf(withExtra.map((e) => frame({ ...e, extra: 1, nested: { a: [1] } } as unknown as ChatEvent)));
+    expect(await collect(parseSse(body, { onInvalid }))).toEqual(withExtra);
+    expect(onInvalid).not.toHaveBeenCalled();
   });
 
   it('works without an onInvalid callback', async () => {

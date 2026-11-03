@@ -68,7 +68,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `ALLOWED_ORIGINS` | chat function | no | `http://localhost:5173` | the exact https site origin, same flow |
 | `PREVIEW_ORIGIN_PATTERN` | chat function | no (optional) | unset | `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$`, same flow |
 | `SITE_URL` | web build | no (optional) | unset | Vercel env (falls back to Vercel's host variables) |
-| `VITE_FUNCTIONS_URL` | web build, browser | public by design (optional) | unset; `LOCAL_API_URL` covers local dev | Vercel env: `https://<ref>.supabase.co/functions/v1` |
+| `VITE_FUNCTIONS_URL` | web build, browser | public by design (optional locally, required on CI/Vercel) | unset; `LOCAL_API_URL` covers local dev | Vercel env: `https://<ref>.supabase.co/functions/v1` |
 | `VITE_FUNCTIONS_REGION` | web build, browser | public (optional) | unset | Vercel env: the database region, e.g. `eu-west-2` |
 | `CORPUS_SOURCE` | web build | no (optional) | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
 | `CORPUS_READER_DATABASE_URL` | web build + CI/CD | secret (optional) | the local db URL (below) | Vercel env and GitHub Actions secrets |
@@ -79,7 +79,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `LOCAL_API_URL` | LOCAL ONLY (`vite dev`) | no (optional) | `http://127.0.0.1:54321` | never set |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | CI/CD (deploy) | secret / no | not set | GitHub Actions |
 
-- `VITE_FUNCTIONS_URL` is the functions base; the client calls `<base>/chat`, plus `?forceFunctionRegion=<VITE_FUNCTIONS_REGION>` when set. With neither it nor `LOCAL_API_URL` set, the chat is off (contact card).
+- `VITE_FUNCTIONS_URL` is the functions base; the client calls `<base>/chat`, plus `?forceFunctionRegion=<VITE_FUNCTIONS_REGION>` when set. With neither it nor `LOCAL_API_URL` set, the chat is off (contact card). A build with `CI` or `VERCEL` set fails unless it is an absolute `https://` URL, so a missing or mistyped variable cannot ship a site without the chat (there is no opt-out; locally a relative or `http://` value is fine).
 - Old names (`VITE_CHAT_ENDPOINT`, `CHAT_DEV_PROXY_TARGET`, `CORPUS_REQUIRE_ACTIVE`, `ANTHROPIC_BASE_URL`, `SUPABASE_INTEGRATION`): `pnpm env:check` names the replacement.
 - `pnpm corpus` and `pnpm eval` load the whole `.env.local`; `pnpm db:seed-local` reads none of it.
 
