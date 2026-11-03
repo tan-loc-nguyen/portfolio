@@ -35,8 +35,7 @@ describe('gameStore', () => {
   it('the touch note is ANNOUNCED through the always-present live region (a note inserted already filled is not spoken)', () => {
     const store = createGameStore(() => true);
     store.start(el, 'ask');
-    expect(store.getSnapshot().announcement).toBe(TOUCH_NOTE);
-    expect(SlimeButton.toString()).not.toContain('role="status"');
+    expect(store.getSnapshot().announcement).toBe(TOUCH_NOTE); // the rendered note is not a live region: entryNote.test.ts
   });
 
   it('announces through the snapshot (the live region lives in the initial chunk)', () => {

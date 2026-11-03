@@ -90,8 +90,8 @@
     fill: var(--slime-eye);
   }
 
-  /* While the game runs, the canvas draws the slime on this very spot. */
-  html[data-game='on'] .slime-btn svg,
+  /* While the game runs, the canvas draws the slime on this very spot; the button also leaves the tab order and the a11y tree. */
+  html[data-game='on'] .slime-btn,
   html[data-game='on'] .slime-hint {
     visibility: hidden;
   }

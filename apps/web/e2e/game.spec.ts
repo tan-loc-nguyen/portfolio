@@ -136,6 +136,9 @@ test.describe('start, play, exit', () => {
     await expect(liveRegion(page)).toHaveText('Game mode on, press Escape to exit');
     // the game never takes focus: nothing in the page is focused (the button that started it let go of its focus)
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    // the idle button is hidden while the canvas draws the slime: no focus ring around nothing, not tabbable, not in the a11y tree
+    await expect(page.locator('.slime-btn')).toBeHidden();
+    await expect(slimeButton(page)).toHaveCount(0);
     const s = await snap(page);
     expect(s.standing).toBe(true);
     await shot(page, 'start-light');
@@ -347,11 +350,15 @@ test.describe('performance rules (review issue 16A), in a real browser', () => {
     expect(await count()).toBe(before);
     await page.setViewportSize({ width: 1100, height: 720 });
     await expect.poll(count).toBeGreaterThan(before);
+    // a font that finishes loading after `fonts.ready` moves the ink: it re-measures too
+    await page.waitForTimeout(500); // the resize's own re-measures settle first
+    const settled = await count();
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+    await expect.poll(count).toBeGreaterThan(settled);
   });
 
-  test('the frame loop stops when the tab is hidden and nothing runs after Esc', async ({ page }) => {
-    await play(page);
-    const frames = () => page.evaluate(() => (window as unknown as { __n: number }).__n);
+  /** Counts requestAnimationFrame calls from now on. */
+  const countFrames = async (page: Page) => {
     await page.evaluate(() => {
       const w = window as unknown as { __n: number };
       w.__n = 0;
@@ -361,6 +368,32 @@ test.describe('performance rules (review issue 16A), in a real browser', () => {
         return orig(cb);
       };
     });
+    return () => page.evaluate(() => (window as unknown as { __n: number }).__n);
+  };
+
+  test('the frame loop stops when the tab is hidden and runs again when it is shown', async ({ page }) => {
+    await play(page);
+    const frames = await countFrames(page);
+    await page.waitForTimeout(300);
+    expect(await frames()).toBeGreaterThan(5); // running
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(100);
+    const n = await frames();
+    await page.waitForTimeout(500);
+    expect(await frames()).toBe(n); // no loop while hidden
+    await page.evaluate(() => {
+      delete (document as { hidden?: boolean }).hidden; // back to the real getter
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(frames).toBeGreaterThan(n);
+  });
+
+  test('nothing runs after Esc', async ({ page }) => {
+    await play(page);
+    const frames = await countFrames(page);
     await page.waitForTimeout(300);
     expect(await frames()).toBeGreaterThan(5); // running
     await page.keyboard.press('Escape');
@@ -502,7 +535,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
       expect(Math.abs(p!.w - measured.textWidth), `"${label}": platform ${p!.w}, text ${measured.textWidth}`).toBeLessThanOrEqual(4);
       // the top is the visual top of the letters: inside the element's own box, in its upper part
       expect(p!.y, label).toBeGreaterThanOrEqual(measured.boxTop - 1);
-      expect(p!.y, label).toBeLessThanOrEqual(measured.boxTop + measured.boxHeight * 0.6);
+      expect(p!.y, label).toBeLessThanOrEqual(measured.boxTop + measured.boxHeight * 0.5); // the glyph-top correction never exceeds half a line
     }
     // "Acme" sits in a wide container: the platform is only as wide as the word
     const acme = (await ink(page, 'Acme'))!;
@@ -718,7 +751,8 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
     // stand next to it (not on it): the camera follows the slime and the gem is on screen
     await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 120, k.y + 100), c);
     // the camera follows the slime in steps: wait until the gem is really inside the viewport (under load that takes a while)
-    await expect.poll(async () => page.evaluate((k) => k.y - scrollY > 60 && k.y + k.h - scrollY < innerHeight - 10, c), { timeout: 20_000 }).toBe(true);
+    const onScreen = () => page.evaluate((k) => k.y - scrollY > 60 && k.y + k.h - scrollY < innerHeight - 10, c);
+    await expect.poll(onScreen, { timeout: 20_000 }).toBe(true);
     const painted = () =>
       page.evaluate((k) => {
         const cv = document.querySelector<HTMLCanvasElement>('canvas.game-canvas')!;
@@ -733,7 +767,8 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
     await grab(page, c.id);
     // the slime that collected it still overlaps the gem's rect for a moment: move it away before counting painted pixels there
     await page.evaluate((k) => (window as unknown as W).__game!.teleport(k.x + 200, k.y + 100), c);
-    await expect.poll(painted, { timeout: 15_000 }).toBe(0);
+    // 0 counts only while the gem's spot is on screen: off-screen it would read 0 too
+    await expect.poll(async () => ((await onScreen()) ? await painted() : -1), { timeout: 15_000 }).toBe(0);
   });
 
   test('collecting one shows its fun fact once (toast + live region); standing in it again changes nothing', async ({ page }) => {

@@ -40,7 +40,7 @@ export interface GameHost {
   setCanvasSize(size: ReturnType<typeof canvasSize>): void;
   storage(): Pick<Storage, 'getItem' | 'setItem'> | null;
   random(): number;
-  /** add/removeEventListener on window or document; returns the remover. `passive: false` for the wheel/touch handlers. */
+  /** add/removeEventListener on window or document; returns the remover. `passive: false` for the wheel handler. */
   listen(target: 'window' | 'document', type: string, fn: (e: EventLike) => void, passive?: boolean): () => void;
   /** Calls `onChange` when the layout may have changed: ResizeObserver on <main>, document.fonts.ready, the chat panel opening/closing and its push settling. */
   observeLayout(onChange: () => void): () => void;
@@ -479,7 +479,6 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
       host.listen('window', 'blur', clearKeys),
       host.listen('window', 'resize', remeasure),
       host.listen('window', 'wheel', swallowScroll, false),
-      host.listen('window', 'touchmove', swallowScroll, false),
       host.listen('document', 'visibilitychange', onVisibility),
       host.observeLayout(remeasure),
     ];

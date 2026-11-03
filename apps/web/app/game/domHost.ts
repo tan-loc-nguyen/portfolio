@@ -65,6 +65,8 @@ function observeLayout(onChange: () => void): () => void {
   void document.fonts?.ready.then(() => {
     if (live) onChange();
   });
+  const onFontsLoaded = () => onChange(); // a font that arrives after `ready` (a weight used by text rendered later) moves the ink without resizing <main>
+  document.fonts?.addEventListener('loadingdone', onFontsLoaded);
   let wasOpen = openStore.getSnapshot().open;
   const unsub = openStore.subscribe(() => {
     const open = openStore.getSnapshot().open;
@@ -80,6 +82,7 @@ function observeLayout(onChange: () => void): () => void {
   return () => {
     live = false;
     ro?.disconnect();
+    document.fonts?.removeEventListener('loadingdone', onFontsLoaded);
     unsub();
     document.body.removeEventListener('transitionend', onEnd);
     for (const id of timers) clearTimeout(id);

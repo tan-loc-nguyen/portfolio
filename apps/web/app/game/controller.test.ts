@@ -353,10 +353,10 @@ describe('input', () => {
     expect(b.f.listenerCount()).toBe(0);
   });
 
-  it('wheel and touchmove are swallowed while running, except over the chat panel (aside) and the game cards', () => {
+  it('the wheel is swallowed while running, except over the chat panel (aside) and the game cards; a touch drag is never swallowed', () => {
     const { f } = started();
     expect(f.fire('window', 'wheel', { target: { closest: () => null } }).prevented).toBe(true);
-    expect(f.fire('window', 'touchmove', { target: { closest: () => null } }).prevented).toBe(true);
+    expect(f.fire('window', 'touchmove', { target: { closest: () => null }, cancelable: true }).prevented).toBe(false);
     expect(f.fire('window', 'wheel', { target: { closest: () => ({}) } }).prevented).toBe(false);
     expect(f.fire('window', 'wheel', { target: { closest: () => null }, cancelable: false }).prevented).toBe(false);
   });
@@ -365,7 +365,7 @@ describe('input', () => {
 describe('cleanup (no leaks)', () => {
   it('stop() removes every listener it added, disconnects the observers and cancels the pending frame', () => {
     const { f, game } = started();
-    expect(f.calls.add).toBeGreaterThanOrEqual(7);
+    expect(f.calls.add).toBeGreaterThanOrEqual(6);
     f.frames(3);
     game.stop();
     expect(f.calls.remove).toBe(f.calls.add);
@@ -436,7 +436,6 @@ describe('keys and wheel belong to widgets (review 9.4)', () => {
     f.frames(Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS));
     expect(game.state.run.phase).toBe('cleared');
     expect(f.fire('window', 'wheel', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(false);
-    expect(f.fire('window', 'touchmove', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(false);
   });
 });
 

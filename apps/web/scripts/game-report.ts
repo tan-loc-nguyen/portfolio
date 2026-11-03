@@ -7,6 +7,8 @@
 //  (c) the collectibles and whether each is reachable (real jump physics from the start of the run).
 // Exit code 0 (informational); with --strict, 1 when any collectible is unreachable. The logic is app/game/gapReport.ts (pure,
 // unit tested); this file only loads the page. The page's platforms come from the game's own module (see game-page.ts).
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'vite';
 import { buildAndServe, eachVariant, WEB } from './game-page.ts';
 import type * as GapReport from '../app/game/gapReport.ts';
@@ -16,7 +18,7 @@ const urlArg = process.argv.indexOf('--url');
 const PORT = 4177;
 
 // gapReport.ts and the game modules it imports use bundler-style (extensionless) imports: load them with Vite, not Node.
-const vite = await createServer({ configFile: false, root: WEB, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+const vite = await createServer({ configFile: false, root: WEB, cacheDir: join(tmpdir(), 'portfolio-game-report-vite'), logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
 const served = urlArg >= 0 ? null : buildAndServe(PORT);
 try {
   const { analyseLayout, formatReport, hasUnreachable } = (await vite.ssrLoadModule('/app/game/gapReport.ts')) as typeof GapReport;

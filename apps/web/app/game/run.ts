@@ -19,7 +19,7 @@ export type RunState = {
   endedAt?: number;
 };
 
-/** The walk into the castle and the door closing, from the moment the castle is reached. */
+/** The walk into the castle, from the moment the castle is reached. */
 export const ENTER_MS = 900;
 /** The fireworks (D31: about 3 s). */
 export const FIREWORKS_MS = 3000;
