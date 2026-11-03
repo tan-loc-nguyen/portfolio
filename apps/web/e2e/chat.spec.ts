@@ -548,6 +548,7 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     const calls = await mockChat(page, frames([{ type: 'text', text: 'ok' }, done()]));
     await ready(page);
     await askButton(page).click();
+    await expect(input(page)).toBeEnabled(); // the real panel, not the placeholder
     await expect(input(page)).toHaveAttribute('enterkeyhint', 'send');
     await input(page).pressSequentially('line one');
     await input(page).press('Shift+Enter');
