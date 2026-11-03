@@ -93,10 +93,15 @@ function scanCandidate(a: string[], start: number): Candidate | null {
       open = false;
       i++;
       end = i;
+      if (isDigit(a[i])) {
+        seps.push(''); // "(555)123-4567": no separator after the area code
+        continue;
+      }
     }
-    if (!isSep(a[i])) break;
-    const sep = a[i]!;
-    let next = i + 1;
+    const spacedDash = a[i] === ' ' && a[i + 1] === '-' && a[i + 2] === ' '; // "555 - 123 - 4567"
+    if (!spacedDash && !isSep(a[i])) break;
+    const sep = spacedDash ? '-' : a[i]!;
+    let next = i + (spacedDash ? 3 : 1);
     let opens = false;
     if (a[next] === '(' && !open && isDigit(a[next + 1])) {
       opens = true;

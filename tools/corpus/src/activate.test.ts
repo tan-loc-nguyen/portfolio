@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activateVersion } from './activate';
 import { DeployHookError, triggerDeployHook } from './deployHook';
 import { FakeCorpusDb } from './fake-db';
@@ -17,6 +17,10 @@ async function readyVersion(): Promise<string> {
 beforeEach(() => {
   db = new FakeCorpusDb();
   log = vi.fn();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('activateVersion', () => {
@@ -69,7 +73,6 @@ describe('activateVersion', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(fetchFn).not.toHaveBeenCalled();
     expect((await db.getVersion(id)).status).toBe('active');
-    vi.unstubAllEnvs();
   });
 
   it('an unknown version fails before the hook', async () => {
@@ -91,6 +94,7 @@ describe('activateVersion', () => {
       expect(message).toContain('500 Internal Server Error');
       expect(message).toContain(`pnpm corpus activate ${id}`);
       expect(message).toMatch(/safe to re-run/);
+      expect((error as Error).cause).toBeUndefined(); // the raw error never rides along (a logger could print it)
       expect((await db.getVersion(id)).status).toBe('active');
     });
 

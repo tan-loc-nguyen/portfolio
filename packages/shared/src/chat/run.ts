@@ -53,7 +53,7 @@ function isRefusalStatus(status: unknown): boolean {
 
 const ABORTED = 'chat turn aborted';
 
-/** A log `kind`: the HTTP status for an API error, else the error's class name when it is a plain identifier. */
+/** A log `kind`: the HTTP status for an API error, else the error's class name when it is a plain identifier. Only a label: every status 100-599 qualifies, unlike `isRefusalStatus` (was it billed?). */
 function errorKind(err: unknown): string {
   if (typeof err === 'object' && err !== null) {
     const { status, name } = err as { status?: unknown; name?: unknown };

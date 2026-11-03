@@ -45,6 +45,7 @@ describe('ChatEventSchema', () => {
     [null],
     ['text'],
     [{ type: 'citation', n: 1, slug: 's', citedText: 'x' }], // anchor missing (must be explicit null)
+    [{ type: 'citation', n: 0, slug: 's', anchor: null, citedText: 'x' }], // numbering starts at 1
     [{ type: 'citation', n: 1.5, slug: 's', anchor: null, citedText: 'x' }],
     [{ type: 'citation', n: '1', slug: 's', anchor: null, citedText: 'x' }],
     [{ type: 'done', complete: true, retryable: false }],

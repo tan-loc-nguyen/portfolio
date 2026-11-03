@@ -36,7 +36,6 @@ export async function activateVersion(
     throw new DeployHookError(
       `corpus version ${versionId} is active, but the deploy hook failed (${reason}), so the site has not been rebuilt. ` +
         `Re-run \`pnpm corpus activate ${versionId}\` to retry the hook; it is safe to re-run.`,
-      { cause: error },
     );
   }
 }

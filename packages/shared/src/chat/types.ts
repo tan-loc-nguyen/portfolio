@@ -26,7 +26,7 @@ export const ChatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: z.string() }),
   z.strictObject({
     type: z.literal('citation'),
-    n: z.number().int().nonnegative(),
+    n: z.number().int().positive(),
     slug: z.string(),
     anchor: z.string().nullable(),
     citedText: z.string(),
