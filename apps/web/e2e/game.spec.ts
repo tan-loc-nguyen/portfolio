@@ -202,6 +202,34 @@ test.describe('start, play, exit', () => {
 
   });
 
+  test('a one-line controls hint is shown at the start (text from the content file, aria-hidden so the live region is not doubled) and goes away on the first key', async ({ page }) => {
+    await play(page);
+    const hint = page.locator('.game-hint');
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText('← → move · space jump · esc exit');
+    await expect(hint).toHaveAttribute('aria-hidden', 'true');
+    await expect(liveRegion(page)).not.toContainText('move');
+    await shot(page, 'controls-hint');
+    await page.keyboard.press('ArrowRight');
+    await expect(hint).toHaveCount(0);
+  });
+
+  test('the controls hint also goes away by itself after a few seconds', async ({ page }) => {
+    await play(page);
+    await expect(page.locator('.game-hint')).toBeVisible();
+    await expect(page.locator('.game-hint')).toHaveCount(0, { timeout: 9000 });
+  });
+
+  test('a start that cannot work (no footer to stand the castle on) degrades quietly and says so in the live region', async ({ page }) => {
+    await ready(page);
+    await page.evaluate(() => document.querySelector('footer')!.remove());
+    await slimeButton(page).click();
+    await expect(liveRegion(page)).toHaveText('The game is not available on this page.');
+    await expect(page.locator('html')).not.toHaveAttribute('data-game', /.*/);
+    await expect(page.locator('canvas')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as W).__game)).toBeUndefined();
+  });
+
   test('the canvas backing store is the viewport times min(devicePixelRatio, 2)', async ({ browser }) => {
     for (const dpr of [1, 2, 3]) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
@@ -792,6 +820,19 @@ test.describe('the end of the run (test hook)', () => {
     expect((await snap(page)).collected).toBe(0);
     await expect(page.locator('[data-game-flash]')).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  });
+
+  test('after the end, a re-measure (the chat panel opens, a resize) does not pull the scrolled page back to the castle', async ({ page }) => {
+    await play(page);
+    await page.evaluate(() => (window as unknown as W).__game!.finishNow());
+    const card = page.getByRole('region', { name: 'you made it' });
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.evaluate(() => (window as unknown as W).__game!.remeasure());
+    await navAsk(page).click();
+    await expect(page.getByRole('complementary', { name: `Chat with ${OWNER}'s assistant` })).toBeVisible();
+    await page.waitForTimeout(800); // the panel's page push settles and re-measures again
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test('"exit game" on the end card leaves game mode and restores focus to the opener; Esc on the card exits too', async ({ page }) => {

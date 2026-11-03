@@ -58,6 +58,11 @@ export const UiCopySchema = z.strictObject({
     copyFailed: copy(),
     mailtoSubject: copy(),
   }),
+  game: z.strictObject({
+    controls: copy(),
+    stopped: copy(),
+    unavailable: copy(),
+  }),
   notices: z.strictObject({
     nudge: copy(...NAME),
     sessionLimit: copy(...NAME),

@@ -51,6 +51,11 @@ handoff:
   copyFailed: "Could not copy automatically. The address is selected: press Ctrl+C (Cmd+C on a Mac)."
   mailtoSubject: Question from your portfolio
 
+game:
+  controls: ← → move · space jump · esc exit
+  stopped: The game stopped. The page is back to normal.
+  unavailable: The game is not available on this page.
+
 notices:
   nudge: For anything deeper, {{name}} is happy to chat directly.
   sessionLimit: This chat has reached its limit. Please reach {{name}} directly.

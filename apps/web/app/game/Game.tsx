@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { UI } from '../copy';
 import { Button } from '../ui/button';
 import { createGame, type Summary } from './controller';
 import { createDomHost } from './domHost';
@@ -8,6 +9,7 @@ import './game.css';
 
 const START_NOTICE = 'Game mode on, press Escape to exit';
 const TOAST_MS = 4000;
+const HINT_MS = 6000;
 
 const seconds = (ms: number): string => (Math.round(ms) / 1000).toFixed(1);
 
@@ -27,12 +29,16 @@ export default function Game() {
   const exitRef = useRef<() => void>(() => undefined);
   const [toast, setToast] = useState<string | null>(null);
   const [end, setEnd] = useState<Summary | null>(null);
+  const [hint, setHint] = useState(true);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const root = document.documentElement;
     let toastTimer = 0;
+    const hintTimer = window.setTimeout(() => setHint(false), HINT_MS);
+    const hideHint = () => setHint(false); // the first key ends the controls hint
+    window.addEventListener('keydown', hideHint, { once: true });
     let torn = false;
     let removeHook: (() => void) | undefined;
 
@@ -46,6 +52,8 @@ export default function Game() {
       if (torn) return;
       torn = true;
       clearTimeout(toastTimer);
+      clearTimeout(hintTimer);
+      window.removeEventListener('keydown', hideHint);
       removeHook?.();
       game?.stop();
       delete root.dataset['game'];
@@ -91,14 +99,23 @@ export default function Game() {
           el.style.transform = `translate(${Math.round(cx)}px, ${Math.round(Math.max(y - 12, 70))}px) translate(-50%, -100%)`;
         },
         onExit: exit,
+        onError() {
+          // the controller has stopped itself: put the page back and say so (the live region is not part of the game)
+          teardown();
+          gameStore.stop();
+          gameStore.announce(UI.game.stopped);
+          const opener = gameStore.getOpener();
+          if (opener?.isConnected) opener.focus();
+        },
       });
       restartRef.current = () => game?.restart();
       exitRef.current = exit;
       if (!game.start()) throw new Error('the page has no ask section or footer to play on');
     } catch {
-      // never let the easter egg break the page: undo and carry on
+      // never let the easter egg break the page: undo, say so, carry on
       teardown();
       gameStore.stop();
+      gameStore.announce(UI.game.unavailable);
       return;
     }
     // The game never takes focus. The button that started it hands its focus back (so Space jumps instead of pressing it again).
@@ -117,6 +134,11 @@ export default function Game() {
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" aria-hidden="true" data-game-ui />
+      {hint && !end ? (
+        <div className="game-hint" aria-hidden="true" data-game-ui>
+          {UI.game.controls}
+        </div>
+      ) : null}
       {toast ? (
         <div ref={toastRef} className="game-toast" aria-hidden="true" data-game-ui>
           {toast}

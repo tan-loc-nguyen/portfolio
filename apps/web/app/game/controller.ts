@@ -56,6 +56,8 @@ export type GameHooks = {
   onSlime?(x: number, y: number): void;
   /** Esc: the owner of the game tears it down (and calls `stop`). */
   onExit?(): void;
+  /** Something threw in the loop (draw, a hook): the game has already stopped itself; the owner restores the page and announces it. */
+  onError?(error: unknown): void;
 };
 
 export type GameOptions = {
@@ -159,6 +161,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
   let hiddenAt: number | null = null;
   let ratio = 1;
   let spaceHandled = false;
+  let clearedDrawn = false;
   const keys = { left: false, right: false, down: false, jump: false };
   let latch = false;
   let unsubs: (() => void)[] = [];
@@ -222,7 +225,8 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
       const x = Math.min(Math.max(b.x, bounds.minX), Math.max(bounds.minX, bounds.maxX - SLIME.w));
       state.body = { x, y: now.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0, ...(b.jumpHeld === undefined ? {} : { jumpHeld: b.jumpHeld }) };
     } else if (b.onGround || b.y + SLIME.h > state.world.bounds.floorY) state.body = resnap(b, state.world.platforms, state.world.bounds);
-    if (state.run.phase === 'cleared') drawNow(host.now());
+    // the end card is up and the visitor may have scrolled away: redraw, but never move the page
+    if (state.run.phase === 'cleared') guard(() => drawNow(host.now(), 0, false));
   }
 
   function newRun(now: number): boolean {
@@ -235,6 +239,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     state.run = startRun(facts, host.random, now, state.world.collectibles.map((c) => c.id));
     state.inside = false;
     state.summary = null;
+    clearedDrawn = false;
     wasOnGround = true;
     landedTick = -1000;
     facing = -1;
@@ -322,11 +327,11 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     }
   }
 
-  function drawNow(t: number, dtSteps = 0): void {
+  function drawNow(t: number, dtSteps = 0, camera = true): void {
     const reduced = host.reducedMotion();
     const phase = state.run.phase;
     let sy = host.scrollY();
-    const target = cameraStep(sy, state.view.h, state.body.y + SLIME.h / 2, state.maxScrollY, reduced, dtSteps);
+    const target = camera ? cameraStep(sy, state.view.h, state.body.y + SLIME.h / 2, state.maxScrollY, reduced, dtSteps) : sy;
     if (target !== sy) {
       host.scrollTo(target);
       sy = host.scrollY();
@@ -357,7 +362,22 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     hooks.onSlime?.(state.body.x + SLIME.w / 2 - sx, state.body.y - sy);
   }
 
+  /** Runs `fn`; if it throws, the game stops itself (no loop, no listeners) and the owner is told, so a draw error never leaves the page half-locked. */
+  function guard(fn: () => void): void {
+    try {
+      fn();
+    } catch (error) {
+      stop();
+      if (hooks.onError) hooks.onError(error);
+      else hooks.onExit?.();
+    }
+  }
+
   function frame(t: number): void {
+    guard(() => frameBody(t));
+  }
+
+  function frameBody(t: number): void {
     rafId = 0;
     if (!state.running || host.hidden()) return;
     const dt = Math.max(0, t - last);
@@ -366,7 +386,9 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     const curTick = Math.floor(t / (unit > 0 ? unit : SUPPORTED_FRAME_MS));
     physics(t, dt, curTick);
     if (state.run.phase === 'cleared') {
-      drawNow(t, (t - lastCameraT) / STEP_MS); // the final static frame (castle, bursts); the loop stops here
+      // the final static frame (castle, bursts); the loop stops here. The camera only on the first one: a later frame (the tab shown again) must not yank a scrolled page back
+      drawNow(t, (t - lastCameraT) / STEP_MS, !clearedDrawn);
+      clearedDrawn = true;
       lastCameraT = t;
       return;
     }

@@ -719,6 +719,82 @@ describe('autoStones (the safety net) is OFF by default', () => {
   });
 });
 
+describe('containment and the cleared state (final review)', () => {
+  const endFrames = Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS);
+
+  it('a renderer that throws stops the game cleanly: no loop, no listeners, onError called once (never onExit)', () => {
+    const errors: unknown[] = [];
+    let exits = 0;
+    const { f, game } = started({}, { onError: (e) => errors.push(e), onExit: () => void exits++ });
+    f.host.ctx.fillRect = () => {
+      throw new Error('lost context');
+    };
+    f.frames(3);
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as Error).message).toBe('lost context');
+    expect(exits).toBe(0);
+    expect(game.state.running).toBe(false);
+    expect(f.pending()).toBe(0);
+    expect(f.listenerCount()).toBe(0);
+    expect(f.calls.unobserve).toBe(f.calls.observe);
+    // the page is free again: the wheel is not swallowed
+    expect(f.fire('window', 'wheel', { target: { tagName: 'BODY' }, cancelable: true }).prevented).toBe(false);
+  });
+
+  it('without an onError hook a throw goes to onExit (the owner tears down)', () => {
+    let exits = 0;
+    const { f } = started({}, { onExit: () => void exits++ });
+    f.host.ctx.fillRect = () => {
+      throw new Error('boom');
+    };
+    f.frames(2);
+    expect(exits).toBe(1);
+  });
+
+  it('a hook that throws (onCollect) is contained the same way', () => {
+    const errors: unknown[] = [];
+    const { f, game } = started({}, { onCollect: () => { throw new Error('setState failed'); }, onError: (e) => errors.push(e) });
+    const c = game.state.world.collectibles[0]!;
+    game.state.body = { ...game.state.body, x: c.x - 12, y: c.y - 5, vx: 0, vy: 0, onGround: false };
+    f.frames(2);
+    expect(errors).toHaveLength(1);
+    expect(game.state.running).toBe(false);
+  });
+
+  it('after the run is cleared, a re-measure (resize, chat panel) redraws but never scrolls the page', () => {
+    const { f, game } = started();
+    const { castle, bounds } = game.state.world;
+    game.state.body = { ...game.state.body, x: castle.x + 8, y: bounds.floorY - SLIME.h, vx: 0, vy: 0, onGround: true };
+    f.frames(endFrames);
+    expect(game.state.run.phase).toBe('cleared');
+    f.setScrollY(0); // the visitor scrolled up to the ask section, far from the castle
+    const scrolls = f.calls.scrollTo;
+    const fills = f.calls.fill;
+    f.setLayout(4); // the chat panel opened
+    f.fireLayout();
+    f.fire('window', 'resize');
+    expect(f.calls.scrollTo).toBe(scrolls);
+    expect(f.getScrollY()).toBe(0);
+    expect(f.calls.fill).toBeGreaterThan(fills); // it did redraw
+  });
+
+  it('the tab shown again after the end does not pull the page back to the castle either', () => {
+    const { f, game } = started();
+    const { castle, bounds } = game.state.world;
+    game.state.body = { ...game.state.body, x: castle.x + 8, y: bounds.floorY - SLIME.h, vx: 0, vy: 0, onGround: true };
+    f.frames(endFrames);
+    expect(game.state.run.phase).toBe('cleared');
+    f.setScrollY(0);
+    const scrolls = f.calls.scrollTo;
+    f.setHidden(true);
+    f.fire('document', 'visibilitychange');
+    f.setHidden(false);
+    f.fire('document', 'visibilitychange');
+    f.frames(3);
+    expect(f.calls.scrollTo).toBe(scrolls);
+  });
+});
+
 describe('helpers', () => {
   it('parseLength reads the --chat-w token in rem and px', () => {
     expect(parseLength('26rem', 16)).toBe(416);

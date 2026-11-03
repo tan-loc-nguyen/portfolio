@@ -54,6 +54,23 @@ html[data-game='on'] {
   will-change: transform;
 }
 
+/* The controls hint at the start (text from content/assistant/ui-copy.yaml): bottom centre, gone after a few seconds or the first key. aria-hidden: the live region says it. */
+.game-hint {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 40;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg2);
+  color: var(--fg-strong);
+  border: 3px solid var(--fg-strong);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 /* The end card (D31): centred over the page (and over the part the chat panel leaves free). */
 .game-card {
   position: fixed;
@@ -135,6 +152,7 @@ html[data-chat='open'] .game-card {
 
 @media (forced-colors: active) {
   .game-toast,
+  .game-hint,
   .game-card {
     border-color: CanvasText;
   }
