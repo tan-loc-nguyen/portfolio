@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkLocal, checkTemplate, listKeys, liveLookingSecretLines, runCheck } from './check.ts';
@@ -187,5 +188,30 @@ describe('checkTemplate: secrets and browser names', () => {
       'https://api.vercel.com/v1/integrations/deploy/<id>/<token>',
     ].join('\n');
     expect(liveLookingSecretLines(text)).toEqual([]);
+  });
+});
+
+describe('a plain `cp .env.example .env.local`', () => {
+  const real = readFileSync(resolve(import.meta.dirname, '../../../.env.example'), 'utf8');
+
+  it('is clean for env:check (no invalid lines, no unknown or old names) and valid for node --env-file', () => {
+    const root = fakeRepo({ '.env.example': real, '.env.local': real });
+    expect(checkLocal(root)).toEqual({ errors: [], warnings: [] });
+    expect(Object.keys(parseEnv(real)).sort()).toEqual(['ALLOWED_ORIGINS', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT']);
+  });
+
+  it('listKeys ignores section rules, titles and comments', () => {
+    expect(listKeys('# ====\n# FUNCTION RUNTIME\n# ====\n==== OLD STYLE ====\nA=1\n').invalid).toEqual([]);
+  });
+});
+
+describe('checkTemplate: more secret guards', () => {
+  const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR'];" });
+  it.each(['VERCEL_DEPLOY_HOOK_URL', 'CORPUS_READER_DATABASE_URL'])('%s must stay blank', (name) => {
+    expect(checkTemplate(tpl(`# A_VAR=\n${name}=x\n`)).errors.join('\n')).toMatch(new RegExp(`${name} must stay blank`));
+  });
+  it('flags a pasted Vercel deploy hook', () => {
+    expect(liveLookingSecretLines('# https://api.vercel.com/v1/integrations/deploy/prj_AbCdEf123456/xYz9AbCdEf')).toEqual([1]);
+    expect(liveLookingSecretLines('# https://api.vercel.com/v1/integrations/deploy/<id>/<token>')).toEqual([]);
   });
 });

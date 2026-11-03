@@ -47,7 +47,7 @@ pnpm content:check --release    # also require data/personal/checks (run by `pnp
 
 ## Environment variables
 
-`.env.example` (committed) lists the variables in `==== SECTION ====` blocks per consumer: live `NAME=` lines are required, `# NAME=` lines optional, blank is fine (the function treats an empty `ANTHROPIC_BASE_URL` as unset). Copy it to the root `.env.local` (git-ignored); the table below says what each value is. Production function secrets live in `.env.prod.local`.
+`.env.example` (committed) lists the variables in `# ====` blocks per consumer (FUNCTION RUNTIME, WEB BUILD, CI/CD, LOCAL ONLY): live `NAME=` lines are required, `# NAME=` lines optional, blank is fine (the function treats an empty `ANTHROPIC_BASE_URL` as unset). Copy it to the root `.env.local` (git-ignored); the table below says what each value is. Production function secrets live in `.env.prod.local`.
 
 ```sh
 cp .env.example .env.local
@@ -70,14 +70,14 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `SITE_URL` | web build | no (optional) | unset | Vercel env (falls back to Vercel's host variables) |
 | `VITE_FUNCTIONS_URL` | web build, browser | public by design (optional) | unset; `LOCAL_API_URL` covers local dev | Vercel env: `https://<ref>.supabase.co/functions/v1` |
 | `VITE_FUNCTIONS_REGION` | web build, browser | public (optional) | unset | Vercel env: the database region, e.g. `eu-west-2` |
-| `CORPUS_SOURCE` | web build | no (optional) | `example` | Vercel env: `active-required` (`active` before the first release) |
-| `CORPUS_READER_DATABASE_URL` | web build + ops tools | secret (optional) | the local db URL (below) | Vercel env and GitHub Actions secrets |
-| `ANTHROPIC_EVAL_API_KEY` | ops tools (`pnpm eval`, `pnpm corpus release`) | secret | your own key | GitHub Actions secret |
-| `SUPABASE_URL` | ops tools | no | local API URL | GitHub Actions secret |
-| `SUPABASE_SERVICE_ROLE_KEY` | ops tools | secret | local service key | GitHub Actions secret |
-| `VERCEL_DEPLOY_HOOK_URL` | ops tools | secret | unset | GitHub Actions secret |
-| `LOCAL_API_URL` | `vite dev` only | no (optional) | `http://127.0.0.1:54321` | never set |
-| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | CI deploy only | secret / no | not set | GitHub Actions |
+| `CORPUS_SOURCE` | web build | no (optional) | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
+| `CORPUS_READER_DATABASE_URL` | web build + CI/CD | secret (optional) | the local db URL (below) | Vercel env and GitHub Actions secrets |
+| `ANTHROPIC_EVAL_API_KEY` | CI/CD (`pnpm eval`, `pnpm corpus release`) | secret | your own key | GitHub Actions secret |
+| `SUPABASE_URL` | CI/CD | no | local API URL | GitHub Actions secret |
+| `SUPABASE_SERVICE_ROLE_KEY` | CI/CD | secret | local service key | GitHub Actions secret |
+| `VERCEL_DEPLOY_HOOK_URL` | CI/CD | secret | unset | GitHub Actions secret |
+| `LOCAL_API_URL` | LOCAL ONLY (`vite dev`) | no (optional) | `http://127.0.0.1:54321` | never set |
+| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | CI/CD (deploy) | secret / no | not set | GitHub Actions |
 
 - `VITE_FUNCTIONS_URL` is the functions base; the client calls `<base>/chat`, plus `?forceFunctionRegion=<VITE_FUNCTIONS_REGION>` when set. With neither it nor `LOCAL_API_URL` set, the chat is off (contact card).
 - Old names (`VITE_CHAT_ENDPOINT`, `CHAT_DEV_PROXY_TARGET`, `CORPUS_REQUIRE_ACTIVE`, `ANTHROPIC_BASE_URL`, `SUPABASE_INTEGRATION`): `pnpm env:check` names the replacement.
@@ -101,7 +101,7 @@ pnpm e2e                                                     # builds with CORPU
 
 The slime game (D33) uses the page itself as its level: every visible element is a platform at its ink bounds, and one collectible per content section floats about one jump above a platform near the top of that section (placed at runtime from the measured page, id `<section>:0`). Nothing is drawn for platforms, and the automatic stepping stones (`ensureClimbable`) are **off** (`createGame(..., { autoStones: true })` turns them on). `pnpm -F @portfolio/web game:report` is the tool for designing stones once the content is final: it builds the example page (or, with `--url <served page>`, uses one that is already served), loads it at 768, 1024 and 1440 px (and 1024/1440 with the chat panel open), builds the game's world from each measurement exactly as the game does, and prints (a) the platform count, (b) every empty space where climbing back is impossible (a platform with nothing within 0.8 jump heights above it: section id, element text, page y, the rise to the nearest platform above), and (c) every collectible with whether real jump physics can reach it from the start. It exits 0 (informational); with `--strict` it exits 1 when any collectible is unreachable. The logic is `app/game/gapReport.ts` (pure, unit tested).
 
-- `CORPUS_SOURCE`: `example` (`data/example/corpus`; `fixtures` was renamed and fails fast), `active` (no URL or version builds the fallback page with a warning: the profile of `data/personal/corpus` if it exists, else of the example) or `active-required` (that fails the build; use on Vercel production after the first release). Empty means `active`. `CORPUS_REQUIRE_ACTIVE` is gone and fails fast. A database error or invalid corpus fails the build on `CI`/`VERCEL` or `active-required`.
+- `CORPUS_SOURCE`: `example` (`data/example/corpus`; `fixtures` was renamed and fails fast), `active` (no URL or version builds the fallback page with a warning: the profile of `data/personal/corpus` if it exists, else of the example) or `active-required` (that fails the build). Empty means `active`, or `active-required` on CI and Vercel, which also refuse `example` and the example-profile fallback (they never have `data/personal`). `CORPUS_REQUIRE_ACTIVE` is gone and fails fast. A database error or invalid corpus fails the build on `CI`/`VERCEL` or `active-required`.
 - The page content is read once per build (the loader result is memoised), so the prerendered HTML and its `.data` file always come from the same corpus version.
 - The web app reads the root `.env.local` (`envDir`); only `VITE_*` reaches the browser. The loader takes `CORPUS_SOURCE`, `CORPUS_READER_DATABASE_URL` and `SITE_URL` from it by name (`apps/web/dev/rootEnv.ts`); process env wins.
 - `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
@@ -115,6 +115,12 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 ```
 
 `pnpm e2e` builds twice (fake `VITE_FUNCTIONS_URL`, answered with `page.route`): the production site (`build/`, port 4173, everything except `e2e/ui.spec.ts` and `e2e/chat-dev.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, written to `build-showcase/`, port 4174, only `e2e/ui.spec.ts`), then starts the `react-router dev` server on port 4175 (**React StrictMode on**, same fake functions URL, project `dev`, only `e2e/chat-dev.spec.ts`: a chip click and a typed question each send exactly one request and finish; StrictMode double effects do not exist in a production build, so only this project can see that class of bug). The production build is asserted to contain no `/__ui` page and no showcase code, and its dialog library only inside the lazy chat chunk. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
+
+### Phase 10 notes (deploy and CI, not configured yet)
+
+- Vercel project: root directory = repo root (the build reads `content/` and `data/`), install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`. Env: `CORPUS_SOURCE=active-required`, `CORPUS_READER_DATABASE_URL`, `VITE_FUNCTIONS_URL`, `VITE_FUNCTIONS_REGION`, `SITE_URL`.
+- Function deploy: `pnpm content:build && pnpm supabase functions deploy chat` (the generated prompt is git-ignored).
+- gitleaks allowlist: the synthetic secrets in `tools/env/src/*.test.ts`, `apps/web/dev/rootEnv.test.ts`, `apps/web/app/content/load.server.test.ts`, `supabase/functions/chat/env.test.ts` and the fake deploy-hook fixture.
 
 ## Database (Supabase, local, no Docker)
 

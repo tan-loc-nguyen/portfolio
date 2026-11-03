@@ -25,6 +25,7 @@ export function buildEnv(port: number) {
     CORPUS_READER_DATABASE_URL: '',
     LOCAL_API_URL: '',
     SITE_URL: '',
+    CI: '',
     VERCEL: '',
     VERCEL_URL: '',
     VERCEL_PROJECT_PRODUCTION_URL: '',

@@ -35,6 +35,10 @@ function prodProblems(prod: Record<string, string | undefined>, local: Record<st
   if (local !== undefined && salt !== '' && salt === (local['IP_HASH_SALT'] ?? '').trim()) {
     problems.push('IP_HASH_SALT is the same as the local one in .env.local (generate a different random string for prod)');
   }
+  const key = (prod['ANTHROPIC_API_KEY'] ?? '').trim();
+  if (local !== undefined && key !== '' && key === (local['ANTHROPIC_API_KEY'] ?? '').trim()) {
+    problems.push('ANTHROPIC_API_KEY is the same as the local one in .env.local (use a dedicated production key)');
+  }
   if ('ANTHROPIC_BASE_URL' in prod) problems.push('ANTHROPIC_BASE_URL is present (test-only: it would redirect the paid key; delete the line)');
   return problems;
 }

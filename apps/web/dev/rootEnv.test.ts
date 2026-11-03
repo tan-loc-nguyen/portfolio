@@ -59,6 +59,7 @@ describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:s
     expect(readBuildEnvFile(fileWith("CORPUS_READER_DATABASE_URL='postgresql://u:p#ss@h/db'\n"))['CORPUS_READER_DATABASE_URL']).toBe('postgresql://u:p#ss@h/db');
     expect(() => readBuildEnvFile(fileWith('CORPUS_READER_DATABASE_URL=postgresql://u:p#ss@h/db\n'))).toThrow(/CORPUS_READER_DATABASE_URL.*unquoted '#'/);
     expect(() => assertNoTruncatedValues('SITE_URL=https://x.example/#top\n')).toThrow(/SITE_URL/);
+    expect(() => assertNoTruncatedValues('CORPUS_SOURCE=active # prod\n')).not.toThrow();
     // names the web build does not read are none of its business
     expect(() => assertNoTruncatedValues('IP_HASH_SALT=a#b\n')).not.toThrow();
   });

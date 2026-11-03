@@ -13,13 +13,14 @@ const DEV_PORT = 4175;
 // The fictional corpus (D29): e2e never reads a database and must not depend on one.
 // The ambient variables that change the output are cleared, so the result does not depend on the machine: the web app
 // also reads the repo-root .env.local, and a value set here (even an empty one) always wins over it
-// (og:url comes from SITE_URL / Vercel's host; CI/VERCEL would only matter for a database source).
+// (og:url comes from SITE_URL / Vercel's host; CI and VERCEL are cleared because they refuse CORPUS_SOURCE=example).
 const buildEnv = {
   CORPUS_SOURCE: 'example',
   CORPUS_REQUIRE_ACTIVE: '',
   CORPUS_READER_DATABASE_URL: '',
   LOCAL_API_URL: '',
   SITE_URL: '',
+  CI: '',
   VERCEL: '',
   VERCEL_URL: '',
   VERCEL_PROJECT_PRODUCTION_URL: '',

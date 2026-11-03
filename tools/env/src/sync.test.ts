@@ -8,7 +8,7 @@ import { FN_VARS, fakeRepo, template } from './testkit.ts';
 const TEMPLATE = template({
   'function-runtime': FN_VARS,
   'web-build': '# WEB_ONLY=\n',
-  'ops-tools': '# OPS_SECRET=\n',
+  'ci-cd': '# OPS_SECRET=\n',
 });
 const GOOD_LOCAL = ['SECRET_KEY=sk-FUNCTION-SECRET', 'SALT=salt-value-0123456789', 'ORIGINS_LIST=http://localhost:5173', 'WEB_ONLY=web', 'OPS_SECRET=sk-OPS-SECRET', 'UNKNOWN=zzz'].join('\n');
 const repo = (local: string | null = GOOD_LOCAL) => fakeRepo({ '.env.example': TEMPLATE, ...(local !== null && { '.env.local': local }) });
@@ -130,14 +130,14 @@ describe('describeFunctionEnv (--print function)', () => {
 
 describe('syncFunctionEnv --target prod (separate source, separate output)', () => {
   const PTEMPLATE = template({
-    'function-runtime': `SECRET_KEY=
+    'function-runtime': `ANTHROPIC_API_KEY=
 IP_HASH_SALT=
 ALLOWED_ORIGINS=http://localhost:5173
 `,
   });
-  const prodRepo = (prod: string | null, local: string | null = 'SECRET_KEY=sk-LOCAL\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\n') =>
+  const prodRepo = (prod: string | null, local: string | null = 'ANTHROPIC_API_KEY=sk-LOCAL\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\n') =>
     fakeRepo({ '.env.example': PTEMPLATE, ...(prod !== null && { '.env.prod.local': prod }), ...(local !== null && { '.env.local': local }) });
-  const GOOD = 'SECRET_KEY=sk-PROD\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=https://site.example,https://www.site.example\n';
+  const GOOD = 'ANTHROPIC_API_KEY=sk-PROD\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=https://site.example,https://www.site.example\n';
   const messageOf = (fn: () => unknown): string => {
     try {
       fn();
@@ -151,10 +151,10 @@ ALLOWED_ORIGINS=http://localhost:5173
   it('reads .env.prod.local and writes supabase/functions/.env.prod (0600), never touching the local file', () => {
     const root = prodRepo(GOOD);
     expect(TARGETS.prod).toEqual({ source: '.env.prod.local', out: 'supabase/functions/.env.prod' });
-    expect(syncFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['SECRET_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] });
+    expect(syncFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] });
     const file = join(root, 'supabase/functions/.env.prod');
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(parseEnv(readFileSync(file, 'utf8'))).toMatchObject({ SECRET_KEY: 'sk-PROD', ALLOWED_ORIGINS: 'https://site.example,https://www.site.example' });
+    expect(parseEnv(readFileSync(file, 'utf8'))).toMatchObject({ ANTHROPIC_API_KEY: 'sk-PROD', ALLOWED_ORIGINS: 'https://site.example,https://www.site.example' });
     expect(readFileSync(file, 'utf8')).not.toContain('sk-LOCAL');
     expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
   });
@@ -170,7 +170,7 @@ ALLOWED_ORIGINS=http://localhost:5173
     ['http://localhost:5173'], ['https://site.example,http://site2.example'], ['https://localhost'], ['https://127.0.0.1:8443'], ['https://[::1]'],
     ['HTTP://site.example'], ['https://site.example, http://127.0.0.1:5173'],
   ])('refuses ALLOWED_ORIGINS=%s, names the variable, writes nothing', (origins) => {
-    const root = prodRepo(`SECRET_KEY=sk-PROD-SENTINEL\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=${origins}\n`);
+    const root = prodRepo(`ANTHROPIC_API_KEY=sk-PROD-SENTINEL\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=${origins}\n`);
     const message = messageOf(() => syncFunctionEnv(root, 'prod'));
     expect(message).toContain('ALLOWED_ORIGINS');
     expect(message).not.toContain('sentinel');
@@ -179,7 +179,7 @@ ALLOWED_ORIGINS=http://localhost:5173
   });
 
   it('refuses an IP_HASH_SALT equal to the local one, without printing it', () => {
-    const root = prodRepo('SECRET_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n');
+    const root = prodRepo('ANTHROPIC_API_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n');
     const message = messageOf(() => syncFunctionEnv(root, 'prod'));
     expect(message).toContain('IP_HASH_SALT');
     expect(message).not.toContain('local-salt-0123456789');
@@ -187,7 +187,7 @@ ALLOWED_ORIGINS=http://localhost:5173
   });
 
   it('accepts the same salt check only when the local file exists (nothing to compare otherwise)', () => {
-    const root = prodRepo('SECRET_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n', null);
+    const root = prodRepo('ANTHROPIC_API_KEY=sk-PROD\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n', null);
     expect(() => syncFunctionEnv(root, 'prod')).not.toThrow();
   });
 
@@ -198,15 +198,22 @@ ALLOWED_ORIGINS=http://localhost:5173
     expect(message).not.toContain('127.0.0.1');
   });
 
+  it('refuses an ANTHROPIC_API_KEY equal to the local one, without printing it', () => {
+    const root = prodRepo('ANTHROPIC_API_KEY=sk-LOCAL\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=https://site.example\n');
+    const message = messageOf(() => syncFunctionEnv(root, 'prod'));
+    expect(message).toContain('ANTHROPIC_API_KEY');
+    expect(message).not.toContain('sk-LOCAL');
+  });
+
   it('lists every problem at once', () => {
-    const root = prodRepo('SECRET_KEY=k\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\nANTHROPIC_BASE_URL=x\n');
+    const root = prodRepo('ANTHROPIC_API_KEY=k\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\nANTHROPIC_BASE_URL=x\n');
     const message = messageOf(() => syncFunctionEnv(root, 'prod'));
     for (const name of ['ALLOWED_ORIGINS', 'IP_HASH_SALT', 'ANTHROPIC_BASE_URL']) expect(message).toContain(name);
   });
 
   it('fails with a clear message when .env.prod.local is missing, or a required name is', () => {
     expect(messageOf(() => syncFunctionEnv(prodRepo(null), 'prod'))).toMatch(/\.env\.prod\.local not found/);
-    expect(messageOf(() => syncFunctionEnv(prodRepo('ALLOWED_ORIGINS=https://site.example\n'), 'prod'))).toMatch(/missing required function variables in \.env\.prod\.local: SECRET_KEY, IP_HASH_SALT/);
+    expect(messageOf(() => syncFunctionEnv(prodRepo('ALLOWED_ORIGINS=https://site.example\n'), 'prod'))).toMatch(/missing required function variables in \.env\.prod\.local: ANTHROPIC_API_KEY, IP_HASH_SALT/);
   });
 
   it('refuses a symlink at the prod output', () => {
@@ -220,7 +227,7 @@ ALLOWED_ORIGINS=http://localhost:5173
 
   it('--print function --target prod describes the prod file only (names, no values, no write)', () => {
     const root = prodRepo(GOOD);
-    expect(describeFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['SECRET_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'], status: 'missing' });
+    expect(describeFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'], status: 'missing' });
     syncFunctionEnv(root, 'prod');
     expect(describeFunctionEnv(root, 'prod').status).toBe('in-sync');
     expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);

@@ -8,14 +8,14 @@ export const BUILD_ENV_NAMES = ['CORPUS_SOURCE', 'CORPUS_READER_DATABASE_URL', '
 const DEV_ENV_NAMES = ['LOCAL_API_URL'] as const;
 const FILE_NAMES: readonly string[] = [...BUILD_ENV_NAMES, ...DEV_ENV_NAMES];
 
-/** An unquoted `#` cuts the value: refuse. */
+/** An unquoted `#` glued to text cuts the value: refuse (` # comment` is fine). */
 export function assertNoTruncatedValues(text: string): void {
   for (const raw of text.split(/\r?\n/)) {
     const match = /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/.exec(raw);
     const name = match?.[1];
     const value = match?.[2] ?? '';
     if (name === undefined || !FILE_NAMES.includes(name)) continue;
-    if (!/^['"`]/.test(value) && value.includes('#')) {
+    if (!/^['"`]/.test(value) && /\S#/.test(value)) {
       throw new Error(`${name} in .env.local contains an unquoted '#', which cuts the value there: put the whole value in single quotes`);
     }
   }

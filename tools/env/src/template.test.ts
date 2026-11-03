@@ -13,17 +13,16 @@ describe('the committed .env.example', () => {
     expect(parsed.problems).toEqual([]);
   });
 
-  it('has the five consumer sections, in order', () => {
-    expect(parsed.sections.map((s) => s.id)).toEqual(['function-runtime', 'web-build', 'ops-tools', 'local-dev', 'ci-only']);
+  it('has the four consumer sections, in order', () => {
+    expect(parsed.sections.map((s) => s.id)).toEqual(['function-runtime', 'web-build', 'ci-cd', 'local-only']);
   });
 
   it('puts each variable in its consumer section', () => {
     const names = (id: string) => parsed.sections.find((s) => s.id === id)?.vars.map((v) => v.name);
     expect(names('function-runtime')).toEqual(['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS', 'PREVIEW_ORIGIN_PATTERN']);
     expect(names('web-build')).toEqual(['SITE_URL', 'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION', 'CORPUS_SOURCE', 'CORPUS_READER_DATABASE_URL']);
-    expect(names('ops-tools')).toEqual(['ANTHROPIC_EVAL_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL_DEPLOY_HOOK_URL']);
-    expect(names('local-dev')).toEqual(['LOCAL_API_URL']);
-    expect(names('ci-only')).toEqual([]);
+    expect(names('ci-cd')).toEqual(['ANTHROPIC_EVAL_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL_DEPLOY_HOOK_URL']);
+    expect(names('local-only')).toEqual(['LOCAL_API_URL']);
   });
 
   it('requires (live lines) exactly the function variables the function cannot start without', () => {
@@ -31,11 +30,11 @@ describe('the committed .env.example', () => {
   });
 
   it('holds no value for a secret-looking name', () => {
-    for (const v of parsed.vars) if (/KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE/.test(v.name)) expect(v.value.trim(), v.name).toBe('');
+    for (const v of parsed.vars) if (/KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE|HOOK|DATABASE_URL/.test(v.name)) expect(v.value.trim(), v.name).toBe('');
   });
 
   it('has no secret-looking VITE_ variable (they are exposed to the browser)', () => {
-    for (const v of parsed.vars.filter((x) => x.name.startsWith('VITE_'))) expect(v.name).not.toMatch(/KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE/);
+    for (const v of parsed.vars.filter((x) => x.name.startsWith('VITE_'))) expect(v.name).not.toMatch(/KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE|HOOK|DATABASE_URL/);
   });
 
   it('lists the removed names nowhere as a variable', () => {
@@ -60,23 +59,27 @@ describe('parseTemplate problems', () => {
 
   it('flags a duplicate name, also across sections', () => {
     expect(problems(template({ 'web-build': '# A_VAR=\n# A_VAR=2\n' })).join('\n')).toMatch(/A_VAR appears twice/);
-    expect(problems(template({ 'web-build': '# A_VAR=\n', 'ops-tools': '# A_VAR=\n' })).join('\n')).toMatch(/A_VAR appears twice/);
+    expect(problems(template({ 'web-build': '# A_VAR=\n', 'ci-cd': '# A_VAR=\n' })).join('\n')).toMatch(/A_VAR appears twice/);
   });
 
-  it('keeps the CI ONLY section to comments', () => {
-    expect(problems(template({ 'ci-only': '# A_VAR=x\n' })).join('\n')).toMatch(/CI ONLY.*comments only/);
-    expect(problems(template({ 'ci-only': '# GitHub Actions: A_VAR, B_VAR\n' }))).toEqual([]);
+  it('reads names only from outside the header blocks (a comment inside one is never a variable)', () => {
+    const text = template().replace('# comment', '# comment\n# NOT_A_VAR=x');
+    expect(parseTemplate(text).vars).toEqual([]);
   });
 
-  it('fails clearly on an unknown, missing or repeated section', () => {
-    expect(problems('==== NOPE ====\n').join('\n')).toMatch(/unknown section 'NOPE' \(known: FUNCTION RUNTIME, WEB BUILD/);
-    expect(problems('==== WEB BUILD ====\n').join('\n')).toMatch(/section 'OPS TOOLS' is missing/);
-    expect(problems(`${template()}\n==== WEB BUILD ====\n`).join('\n')).toMatch(/section 'WEB BUILD' appears twice/);
+  const RULE = '# ==========================================';
+  const block = (title: string) => `${RULE}\n# ${title}\n# comment\n${RULE}\n`;
+
+  it('fails clearly on an unknown, missing or repeated section, or an unterminated block', () => {
+    expect(problems(block('NOPE')).join('\n')).toMatch(/unknown section 'NOPE' \(known: FUNCTION RUNTIME, WEB BUILD, CI\/CD, LOCAL ONLY\)/);
+    expect(problems(block('WEB BUILD')).join('\n')).toMatch(/section 'CI\/CD' is missing/);
+    expect(problems(`${template()}\n${block('WEB BUILD')}`).join('\n')).toMatch(/section 'WEB BUILD' appears twice/);
+    expect(problems(`${RULE}\n# WEB BUILD\n`).join('\n')).toMatch(/unterminated/);
   });
 
   it('flags a variable outside any known section', () => {
     expect(problems('A_VAR=\n').join('\n')).toMatch(/A_VAR is outside a known section/);
-    expect(problems('==== NOPE ====\nA_VAR=\n').join('\n')).toMatch(/A_VAR is outside a known section/);
+    expect(problems(`${block('NOPE')}A_VAR=\n`).join('\n')).toMatch(/A_VAR is outside a known section/);
   });
 
   it('flags a secret-looking VITE_ name', () => {

@@ -1,23 +1,22 @@
-// Parses .env.example: `==== NAME ====` headers, then `NAME=` (live = required) or `# NAME=` (optional) lines.
+// Parses .env.example: `# ====` blocks (title line, comments) per section, then `NAME=` (live = required) or `# NAME=` (optional).
 
-/** Header text -> consumer id. */
+/** Block title -> consumer id. */
 export const SECTION_NAMES = {
   'FUNCTION RUNTIME': 'function-runtime',
   'WEB BUILD': 'web-build',
-  'OPS TOOLS': 'ops-tools',
-  'LOCAL DEV ONLY': 'local-dev',
-  'CI ONLY': 'ci-only',
+  'CI/CD': 'ci-cd',
+  'LOCAL ONLY': 'local-only',
 } as const satisfies Record<string, string>;
 export const SECTION_IDS = Object.values(SECTION_NAMES);
 
 /** VITE_ names reach the browser. */
 export const BROWSER_PREFIX = 'VITE_';
-export const SECRET_LOOKING_NAME = /KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE/;
+export const SECRET_LOOKING_NAME = /KEY|SECRET|TOKEN|SALT|PASSWORD|PRIVATE|HOOK|DATABASE_URL/;
 
 /** Problem text for a secret-looking VITE_ name. */
 export function browserNameProblem(name: string): string | undefined {
   return name.startsWith(BROWSER_PREFIX) && SECRET_LOOKING_NAME.test(name)
-    ? `${name} is VITE_-prefixed (EXPOSED to the browser) but its name says secret (KEY/SECRET/TOKEN/SALT/PASSWORD/PRIVATE): never give a secret that prefix`
+    ? `${name} is VITE_-prefixed (EXPOSED to the browser) but its name says secret (KEY/SECRET/TOKEN/SALT/PASSWORD/PRIVATE/HOOK/DATABASE_URL): never give a secret that prefix`
     : undefined;
 }
 
@@ -36,7 +35,8 @@ export type Template = {
   problems: string[];
 };
 
-const SECTION = /^==== (.+?) ====\s*$/;
+const RULE = /^# =+\s*$/;
+const COMMENT = /^#(?: (.*))?$/;
 const ASSIGNMENT = /^(# ?)?([A-Z][A-Z0-9_]*)=(.*)$/;
 
 export function parseTemplate(text: string): Template {
@@ -44,12 +44,17 @@ export function parseTemplate(text: string): Template {
   const sections: Template['sections'] = [];
   const byName = new Map<string, TemplateVar>();
   let current: Template['sections'][number] | undefined;
+  let block: 'title' | 'body' | undefined; // inside a `# ====` block
 
   text.split(/\r?\n/).forEach((raw, index) => {
     const line = index + 1;
-    const header = SECTION.exec(raw);
-    if (header) {
-      const title = header[1] as string;
+    if (RULE.test(raw)) {
+      block = block === undefined ? 'title' : undefined;
+      return;
+    }
+    if (block === 'title') {
+      const title = (COMMENT.exec(raw)?.[1] ?? '').trim();
+      block = 'body';
       const id = (SECTION_NAMES as Record<string, string>)[title];
       if (id === undefined) {
         problems.push(`line ${line}: unknown section '${title}' (known: ${Object.keys(SECTION_NAMES).join(', ')})`);
@@ -61,6 +66,7 @@ export function parseTemplate(text: string): Template {
       sections.push(current);
       return;
     }
+    if (block === 'body') return;
     const assign = ASSIGNMENT.exec(raw);
     if (!assign) return;
     const name = assign[2] as string;
@@ -70,12 +76,8 @@ export function parseTemplate(text: string): Template {
     byName.set(name, variable);
     current.vars.push(variable);
   });
+  if (block !== undefined) problems.push('an unterminated `# ====` block (the closing rule is missing)');
 
-  for (const section of sections) {
-    if (section.id === 'ci-only' && section.vars.length > 0) {
-      problems.push(`section 'CI ONLY' must be comments only, but assigns ${section.vars.map((v) => v.name).join(', ')}`);
-    }
-  }
   for (const variable of byName.values()) {
     const browser = browserNameProblem(variable.name);
     if (browser) problems.push(`line ${variable.line}: ${browser}`);

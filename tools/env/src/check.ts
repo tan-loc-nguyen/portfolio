@@ -15,6 +15,7 @@ const SECRET_SHAPES: RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/, // JWT
   /sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}/, // Supabase key
   /:\/\/[^:/@\s<]+:(?!your-|<)[^@\s]+@/, // URL password
+  /vercel\.com\/v1\/integrations\/deploy\/(?!your|<)[A-Za-z0-9_]{8,}/, // deploy hook
 ];
 
 /** Line numbers of real-looking secrets. */
@@ -55,7 +56,7 @@ export function listKeys(text: string): { names: string[]; invalid: number[] } {
   const invalid: number[] = [];
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
-    if (line === '' || line.startsWith('#')) return;
+    if (line === '' || line.startsWith('#') || line.startsWith('==')) return;
     const key = /^(?:export\s+)?([^=\s]*)\s*=/.exec(line)?.[1];
     if (key !== undefined && /^[A-Z][A-Z0-9_]*$/.test(key)) names.push(key);
     else invalid.push(i + 1);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tmpdir } from 'node:os';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clearSiteContentCache, loadSiteContent as loadReal, loadSiteContentOnce as loadOnceReal, resolveSiteUrl, type ActiveRow, type LoadDeps, type SiteContent, type SqlClient } from './load.server';
 
@@ -75,12 +75,12 @@ const CI = { CI: 'true' } as NodeJS.ProcessEnv;
 afterEach(() => vi.restoreAllMocks());
 
 // What the fallback page is (D29, D34): the profile of the example corpus alone, no sections, no version.
-const example = await loadSiteContent('example', { warn: quiet() });
+const example = await loadSiteContent('example', { warn: quiet(), env: LOCAL });
 const FALLBACK: SiteContent = { profile: example.profile, experience: [], skills: null, projects: [], versionId: null };
 
 describe('loadSiteContent: example', () => {
   it('reads the fictional example corpus: 1 profile, 2 experience (newest first), skills, 1 project', async () => {
-    const content = await loadSiteContent('example', { warn: quiet() });
+    const content = await loadSiteContent('example', { warn: quiet(), env: LOCAL });
     expect(content.profile?.name).toBe('Alex Example');
     expect(content.experience.map((e) => e.company)).toEqual(['Acme', 'Globex']);
     expect(content.skills?.groups.map((g) => g.name)).toEqual(['Languages', 'Frontend', 'Backend and data', 'Infrastructure']);
@@ -89,7 +89,7 @@ describe('loadSiteContent: example', () => {
   });
 
   it('uses CORPUS_SOURCE=example from the environment when no source is passed', async () => {
-    const content = await loadSiteContent(undefined, { warn: quiet(), env: { CORPUS_SOURCE: 'example' } as NodeJS.ProcessEnv });
+    const content = await loadSiteContent(undefined, { warn: quiet(), env: { ...LOCAL, CORPUS_SOURCE: 'example' } as NodeJS.ProcessEnv });
     expect(content.profile?.name).toBe('Alex Example');
   });
 });
@@ -114,15 +114,12 @@ describe('loadSiteContent: active', () => {
     expect(sql.ended).toBe(1);
   });
 
-  it('an empty result (no active version) falls back with a warning, even in CI', async () => {
-    for (const env of [LOCAL, CI]) {
-      const sql = fakeSql([]);
-      const warn = quiet();
-      const content = await loadSiteContent('active', { sql, warn, env });
-      expect(content).toEqual(FALLBACK);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(sql.ended).toBe(1);
-    }
+  it('an empty result (no active version) falls back with a warning locally', async () => {
+    const sql = fakeSql([]);
+    const warn = quiet();
+    expect(await loadSiteContent('active', { sql, warn, env: LOCAL })).toEqual(FALLBACK);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(sql.ended).toBe(1);
   });
 
   const badRows = [...goodRows, experienceRow({ slug: 'bad', fm: { type: 'experience', title: 'Bad', company: 'Bad' } })];
@@ -217,6 +214,49 @@ describe('the fallback page (D29, D34): no person is written into the code', () 
   it('the same fallback serves a database that is down, outside CI', async () => {
     const content = await loadSiteContent('active', { sql: fakeSql(new Error('boom')), warn: quiet(), env: LOCAL });
     expect(content).toEqual(FALLBACK);
+  });
+});
+
+describe('CI and Vercel never publish the example person', () => {
+  const VERCEL = { VERCEL: '1' } as NodeJS.ProcessEnv;
+  const personal = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'personal-'));
+    mkdirSync(join(dir, 'corpus'));
+    writeFileSync(join(dir, 'corpus', 'profile.md'), readFileSync(join(import.meta.dirname, '../../../../data/example/corpus/profile.md'), 'utf8').replaceAll('Alex Example', 'Sam Real'));
+    return join(dir, 'corpus');
+  };
+
+  it.each([[CI], [VERCEL]])('refuses CORPUS_SOURCE=example, naming active-required', async (env) => {
+    await expect(loadSiteContent('example', { warn: quiet(), env })).rejects.toThrow(/refused on CI and Vercel.*active-required/);
+    await expect(loadSiteContent(undefined, { warn: quiet(), env: { ...env, CORPUS_SOURCE: 'example' } as NodeJS.ProcessEnv })).rejects.toThrow(/active-required/);
+  });
+
+  it.each([[CI], [VERCEL]])('an unset or empty CORPUS_SOURCE behaves as active-required', async (env) => {
+    for (const source of [undefined, '']) {
+      const e = { ...env, ...(source !== undefined && { CORPUS_SOURCE: source }) } as NodeJS.ProcessEnv;
+      await expect(loadSiteContent(undefined, { warn: quiet(), env: e })).rejects.toThrow(/active-required.*CORPUS_READER_DATABASE_URL/);
+      await expect(loadSiteContent(undefined, { sql: fakeSql([]), warn: quiet(), env: e })).rejects.toThrow(/active-required.*no active corpus version/);
+      expect((await loadSiteContent(undefined, { sql: fakeSql(goodRows), warn: quiet(), env: e })).profile?.name).toBe('Sam Real');
+    }
+  });
+
+  it('refuses the example-profile fallback of an explicit `active` (no data/personal on a builder)', async () => {
+    for (const env of [CI, VERCEL]) {
+      await expect(loadSiteContent('active', { warn: quiet(), env })).rejects.toThrow(/refuse the example profile.*active-required/);
+      await expect(loadSiteContent('active', { sql: fakeSql([]), warn: quiet(), env })).rejects.toThrow(/refuse the example profile/);
+    }
+  });
+
+  it('still allows the fallback of the owner\'s own data/personal, and a local build is unchanged', async () => {
+    const content = await loadReal('active', { warn: quiet(), env: CI, personalDir: personal() });
+    expect(content.profile.name).toBe('Sam Real');
+    expect(await loadSiteContent(undefined, { warn: quiet(), env: LOCAL })).toEqual(FALLBACK);
+  });
+
+  it('CI=false and VERCEL=0 do not count as a platform', async () => {
+    for (const env of [{ CI: 'false' }, { VERCEL: '0' }] as NodeJS.ProcessEnv[]) {
+      expect((await loadSiteContent('example', { warn: quiet(), env })).profile.name).toBe('Alex Example');
+    }
   });
 });
 
@@ -322,7 +362,7 @@ describe('example path', () => {
   it('resolves from any working directory', async () => {
     for (const cwd of [tmpdir(), '/', new URL('.', import.meta.url).pathname]) {
       vi.spyOn(process, 'cwd').mockReturnValue(cwd);
-      const content = await loadSiteContent('example', { warn: quiet() });
+      const content = await loadSiteContent('example', { warn: quiet(), env: LOCAL });
       expect(content.profile?.name, cwd).toBe('Alex Example');
       vi.restoreAllMocks();
     }

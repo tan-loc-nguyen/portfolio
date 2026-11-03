@@ -13,12 +13,13 @@ export function fakeRepo(files: Record<string, string>): string {
 }
 
 const TITLES: Record<string, string> = {
-  'function-runtime': 'FUNCTION RUNTIME', 'web-build': 'WEB BUILD', 'ops-tools': 'OPS TOOLS', 'local-dev': 'LOCAL DEV ONLY', 'ci-only': 'CI ONLY',
+  'function-runtime': 'FUNCTION RUNTIME', 'web-build': 'WEB BUILD', 'ci-cd': 'CI/CD', 'local-only': 'LOCAL ONLY',
 };
+const RULE = '# ==========================================';
 
 /** A valid template: every section present; `extra[id]` adds lines to it. */
 export function template(extra: Record<string, string> = {}): string {
-  return Object.entries(TITLES).map(([id, title]) => `==== ${title} ====\n# comment\n${extra[id] ?? ''}`).join('\n');
+  return Object.entries(TITLES).map(([id, title]) => `${RULE}\n# ${title}\n# comment\n${RULE}\n${extra[id] ?? ''}`).join('\n');
 }
 
 export const FN_VARS = `SECRET_KEY=
