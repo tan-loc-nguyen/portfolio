@@ -15,7 +15,7 @@ type Result = GateReport['results'][number];
 function report(hash: string, over: Partial<GateReport> = {}): GateReport {
   return {
     pass: true,
-    model: 'claude-opus-5-5',
+    model: CHAT_MODEL,
     judgeModel: 'claude-opus-5-5',
     contentHashOrFixture: hash,
     today: '2026-11-17',
@@ -89,6 +89,7 @@ describe('releaseDraft', () => {
   });
 
   it.each([
+    ['run on another model', { model: 'claude-haiku-5-5' }, /production chat model/],
     ['partial', { partial: true }, /partial/],
     ['incomplete cost', { costComplete: false }, /cost/],
     ['repeats below 3', { repeats: 2 }, /repeats/],

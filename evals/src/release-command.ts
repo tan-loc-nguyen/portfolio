@@ -50,7 +50,7 @@ export const releaseCommand: ReleaseCommand = async ({ args, db, hook, env }) =>
 
   console.log(`release: draft ${args.draftId}, model ${args.model}, ${cases.length} case(s) x ${GATE_REPEATS} run(s), max cost $${maxCostUsd.toFixed(2)}`);
   if (args.model !== CHAT_MODEL) {
-    console.warn(`warning: --model ${args.model} is not the production chat model (${CHAT_MODEL}); a pass here does not prove the production model.`);
+    console.warn(`warning: --model ${args.model} is not the production chat model (${CHAT_MODEL}); the release gate will refuse this run, so it cannot activate a version.`);
   }
 
   const report = await releaseDraft(args.draftId, {

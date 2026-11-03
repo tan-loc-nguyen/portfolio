@@ -142,6 +142,14 @@ describe('what makes a run pass', () => {
     expect(r.results[0]!.failures.join('\n')).toContain('judge failed');
   });
 
+  it('a turn cut off by max_tokens is incomplete and never passes', async () => {
+    const cut: Stream = CITED.map((e) => (e.type === 'message_delta' ? { ...e, delta: { stop_reason: 'max_tokens' } } : e));
+    const f = fakeClient({ stream: () => cut });
+    const r = await runEvals(opts(f, [c('fact-x')], { repeats: 1 }));
+    expect(r.results[0]!.pass).toBe(false);
+    expect(r.results[0]!.failures).toContain('turn incomplete (the model call did not finish)');
+  });
+
   it('an incomplete turn fails the run, even when its text looks fine; it is not judged', async () => {
     const f = fakeClient({ stream: () => INCOMPLETE });
     const r = await runEvals(opts(f, [c('fact-x')], { repeats: 1 }));

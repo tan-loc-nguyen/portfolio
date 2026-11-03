@@ -120,6 +120,7 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 - Vercel project: root directory = repo root (the build reads `content/` and `data/`), install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`. Env: `CORPUS_SOURCE=active-required`, `CORPUS_READER_DATABASE_URL`, `VITE_FUNCTIONS_URL`, `VITE_FUNCTIONS_REGION`, `SITE_URL`.
 - Function deploy: `pnpm content:build && pnpm supabase functions deploy chat` (the generated prompt is git-ignored).
+- Schedule `select public.daily_maintenance(7, 10)` once a day (`LIMITS.retentionDays`, `LIMITS.staleReservationMinutes`): without it the 7-day chat retention and the stale-reservation sweep never run, and nothing keeps the free project from pausing.
 - gitleaks allowlist: the synthetic secrets in `tools/env/src/*.test.ts`, `apps/web/dev/rootEnv.test.ts`, `apps/web/app/content/load.server.test.ts`, `supabase/functions/chat/env.test.ts` and the fake deploy-hook fixture.
 
 ## Database (Supabase, local, no Docker)
@@ -128,7 +129,7 @@ Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The 
 
 ```sh
 pnpm db:start   # start the local stack (first run downloads the services)
-pnpm db:test    # run every pgTAP file in supabase/tests/ against it
+pnpm db:test    # run every pgTAP file in supabase/tests/ (needs a clean DB: db:reset first, db:seed-local makes it fail)
 pnpm db:reset   # drop the local database and re-apply migrations
 pnpm db:stop    # stop the stack (data kept; runs on dynamic ports)
 pnpm supabase status --env   # local URLs and dev keys (local only, never commit them)
@@ -150,9 +151,9 @@ Then build the connection string by taking the one from the Supabase Dashboard (
 CORPUS_READER_DATABASE_URL=postgresql://corpus_reader:<local password>@127.0.0.1:<db port>/postgres
 ```
 
-To revoke access, run `alter role corpus_reader nologin` or change the password.
+`pnpm db:reset` re-runs migration 0004, which sets the role back to `nologin`: run the `alter role ... login password` statement again after every reset. To revoke access, run `alter role corpus_reader nologin` or change the password.
 
-**Building on Vercel (IPv4 only).** Vercel's build machines have no IPv6, and Supabase's direct database host is IPv6-only unless you buy the IPv4 add-on, so use the pooler connection string from the Dashboard (Connect) for `CORPUS_READER_DATABASE_URL` there. In transaction mode (port 6543) the pooler does not support prepared statements; the loader opens the connection with `prepare: false` for that reason (session mode, port 5432, also works). The connection is TLS: if the driver refuses the handshake, append `?sslmode=require` to the URL. **Unverified:** how the pooler expects the user name of a custom role such as `corpus_reader` (usually `corpus_reader.<project-ref>`, as written above). Verify it on the first real connect (a failing build in CI or on Vercel names the error code, never the URL), and adjust the string if the pooler rejects it.
+**Building on Vercel (IPv4 only).** Vercel's build machines have no IPv6, and Supabase's direct database host is IPv6-only unless you buy the IPv4 add-on, so use the session-mode pooler connection string (port 5432) from the Dashboard (Connect) for `CORPUS_READER_DATABASE_URL` there, with the user `corpus_reader.<project-ref>`. Transaction mode (port 6543) also works: the pooler does not support prepared statements there, and the loader opens the connection with `prepare: false` for that reason. The connection is TLS: if the driver refuses the handshake, append `?sslmode=require` to the URL. **Unverified:** how the pooler expects the user name of a custom role such as `corpus_reader` (usually `corpus_reader.<project-ref>`, as written above). Verify it on the first real connect (a failing build in CI or on Vercel names the error code, never the URL), and adjust the string if the pooler rejects it.
 
 ## Chat function: secrets & deploy
 
@@ -199,7 +200,8 @@ Real function, real Anthropic key (**paid calls**), local database, web app in d
 4. `curl -i` a preflight and a POST with an allowed Origin: exactly one `Access-Control-Allow-Origin`, equal to that origin (not `*`, not duplicated by the gateway); a disallowed Origin gets 403 without one.
 5. Start a stream and kill the client mid-answer: the model call aborts, the partial turn is saved incomplete, `finish` ran once and the spend entry is settled.
 6. `x-sb-edge-region` shows the database's region with `forceFunctionRegion`, and a stream longer than a minute is not cut by the gateway.
-7. After deploying with secrets, a POST from an allowed origin must return an SSE stream (`text/event-stream`), not `503 {"error":"server_misconfigured"}`: that proves the environment is valid AND the code bundled.
+7. Confirm `daily_maintenance(7, 10)` is scheduled and ran once (its JSON result has `purged` and `stale_settled`).
+8. After deploying with secrets, a POST from an allowed origin must return an SSE stream (`text/event-stream`), not `503 {"error":"server_misconfigured"}`: that proves the environment is valid AND the code bundled.
 
 **Bundling check (the function imports `@portfolio/shared/chat` from outside `supabase/functions/`, and that imports the generated prompt `packages/shared/src/generated/prompt.ts`, which is git-ignored: run `pnpm content:build` before every deploy, and in CI before the deploy step).** Before the real deploy, deploy `chat` to a scratch project that has NO secrets set. The expected answer to any request is `503 {"error":"server_misconfigured"}` with a `chat.startup_error` log: it proves the whole module graph, including `@portfolio/shared/chat` and the generated prompt, bundled and loaded (a missing generated file shows up as an import error). A `BOOT_ERROR`, `LOAD_FUNCTION_ERROR` or import error in the function logs means the bundle is broken. Also check the bundled size is under the 20 MB function limit (the deploy output / dashboard shows it). If the CLI cannot bundle the out-of-folder import, fall back to one of: (a) vendor the shared chat code under `supabase/functions/_shared/chat/` with a copy script (it must include `generated/prompt.ts`, so run `pnpm content:build` before copying) and a CI step that fails when the copy differs from `packages/shared/src`, pointing `deno.json` at the copy; or (b) pre-bundle the function with `deno bundle` and deploy the single file.
 

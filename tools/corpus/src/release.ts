@@ -66,6 +66,7 @@ export function trimReport(report: GateReport): Record<string, unknown> {
  */
 function untrustworthy(report: GateReport, hash: string): string | null {
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
+  if (report.model !== CHAT_MODEL) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_MODEL}`;
   if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
   if (report.aborted === true) return `the run was aborted${report.abortReason !== undefined ? `: ${clip(report.abortReason, FAILURE_MAX)}` : ''}`;
   if (!report.costComplete) return 'the cost is incomplete (a call had unknown usage)';
