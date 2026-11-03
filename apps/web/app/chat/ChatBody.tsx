@@ -3,13 +3,12 @@ import { LIMITS } from '@portfolio/shared';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/input';
 import { useChatApi } from './ChatContext';
+import { clampCodePoints, codePoints } from './codePoints';
 import { chatCopy } from './copy';
 import { HandoffCard } from './HandoffCard';
 import { Message } from './Message';
 import { noticeCopy, RETRY_HINT } from './notices';
 import { openStore } from './openStore';
-
-const codePoints = (s: string) => Array.from(s).length;
 
 /** The conversation, the notices, the hand-off card and the composer: what the aside and the sheet both hold. */
 export function ChatBody() {
@@ -135,10 +134,9 @@ export function ChatBody() {
           aria-label={c.inputLabel}
           placeholder={closed ? c.placeholderEnded : c.placeholder}
           rows={2}
-          maxLength={LIMITS.maxMessageChars}
           value={chat.draft}
           disabled={closed}
-          onChange={(e) => chat.setDraft(e.target.value)}
+          onChange={(e) => chat.setDraft(clampCodePoints(e.target.value, LIMITS.maxMessageChars))}
           onKeyDown={onKeyDown}
           onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
           counter={`${length}/${LIMITS.maxMessageChars}`}

@@ -61,20 +61,22 @@ export type ChatAction =
 const DROPS_QUESTION: readonly ServerNotice[] = ['busy', 'rate_limited', 'too_long', 'empty'];
 const CLOSES_CHAT: readonly ServerNotice[] = ['session_limit', 'spend_cap'];
 
-export function initialState(messages: UiMessage[] = []): ChatState {
+/** `closedBy`: a reload after the chat ended for good (session_limit): back to closed, with its notice and a card under the last message. */
+export function initialState(messages: UiMessage[] = [], closedBy: ServerNotice | null = null): ChatState {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  const question = lastUser?.text ?? null;
   return {
     messages,
-    status: 'idle',
-    lastNotice: null,
+    status: closedBy ? 'closed' : 'idle',
+    lastNotice: closedBy,
     handoff: false,
     handoffReason: null,
     nudge: false,
     unavailableRetryable: false,
-    lastQuestion: lastUser?.text ?? null,
+    lastQuestion: question,
     turnOpen: false,
     turn: null,
-    cards: [],
+    cards: closedBy ? [{ turnId: 'restored', userId: lastUser?.id ?? '', afterId: messages[messages.length - 1]?.id ?? null, question: question ?? '', kind: 'notice' }] : [],
   };
 }
 

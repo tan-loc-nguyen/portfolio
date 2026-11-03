@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatEvent, ServerNotice } from '@portfolio/shared';
-import { announcementFor, type AnnounceNow, type AnnounceSeen } from './announce';
+import { announcementFor, repeatable, type AnnounceNow, type AnnounceSeen } from './announce';
 import { chatReducer, initialState, type ChatAction, type ChatState, type UiMessage } from './chatReducer';
 import { noticeCopy } from './notices';
 
@@ -51,5 +51,17 @@ describe('announcementFor: first turn', () => {
     const before = chatReducer(initialState(), { type: 'sent', text: 'Q?', userId: 'u1', assistantId: 'a1' });
     const after = [ev({ type: 'text', text: 'Answer.' }), notice('nudge'), ev(done)].reduce(chatReducer, before);
     expect(said(before, after)).toBe(`Answer. ${noticeCopy('nudge', FIRST).text}`);
+  });
+});
+
+describe('repeatable', () => {
+  it('changes the text only for an identical repeat, and alternates', () => {
+    const once = repeatable('', 'Busy.');
+    expect(once).toBe('Busy.');
+    const twice = repeatable(once, 'Busy.');
+    expect(twice).not.toBe(once);
+    expect(twice.replace('\u200b', '')).toBe('Busy.');
+    expect(repeatable(twice, 'Busy.')).toBe('Busy.');
+    expect(repeatable(twice, 'Other.')).toBe('Other.');
   });
 });

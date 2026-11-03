@@ -15,3 +15,6 @@ export function announcementFor(seen: AnnounceSeen, now: AnnounceNow, first: str
   if (now.nudge && !seen.nudge) parts.push(noticeCopy('nudge', first).text);
   return parts.length > 0 ? parts.join(' ') : null;
 }
+
+/** The live region speaks only when its text changes: an identical repeat gets an invisible suffix (and loses it on the next). */
+export const repeatable = (previous: string, text: string): string => (previous === text ? `${text}\u200b` : text);

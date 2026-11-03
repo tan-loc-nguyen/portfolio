@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { ServerNotice } from '@portfolio/shared';
-import { announcementFor } from './announce';
+import { announcementFor, repeatable } from './announce';
 import { findAnchorElement } from './anchor';
 import { ChatContext, type ChatApi } from './ChatContext';
 import { ChatPanel } from './ChatPanel';
@@ -92,7 +92,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
     setSeenNudge(chat.nudge);
     setSeenLastId(chat.messages[chat.messages.length - 1]?.id);
     const text = announcementFor({ status: seenStatus, nudge: seenNudge, notice: seenNotice, lastId: seenLastId }, { status: chat.status, nudge: chat.nudge, notice: chat.lastNotice, messages: chat.messages, unavailableRetryable: chat.unavailableRetryable }, info.first);
-    if (text) setAnnouncement(text);
+    if (text) setAnnouncement((previous) => repeatable(previous, text));
   }
 
   // ---- mobile: a history entry per open sheet, so the Back gesture closes it ----

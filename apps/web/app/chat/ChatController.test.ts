@@ -380,7 +380,7 @@ describe('client timeout (D32): 15 s without any bytes', () => {
   it('still times out when the fetch implementation ignores the abort signal', async () => {
     const { chat, fetchFn } = setup();
     const ctl = new ReadableStream<Uint8Array>({});
-    fetchFn.mockResolvedValueOnce(new Response(ctl, { status: 200 }));
+    fetchFn.mockResolvedValueOnce(new Response(ctl, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
     chat.send('q');
     await settle();
     await vi.advanceTimersByTimeAsync(LIMITS.clientTimeoutMs);
@@ -427,6 +427,15 @@ describe('failures become `unavailable`', () => {
     chat.send('q');
     await settle();
     expect(chat.getSnapshot()).toMatchObject({ lastNotice: 'unavailable', unavailableRetryable: true });
+    expect(JSON.stringify(chat.getSnapshot())).not.toContain('LEAKED-BODY');
+  });
+
+  it('a 200 that is not an event stream (a wrong URL answering HTML) is unavailable and not retryable', async () => {
+    const { chat, fetchFn } = setup();
+    fetchFn.mockResolvedValueOnce(new Response('<html>LEAKED-BODY</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    chat.send('q');
+    await settle();
+    expect(chat.getSnapshot()).toMatchObject({ status: 'idle', lastNotice: 'unavailable', unavailableRetryable: false });
     expect(JSON.stringify(chat.getSnapshot())).not.toContain('LEAKED-BODY');
   });
 
@@ -699,6 +708,32 @@ describe('messages mirror (display only)', () => {
     expect(chat.getSnapshot().messages[1]!.citations[0]!.n).toBe(1);
     expect(chat.getSnapshot().lastQuestion).toBe('hi');
     expect(chat.getSnapshot().status).toBe('idle');
+  });
+
+  it('a session_limit survives a reload: closed, with its notice and a card, and send stays refused', async () => {
+    const { chat, lives, storage, fetchFn } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('a'), { type: 'notice', kind: 'session_limit' }, done(true, false, 12));
+    expect(chat.getSnapshot().status).toBe('closed');
+    const reloaded = new ChatController({ endpoint: ENDPOINT, fetch: fetchFn as unknown as typeof fetch, storage, randomUUID: uuid });
+    const snap = reloaded.getSnapshot();
+    expect(snap).toMatchObject({ status: 'closed', lastNotice: 'session_limit', lastQuestion: 'q' });
+    expect(snap.cards).toMatchObject([{ afterId: snap.messages.at(-1)!.id, question: 'q' }]);
+    reloaded.send('again');
+    await settle();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a spend cap is not remembered across a reload (it may lift), and a bad stored value is ignored', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, { type: 'notice', kind: 'spend_cap' }, done(false));
+    expect(chat.getSnapshot().status).toBe('closed');
+    expect(new ChatController({ endpoint: ENDPOINT, storage, randomUUID: uuid }).getSnapshot().status).toBe('idle');
+    const bad = memoryStorage({ [STORAGE_KEYS.closed]: 'anything' });
+    expect(new ChatController({ endpoint: ENDPOINT, storage: bad, randomUUID: uuid }).getSnapshot().status).toBe('idle');
   });
 
   it('drops invalid stored shapes (bad JSON, non-array, wrong fields) and keeps the valid entries', () => {

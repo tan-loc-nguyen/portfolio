@@ -1,14 +1,14 @@
 // Framework-free chat client: owns the request, the 15 s timeout, the session id and the sessionStorage mirror.
 // `useChat` is a thin useSyncExternalStore wrapper around this class. Everything with a side effect (fetch, storage,
 // uuid) is injectable; timers are the global ones, so tests use fake timers.
-import { ChatEventSchema, LIMITS } from '@portfolio/shared';
+import { ChatEventSchema, LIMITS, type ServerNotice } from '@portfolio/shared';
 import { chatReducer, initialState, type ChatAction, type ChatState, type UiMessage } from './chatReducer';
 import { SseFrameTooLargeError, parseSse } from './sse';
 
 /** A retry sends the question again and the server counts it again (one of the 12 slots, one of the hourly slots). UI copy: say so. */
 export const RETRY_COUNTS_AS_MESSAGE = true;
 
-export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages' } as const;
+export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages', closed: 'portfolio.chat.closed' } as const;
 
 // The mirror is display only (D30): keep it small so it can never hit the quota on its own.
 const MAX_STORED_MESSAGES = 40;
@@ -79,6 +79,15 @@ function loadMessages(storage: StorageLike | null): UiMessage[] {
   }
 }
 
+/** Only the session limit lasts (the session id is kept for the tab); a spend cap may lift, the next send finds out. */
+function loadClosed(storage: StorageLike | null): ServerNotice | null {
+  try {
+    return storage?.getItem(STORAGE_KEYS.closed) === 'session_limit' ? 'session_limit' : null;
+  } catch {
+    return null;
+  }
+}
+
 function retryableStatus(status: number): boolean {
   // 5xx and gateway throttling may pass; 400/403/405/413/415 are bugs or misconfiguration, a retry cannot fix them.
   return status >= 500 || status === 408 || status === 429;
@@ -102,7 +111,7 @@ export class ChatController {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage;
     this.newId = options.randomUUID ?? defaultRandomUUID;
     this.sessionId = this.loadSessionId();
-    this.state = initialState(loadMessages(this.storage));
+    this.state = initialState(loadMessages(this.storage), loadClosed(this.storage));
     this.snapshot = this.toSnapshot();
   }
 
@@ -161,6 +170,10 @@ export class ChatController {
         void res.body?.cancel().catch(() => {}); // never read or show a response body
         return this.endRun(run, { type: 'failed', retryable: !res.ok ? retryableStatus(res.status) : true });
       }
+      if (!res.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+        void res.body.cancel().catch(() => {}); // a wrong URL answering 200 HTML is a permanent fault: no Retry
+        return this.endRun(run, { type: 'failed', retryable: false });
+      }
       for await (const event of parseSse(res.body, { signal: run.ac.signal, onChunk: () => this.arm(run), onInvalid: (reason) => console.warn(`chat: skipped an invalid stream frame (${reason})`) })) {
         if (this.current !== run) return;
         this.dispatch({ type: 'event', event });
@@ -200,7 +213,10 @@ export class ChatController {
     const next = chatReducer(prev, action);
     if (next === prev) return;
     this.state = next;
-    if (prev.turnOpen && !next.turnOpen) this.persist(next.messages);
+    if (prev.turnOpen && !next.turnOpen) {
+      this.persist(next.messages);
+      if (next.status === 'closed' && next.lastNotice === 'session_limit') this.persistClosed();
+    }
     this.snapshot = this.toSnapshot();
     for (const l of this.listeners) l();
   }
@@ -224,6 +240,14 @@ export class ChatController {
       /* quota or blocked: the id still lives in this controller */
     }
     return id;
+  }
+
+  private persistClosed(): void {
+    try {
+      this.storage?.setItem(STORAGE_KEYS.closed, 'session_limit');
+    } catch {
+      /* the mirror is optional */
+    }
   }
 
   /** Display-only copy for reloads (D30). Written when a turn ends, never per token. */

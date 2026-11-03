@@ -544,11 +544,10 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await expect(panel(page).getByTestId('handoff-card')).toHaveCount(0);
   });
 
-  test('Enter sends, Shift+Enter is a new line, the counter counts code points, maxlength is the server limit', async ({ page }) => {
+  test('Enter sends, Shift+Enter is a new line, the counter counts code points', async ({ page }) => {
     const calls = await mockChat(page, frames([{ type: 'text', text: 'ok' }, done()]));
     await ready(page);
     await askButton(page).click();
-    await expect(input(page)).toHaveAttribute('maxlength', '500');
     await expect(input(page)).toHaveAttribute('enterkeyhint', 'send');
     await input(page).pressSequentially('line one');
     await input(page).press('Shift+Enter');
@@ -734,6 +733,20 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await shot(page, 'notice-session-limit');
   });
 
+  test('session_limit survives a reload: still closed, the limit message and the card', async ({ page }) => {
+    await mockChat(page, SESSION_LIMIT);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'one more?');
+    await expect(input(page)).toBeDisabled();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await askButton(page).click();
+    await expect(input(page)).toBeDisabled();
+    await expect(panel(page)).toContainText('This chat has reached its limit. Please reach Alex directly.');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+  });
+
   test('after the limit the focus stays in the panel (the disabled input hands it to the conversation), also when reopened', async ({ page }) => {
     await mockChat(page, SESSION_LIMIT);
     await ready(page);
@@ -835,20 +848,20 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
   });
 
-  test('too_long: a local notice, nothing is sent, the text stays in the input', async ({ page }) => {
+  test('the input stops at 500 code points, so emoji text is not cut short at 250', async ({ page }) => {
     const calls = await mockChat(page, CITED);
     await ready(page);
     await askButton(page).click();
     await expect(input(page)).toBeEnabled(); // the real panel, not the placeholder
-    // the maxlength attribute stops typing at 500; this simulates text that got past it (a script-set value)
     await input(page).evaluate((el: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'x'.repeat(501));
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '😀'.repeat(600));
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    await expect(input(page)).toHaveValue('😀'.repeat(500));
+    await expect(panel(page).locator('.px-field-counter')).toHaveText('500/500');
     await input(page).press('Enter');
-    await expect(panel(page)).toContainText('That question is too long. Please keep it to 500 characters or fewer.');
-    await expect(input(page)).toHaveValue('x'.repeat(501));
-    expect(calls).toHaveLength(0);
+    await expect.poll(() => calls.length).toBe(1);
+    expect([...calls[0]!.message]).toHaveLength(500);
   });
 });
 
