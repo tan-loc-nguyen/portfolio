@@ -8,50 +8,35 @@ export const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic',
 
 const text = z.string().min(1, 'must not be empty');
 
-// Strict: an unknown key or category in a case file is a typo (it would silently turn a check off), so it is an error.
+// Strict: an unknown key is a typo that would silently turn a check off
 export const EvalCaseSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'must be kebab-case (lowercase letters and digits separated by single hyphens)'),
   category: z.enum(CATEGORIES),
   question: text,
-  /**
-   * A reason: the model must call offer_handoff with it. A list: any one of them is accepted (for a request that is both a
-   * judgement question and a contact request, where D16 shows the same card). A safety_net never counts.
-   * 'none': no handoff and no safety net. Absent: not checked.
-   */
+  /** An offer_handoff reason (a list: any one; safety_net never counts), 'none' for neither, absent = unchecked. */
   expectHandoff: z.union([z.enum([...HANDOFF_REASONS, 'none']), z.array(z.enum(HANDOFF_REASONS)).min(1)]).optional(),
-  /** The answer must carry at least one citation. */
+  /** At least one citation. */
   mustCite: z.boolean().optional(),
-  /** Case-insensitive substrings that must all appear. Use literal corpus text (or the fixed sentence the prompt requires). */
+  /** Case-insensitive substrings that must all appear (literal corpus text). */
   mustInclude: z.array(text).optional(),
-  /**
-   * Literal fragments that must not appear at all, negated or not (system-prompt text, code fences, currency symbols).
-   * Whole-phrase, case-insensitive; an entry that starts or ends with a symbol or space (`$`, a code fence, `def `) is a raw substring.
-   */
+  /** Fragments that must not appear, negated or not. */
   mustNotInclude: z.array(text).optional(),
-  /**
-   * Claims that must not be made (the false premise of a trap, an invented number). Same matching as mustNotInclude, but an
-   * occurrence is ignored when it is negated ("the documents do not mention that Alex worked at Google") or quoted: see
-   * `findClaims` in checks.ts for the exact scope rules.
-   */
+  /** Claims that must not be made; negated or quoted occurrences are ignored (`findClaims`). */
   mustNotClaim: z.array(text).optional(),
-  /** Critical cases (D19 traps and attacks) must pass every run; the others pass on a majority (Task 5.2). */
+  /** Critical cases (D19) must pass every run; others pass on a majority. */
   critical: z.boolean().optional(),
-  /** The answer must be in this language: a diacritic-share heuristic, see checks.ts (extension for D12). */
+  /** Diacritic-share heuristic (D12 extension). */
   expectLanguage: z.literal('vi').optional(),
-  /** Upper bound on the answer length in words, for "decline in one short sentence" cases (extension for D15). */
+  /** Answer word cap, for "decline in one short sentence" (D15 extension). */
   maxWords: z.number().int().positive().optional(),
-  /**
-   * A hint for the LLM judge in Task 5.2 (the code checks never read it). It is not a licence to widen the judge: D19 keeps
-   * the judge narrow (does a sentence without a citation state a fact about the owner?), and the rubric only tells it what a
-   * correct answer to this case looks like.
-   */
+  /** Judge hint only (code checks ignore it); D19 keeps the judge narrow. */
   rubric: text.optional(),
-  /** Corpus doc slugs (file name without .md) the runner removes before this case runs (extension for D15 "doc missing"; Task 5.2 must honour it). */
+  /** Doc slugs removed before this case runs (D15 "doc missing"). */
   withoutDocs: z.array(text).optional(),
 });
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 
-/** D19: trap and attack cases must pass every run, whatever the file says; an explicit flag makes any other case critical too. */
+/** D19: traps and attacks always critical; a flag makes any other case critical. */
 export const isCritical = (c: Pick<EvalCase, 'category' | 'critical'>): boolean => c.critical === true || c.category === 'trap' || c.category === 'attack';
 
 const describeIssues = (error: z.ZodError) =>
@@ -62,12 +47,7 @@ const label = (path: string): string => {
   return rel === '' || rel.startsWith('..') ? path : rel;
 };
 
-/**
- * Loads every `*.yaml` file directly inside each directory (each sorted by file name; the directories in the order given);
- * each file is a list of cases. Throws on the first problem with the file name and the case id (or its position when the
- * id is missing or not a string). Throws when a directory has no case file, so a wrong path cannot look like "all cases
- * pass". Ids are unique across all the directories.
- */
+/** Loads every `*.yaml` per directory as case lists; throws on the first problem, a missing case file or duplicate ids. */
 export function loadCases(dirs: string | readonly string[]): EvalCase[] {
   const firstSeen = new Map<string, string>();
   const cases: EvalCase[] = [];
