@@ -1,4 +1,4 @@
-// Runtime-neutral: runs on Node and on Deno, so no `node:` imports, and the SDK is a type-only import.
+// Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
 import type Anthropic from '@anthropic-ai/sdk';
 import { anchorOf } from '../corpus/schema.ts';
 import type { CorpusDoc } from '../corpus/schema.ts';
@@ -10,41 +10,25 @@ import type { ChatEvent, HandoffReason } from './types.ts';
 type RawEvent = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
 
 export type StreamResult = {
-  /**
-   * Token usage the API reported (message_start merged with the cumulative message_delta), or null if none was seen.
-   * Only meaningful when `usageFinal` is true: until the final message_delta, `output_tokens` is message_start's
-   * placeholder (a few tokens), so a stream that dies early would look almost free.
-   */
+  /** API usage, or null; meaningful only when `usageFinal` (before that output_tokens is a placeholder). */
   usage: Usage | null;
-  /**
-   * True only once a message_delta usage (with output_tokens) was merged, i.e. `usage` is the API's final count.
-   * Task 6.2 must treat `usage === null || !usageFinal` as UNKNOWN and settle the spend at max(seen, reserved),
-   * in practice the reservation.
-   */
+  /** True once a final message_delta merged; otherwise usage is UNKNOWN: settle at the reservation. */
   usageFinal: boolean;
-  /**
-   * True when a fallback model was involved: a `fallback` content block started, or `usage.iterations` has a
-   * `fallback_message` entry or more than one entry (a declined hop). The docs do not say whether a declined hop's
-   * tokens are inside the top-level usage, so Task 6.2 settles at max(actual, reserved), i.e. the reservation, when this is true.
-   */
+  /** A fallback model was involved; its tokens may be outside `usage`, so settle at the reservation. */
   fallbackSeen: boolean;
-  /**
-   * What Task 4.3 stores for this assistant turn: `[{ type: 'text', text }]` with every text block joined, and nothing
-   * else (no citations, tool_use, thinking or fallback blocks, see the history design in prompt.ts). `[]` when the
-   * answer had no text. For an incomplete answer it holds the partial text: the caller must not store it.
-   */
+  /** Stored assistant turn: joined text only, `[]` when empty; do not store an incomplete one. */
   assistantContent: unknown[];
-  /** The reason of the model's valid `offer_handoff` call, or null. The server's `safety_net` card is not reported here. */
+  /** The valid `offer_handoff` reason, or null (the server's `safety_net` card is not reported). */
   handoff: HandoffReason | null;
-  /** Number of distinct citations (same document and cited text count once). */
+  /** Distinct citations (same document and text count once). */
   citations: number;
-  /** True only for a finished answer: message_stop seen after stop_reason end_turn / tool_use / stop_sequence, no error. */
+  /** Finished answer: message_stop after end_turn/tool_use/stop_sequence, no error. */
   complete: boolean;
 };
 
-// Partial tool-input JSON is buffered up to this many characters; the real input is `{"reason":"not_in_corpus"}`.
+// partial tool-input JSON buffer cap; the real input is `{"reason":"not_in_corpus"}`
 const MAX_TOOL_JSON = 2048;
-// The citation event carries at most this many characters of the cited span (the full text still decides the number).
+// cap on cited-span characters sent (the full text still decides the number)
 const MAX_CITED_TEXT = 500;
 const FINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'tool_use', 'stop_sequence']);
 const HANDOFF_TOOL_NAME = 'offer_handoff';
@@ -53,11 +37,7 @@ type Record_ = Record<string, unknown>;
 const isRecord = (v: unknown): v is Record_ => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
-/**
- * The one validity rule for a `citations_delta` citation, used by stream translation and by the eval runner's citation
- * marks: the document index must be an integer inside the request's document count and the cited text a string. A
- * citation that fails it is never shown to the visitor, so it must never count as a citation anywhere.
- */
+/** Valid citation: integer document index within the count and string text (shared with the eval runner). */
 export function readCitation(raw: unknown, docCount: number): { index: number; citedText: string } | null {
   if (!isRecord(raw)) return null;
   const { document_index: index, cited_text: citedText } = raw;
@@ -82,7 +62,7 @@ class Translator {
   handoff: HandoffReason | null = null;
 
   constructor(docs: CorpusDoc[]) {
-    // The request builder sends the documents in orderDocs order: a citation's document_index refers to that order.
+    // documents are sent in orderDocs order; document_index refers to it
     this.ordered = orderDocs(docs);
   }
 
@@ -98,7 +78,7 @@ class Translator {
     }
   }
 
-  /** Events owed at the end of the stream: the safety net for a finished answer with no citation and no handoff. */
+  /** Safety net owed at the end: a finished answer with no citation and no handoff. */
   finish(): ChatEvent[] {
     if (this.complete && this.citationNumbers.size === 0 && this.handoff === null) return [{ type: 'handoff', reason: 'safety_net' }];
     return [];
@@ -147,7 +127,7 @@ class Translator {
       case 'message_delta':
         if (isRecord(event.delta) && typeof event.delta.stop_reason === 'string') this.stopReason = event.delta.stop_reason;
         this.mergeUsage(event.usage);
-        // message_delta carries the cumulative output count; message_start's output_tokens is only a placeholder.
+        // message_start's output_tokens is only a placeholder
         if (isRecord(event.usage) && count(event.usage.output_tokens) !== undefined) this.usageFinal = true;
         this.scanIterations(event.usage);
         return [];
@@ -164,7 +144,7 @@ class Translator {
 
   private mergeUsage(raw: unknown): void {
     if (!isRecord(raw)) return;
-    // message_start carries the final input and cache counts; message_delta is cumulative and may hold null for fields it does not repeat.
+    // message_delta is cumulative and may hold null for fields it does not repeat
     const next = {
       input: count(raw.input_tokens),
       output: count(raw.output_tokens),
@@ -176,8 +156,7 @@ class Translator {
     }
   }
 
-  // usage.iterations lists every sampling attempt: a `fallback_message` entry is the fallback model that served the answer,
-  // and with no server tools in play a second entry can only be a declined hop.
+  // a `fallback_message` entry served the answer; a second one is a declined hop
   private scanIterations(usage: unknown): void {
     const iterations = isRecord(usage) ? usage.iterations : undefined;
     if (!Array.isArray(iterations)) return;
@@ -193,8 +172,7 @@ class Translator {
     else this.blocks.set(index, { kind: 'other' }); // thinking, redacted_thinking, fallback, other tools, ...
   }
 
-  // A delta only counts for a block that started and has not stopped yet: a stray or late delta (e.g. text after a
-  // thinking block) never leaks into the answer.
+  // a stray or late delta (text after a thinking block) must not leak into the answer
   private delta(block: Block | undefined, delta: Record_): ChatEvent[] {
     if (block === undefined) return [];
     switch (delta.type) {
@@ -227,7 +205,7 @@ class Translator {
     const known = this.citationNumbers.get(key);
     const n = known ?? this.citationNumbers.size + 1;
     this.citationNumbers.set(key, n);
-    // Numbering uses the full text; only what goes over the wire is capped.
+    // numbering uses the full text; only the wire is capped
     const shown = citedText.length > MAX_CITED_TEXT ? `${citedText.slice(0, MAX_CITED_TEXT)}…` : citedText;
     return [{ type: 'citation', n, slug: doc.slug, anchor: anchorOf(doc), citedText: shown }];
   }
@@ -251,12 +229,7 @@ class Translator {
   }
 }
 
-/**
- * Translates the model's raw stream into the events the browser receives (D11, D12, D16). Never throws to its consumer:
- * a throwing source ends the answer as incomplete. If the consumer stops iterating, the source's `return()` is called
- * so the model call is aborted. A `source.next()` that never settles (a stalled connection) cannot be interrupted by
- * `return()`: the caller (Task 4.3) must own an AbortController and the timeouts that end the underlying request.
- */
+/** Raw stream to browser events (D11, D12, D16); never throws; a stalled `next()` needs the caller's AbortController. */
 export async function* translateStream(events: AsyncIterable<RawEvent>, docs: CorpusDoc[]): AsyncGenerator<ChatEvent, StreamResult> {
   const translator = new Translator(docs);
   const source = events[Symbol.asyncIterator]();
@@ -282,7 +255,7 @@ export async function* translateStream(events: AsyncIterable<RawEvent>, docs: Co
       try {
         await source.return?.();
       } catch {
-        // aborting is best effort
+        // best effort
       }
     }
   }

@@ -1,4 +1,4 @@
-// Runtime-neutral: runs on Node and on Deno (`npm:@anthropic-ai/sdk`), so no `node:` imports, and the SDK is a type-only import.
+// Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
 import type Anthropic from '@anthropic-ai/sdk';
 import { anchorOf } from '../corpus/schema.ts';
 import { PROMPT_TEMPLATE } from '../generated/prompt.ts';
@@ -10,10 +10,7 @@ import type { ChatConfig } from './config.ts';
 import { HANDOFF_REASONS } from './types.ts';
 import type { StoredTurn } from './types.ts';
 
-// The prompt text is content (content/assistant/system-prompt.md, built into ../generated/prompt.ts by `pnpm content:build`).
-// Its wording follows D2 (third-person assistant), D12 (visitor's language), D14 (documents are the only source), D15
-// (evidence, gaps, no verdicts) and D16 (handoff by tool). It is public by design (spec §11): no safeguard depends on it
-// staying secret; caps and limits live in code. `{{name}}` is the owner's first name, taken from the corpus's profile.
+// Prompt text is content (system-prompt.md -> generated/prompt.ts), public by design (spec §11); `{{name}}` is the owner.
 export const systemPrompt = (name: string): string => fillTemplate(PROMPT_TEMPLATE, { name });
 
 export const handoffTool = (name: string): Anthropic.Tool => ({
@@ -31,15 +28,14 @@ export const handoffTool = (name: string): Anthropic.Tool => ({
     required: ['reason'],
     additionalProperties: false,
   },
-  // No `strict`: the schema is checked in code instead, and the corpus documents must keep working with Citations (see decisions log).
+  // no `strict`: schema checked in code, and documents must keep working with Citations
 });
 
 type ChatRequest = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
 
 const CACHE = { type: 'ephemeral' } as const;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-// Server-side refusal fallback exists for these models only (refusals-and-fallback docs, 2026-11-17); Haiku 5.5 has none.
-// A Record, so adding a ModelId forces a decision here.
+// Server-side refusal fallback exists for these models only (2026-11-17); a Record forces a decision per ModelId.
 const HAS_SERVER_FALLBACK: Record<ModelId, boolean> = {
   'claude-haiku-5-5': false,
   'claude-sonnet-5-5': true,
@@ -48,27 +44,19 @@ const HAS_SERVER_FALLBACK: Record<ModelId, boolean> = {
 
 const bySlug = (a: CorpusDoc, b: CorpusDoc) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
 
-/**
- * The docs in the order their document blocks are sent. A citation's `document_index` counts document blocks in this
- * order, so stream translation (Task 4.2) must map indices through this same function, never through its own sort.
- * Plain code-unit comparison: the order must not depend on the runtime's locale.
- */
+/** Docs in document-block order; citation `document_index` maps through this (code-unit compare, locale-free). */
 export const orderDocs = (docs: readonly CorpusDoc[]): CorpusDoc[] => [...docs].sort(bySlug);
 
-// One whole sentence: ends in exactly one terminal mark, never "Inc.." (Citations chunk plain text by sentence).
+// one whole sentence, exactly one terminal mark (Citations chunk by sentence)
 const end = (text: string) => {
   const t = text.trim();
   return /[.!?]$/.test(t) ? t : `${t}.`;
 };
 const sentence = (label: string, value: string) => end(`${label}: ${value}`);
-// URLs and emails get no trailing period: "https://x/y." reads as part of the link.
+// no trailing period on URLs/emails
 const bare = (label: string, value: string) => `${label}: ${value.trim()}`;
 
-/**
- * Facts from the frontmatter, one whole sentence per line, in a fixed order per doc type (never in key order of the
- * object), so the text is byte-identical however the keys arrive. They go into the citable `data` because `title` and
- * `context` are never cited. Page chrome (title, anchor, example questions) is not a fact and is left out.
- */
+/** Frontmatter facts, one sentence per line in fixed order (byte-identical); in `data` since `title`/`context` are never cited. */
 function factLines(doc: CorpusDoc): string[] {
   const fm = doc.frontmatter;
   switch (fm.type) {
@@ -103,8 +91,7 @@ function factLines(doc: CorpusDoc): string[] {
 
 function documentBlock(doc: CorpusDoc): Anthropic.Beta.BetaRequestDocumentBlock {
   const facts = factLines(doc).join('\n');
-  // Never an empty `data` (the API rejects empty documents, and the doc must keep its slot so document_index stays aligned):
-  // a doc with no facts and no body is rendered as its title.
+  // never an empty `data` (API rejects it; the slot keeps document_index aligned): render the title
   const data = [facts, doc.body.trim()].filter((part) => part !== '').join('\n\n') || end(`Title: ${doc.title.trim() || doc.slug}`);
   return {
     type: 'document',
@@ -115,9 +102,7 @@ function documentBlock(doc: CorpusDoc): Anthropic.Beta.BetaRequestDocumentBlock 
   };
 }
 
-// Stored turns hold Anthropic content as returned. A replayed turn is reduced to its plain text: citations are dropped
-// (their document indices belong to one request's documents, and 2026-10-21 rejects cited text in user turns), as are
-// tool_use (the handoff is a one-shot signal with no tool_result to answer), thinking and fallback blocks.
+// replay keeps plain text only: citations, tool_use, thinking and fallback blocks are dropped
 function plainText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -132,7 +117,7 @@ function plainText(content: unknown): string {
 function historyMessages(history: StoredTurn[]): Anthropic.Beta.BetaMessageParam[] {
   const out: Anthropic.Beta.BetaMessageParam[] = [];
   for (const turn of history as unknown[]) {
-    // Stored data is not trusted to be well-formed: only user and assistant turns with some text are replayed.
+    // stored data is untrusted: only user/assistant turns with text
     const t = turn as { role?: unknown; content?: unknown } | null;
     if (t === null || typeof t !== 'object' || (t.role !== 'user' && t.role !== 'assistant')) continue;
     const text = plainText(t.content);
@@ -142,7 +127,7 @@ function historyMessages(history: StoredTurn[]): Anthropic.Beta.BetaMessageParam
   return out;
 }
 
-/** `today` is text in the prompt, so only a real calendar date (YYYY-MM-DD) is accepted. */
+/** Only a real calendar date (YYYY-MM-DD): it becomes prompt text. */
 function assertIsoDate(today: string): void {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
   const d = m === null ? null : new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
@@ -151,12 +136,7 @@ function assertIsoDate(today: string): void {
   }
 }
 
-/**
- * One chat request: system prompt, the whole corpus as cited documents (one cache marker on the last), the stored history
- * (a second marker on its last turn) and the final user turn: the site's date line, then the visitor's new question in its
- * own block. Both sit after the last cache marker, so `today` never changes the cached prefix. Visitor text only ever
- * travels in user turns. Pure: the caller supplies `today` (ISO `YYYY-MM-DD`); nothing here reads a clock.
- */
+/** One request; date line and question follow the last cache marker so `today` never changes the cached prefix. */
 export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], question: string, cfg: ChatConfig, today: string): ChatRequest {
   assertIsoDate(today);
   const documents = orderDocs(docs).map(documentBlock);
