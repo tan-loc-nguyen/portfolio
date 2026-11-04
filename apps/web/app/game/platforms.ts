@@ -1,13 +1,11 @@
-// The pure geometry around the platforms (Task 9.2, D31/D33). No DOM access here: what IS a platform is decided by
-// visibleThings.ts (the one source of truth, shared with the fixture generator); domHost.ts measures the DOM and passes plain
-// numbers in. Page coordinates, y down.
+// Pure geometry around platforms (D31, D33); page coordinates, y down.
 import { JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, type Body, type Bounds, type Rect } from './physics';
 
-/** The 0.8 safety factor of D31's design rule: the largest rise between platforms. */
+/** D31's 0.8 safety factor: the largest rise between platforms. */
 export const CLIMB_FRACTION = 0.8;
-/** "Near horizontally" in the climb rule: the gap between two platforms' x-ranges, in px, that a jump still bridges comfortably. */
+/** Max x-gap between platforms that still counts as "near" for the climb rule. */
 export const CLIMB_NEAR_PX = 80;
-/** A platform must be at least this much higher to count as "above". */
+/** A platform must be at least this much higher to count as above. */
 const MIN_RISE_PX = 1;
 
 /** A getBoundingClientRect-like box, in viewport coordinates. */
@@ -18,13 +16,13 @@ export function pageRect(box: ClientBox, scroll: { x: number; y: number }): Rect
   return { x: box.left + scroll.x, y: box.top + scroll.y, w: box.width, h: box.height };
 }
 
-/** Horizontal limits of the slime's box: the content column, and the chat panel's left edge when the panel is open (D4). */
+/** The content column, minus the chat panel when open (D4). */
 export function contentBounds(content: { x: number; w: number }, chatPanelLeft: number | null): { minX: number; maxX: number } {
   const right = content.x + content.w;
   return { minX: content.x, maxX: chatPanelLeft === null ? right : Math.max(content.x, Math.min(right, chatPanelLeft)) };
 }
 
-/** Physics bounds: the column plus the castle ground, which is the footer's top edge (its ground line). */
+/** Physics bounds: the column, with the footer's top edge as the castle ground. */
 export function gameBounds(content: { x: number; w: number }, chatPanelLeft: number | null, footer: Rect): Bounds {
   return { ...contentBounds(content, chatPanelLeft), floorY: footer.y };
 }
@@ -32,29 +30,26 @@ export function gameBounds(content: { x: number; w: number }, chatPanelLeft: num
 export const CASTLE = { w: 96, h: 72 } as const;
 const CASTLE_MARGIN_PX = 8;
 
-/** The castle stands on the footer's ground line, at the right end of the column (page coordinates). */
+/** Stands on the footer ground line at the column's right end. */
 export function castleRect(footer: Rect): Rect {
   const x = Math.max(footer.x, footer.x + footer.w - CASTLE.w - CASTLE_MARGIN_PX);
   return { x, y: footer.y - CASTLE.h, w: CASTLE.w, h: CASTLE.h };
 }
 
-/** The slime has reached the castle when its centre is inside the castle's x-range and its box touches the castle's vertical range. */
+/** Centre inside the castle's x-range and the box touching its vertical range. */
 export function reachesCastle(body: Body, castle: Rect): boolean {
   const cx = body.x + SLIME.w / 2;
   return cx >= castle.x && cx <= castle.x + castle.w && body.y + SLIME.h > castle.y && body.y < castle.y + castle.h;
 }
 
-/**
- * Where a run starts (D33): standing on top of `on`, centred on it. `on` is a zero-height spot at the bottom of the idle slime sprite in the ask section, a visible
- * element and so a platform like any other; no invisible ledge.
- */
+/** Run start (D33): centred on `on`, a zero-height spot under the idle sprite, a platform like any other. */
 export function startBody(on: Rect): Body {
   return { x: on.x + (on.w - SLIME.w) / 2, y: on.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0 };
 }
 
 const xGap = (a: Rect, b: Rect) => Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
 
-/** Platforms that break the design rule: no platform above within `CLIMB_FRACTION * jumpHeight`, near horizontally. The topmost ones are exempt. */
+/** Platforms with nothing within 0.8 jump heights above and near; topmost exempt. */
 export function findUnclimbable(platforms: Rect[], jumpHeight: number): Rect[] {
   const maxRise = CLIMB_FRACTION * jumpHeight;
   return platforms.filter((p) => {
@@ -69,22 +64,15 @@ export function findUnclimbable(platforms: Rect[], jumpHeight: number): Rect[] {
   });
 }
 
-/** D31's design rule: from any platform there is a way up to a platform at most 0.8 jump heights higher, so the visitor can always climb back. */
+/** D31's rule: the visitor can always climb back. */
 export function canClimbBack(platforms: Rect[], jumpHeight: number = JUMP_HEIGHT_PX): boolean {
   return findUnclimbable(platforms, jumpHeight).length === 0;
 }
 
-/** A body embedded in a platform by at most this much (feet below the top) counts as standing on it: a layout shift of a few px must not drop the slime to the next line. */
+/** Embedded by at most this much counts as standing: a few px of layout shift must not drop the slime a line. */
 export const RESNAP_EMBED_PX = 8;
 
-/**
- * After a re-measure (resize, fonts, chat panel) put the body on the nearest platform top AT OR BELOW its feet (a top up to
- * RESNAP_EMBED_PX above the feet counts: the body was embedded by a small shift), never inside one: the result stands exactly on a top
- * with onGround set, vy 0, dropping/dropFrom cleared. Physics cannot repair a moved layout (platforms that moved down make the body
- * fall, platforms that moved up more than RIDE_UP_PX let it through), so 9.4 calls this after every re-measure.
- * `bounds` (optional): x is clamped into the column first (the panel opening shrinks it); `floorY` is the fallback when no platform is below
- * and caps the search (platforms below the floor never count). Without bounds and with nothing below, the body is left to fall (onGround false).
- */
+/** After a re-measure: stand on the nearest top at or below the feet, clamped into `bounds`. */
 export function resnap(body: Body, platforms: Rect[], bounds?: Bounds): Body {
   const x = bounds ? Math.min(Math.max(body.x, bounds.minX), Math.max(bounds.minX, bounds.maxX - SLIME.w)) : body.x;
   const feet = body.y + SLIME.h;

@@ -1,26 +1,23 @@
-// Collectibles (D33, D25, round B): placed at RUNTIME from the measured page, nothing hand-tuned. One per content section that exists,
-// floating about one jump above a platform near the top of its section, inside that platform's ink extent. The id is
-// `${sectionId}:0`, so it is anchored to the section: every re-measure recomputes the position from the page, and the run (which keys
-// its facts by id) is never confused by a layout shift. A section that is absent (D29) simply has none: N is whatever was placed.
+// Collectibles (D33, D25): placed at runtime, one per existing section (D29), id `${sectionId}:0`.
 import { JUMP_HEIGHT_PX, type Bounds, type Rect } from './physics';
 import { CLIMB_FRACTION } from './platforms';
 import type { PlatformSample } from './visibleThings';
 
-/** The gem: 8 x 8 sprite px at x3 (sprites.ts GEM_FRAMES). */
+/** 8 x 8 sprite px at x3 (sprites.ts GEM_FRAMES). */
 export const COLLECTIBLE = { w: 24, h: 24 } as const;
 
-/** A collectible box plus its STABLE id (`${sectionId}:0`). */
+/** Box plus STABLE id. */
 export type Collectible = Rect & { id: string };
 
-/** The sections that get one, in page order. */
+/** In page order. */
 export const COLLECTIBLE_SECTIONS = ['experience', 'skills', 'projects', 'contact'] as const;
 
-/** Gap between the gem's bottom and the platform top: one jump by the design rule (0.8 of the jump height), so a normal jump always reaches it. */
+/** Gap above the platform: 0.8 jump heights (D31), so a normal jump reaches it. */
 export function collectibleRise(jumpHeight: number = JUMP_HEIGHT_PX): number {
   return Math.floor(CLIMB_FRACTION * jumpHeight);
 }
 
-/** The platform's ink extent inside the slime column, or null when the gem would not fit on it. */
+/** Ink extent inside the column, or null when the gem would not fit. */
 function extent(p: Rect, bounds: Bounds): { x0: number; x1: number } | null {
   const x0 = Math.max(p.x, bounds.minX);
   const x1 = Math.min(p.x + p.w, bounds.maxX);
@@ -30,17 +27,13 @@ function extent(p: Rect, bounds: Bounds): { x0: number; x1: number } | null {
 const isHeading = (p: PlatformSample) => /^h[1-6]$/.test(p.tag);
 const isDivider = (p: PlatformSample) => p.label === 'divider';
 
-/**
- * The platform a section's collectible floats above: the first heading of the section (it is the top of the section and has the page's
- * widest ink among the first lines), else the first element that is not a divider, else the divider. Elements outside the section's
- * vertical range, below the castle ground or too narrow for the gem are not candidates.
- */
+/** First heading in the section, else first non-divider, else the divider. */
 export function collectiblePlatform(elements: readonly PlatformSample[], section: Rect, bounds: Bounds): PlatformSample | null {
   const inside = elements.filter((p) => p.y >= section.y && p.y < section.y + section.h && p.y < bounds.floorY && extent(p, bounds) !== null);
   return inside.find(isHeading) ?? inside.find((p) => !isDivider(p)) ?? inside[0] ?? null;
 }
 
-/** One collectible per section in `anchors` that has a usable platform, in page order. */
+/** One per section in `anchors` with a usable platform. */
 export function placeCollectibles(
   elements: readonly PlatformSample[],
   anchors: Record<string, Rect>,
