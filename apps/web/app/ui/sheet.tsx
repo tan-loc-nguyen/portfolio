@@ -4,30 +4,21 @@ import { PixelIcon } from '../theme/PixelIcon';
 import { Button } from './button';
 import { cn } from './cn';
 
-/*
- * The modal sheet (D8, D20): Radix Dialog, restyled. This module is the ONLY place the dialog library is imported, and
- * nothing in the prerendered page imports it: Task 8.2 loads it with React.lazy on first open, so the initial JS stays
- * within budget (the library is about 15 KB gzipped).
- *
- * What Radix gives: focus moves in and is trapped, Esc and the overlay close it, focus returns to the trigger, the
- * rest of the page is aria-hidden and scroll-locked, the title names the dialog (aria-labelledby).
- *   <Sheet><SheetTrigger asChild><Button>Open</Button></SheetTrigger>
- *     <SheetContent title="Chat" description="..." side="right">...</SheetContent></Sheet>
- */
+// Modal sheet (D8, D20): Radix Dialog, the only import site (lazy-loaded).
 export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
 export const SheetClose = Dialog.Close;
 
 export type SheetContentProps = Omit<ComponentProps<typeof Dialog.Content>, 'title'> & {
-  /** right = a side panel (desktop); fullscreen = covers the viewport (mobile). */
+  /** right = desktop side panel; fullscreen = mobile. */
   side?: 'right' | 'fullscreen';
-  /** The dialog's accessible name, shown as the header. */
+  /** Accessible name, shown as the header. */
   title: ReactNode;
-  /** Optional accessible description (aria-describedby), shown under the header. */
+  /** Optional aria-describedby text under the header. */
   description?: ReactNode;
-  /** The accessible name of the close button (default "Close"). */
+  /** Close button accessible name (default "Close"). */
   closeLabel?: string;
-  /** Replaces the default padding of the body (a body that lays itself out edge to edge). */
+  /** Replaces the default body padding. */
   bodyClassName?: string;
 };
 
@@ -38,7 +29,7 @@ export function SheetContent({ side = 'right', title, description, closeLabel = 
       <Dialog.Content
         data-slot="sheet-content"
         data-side={side}
-        // Radix hides the rest of the page with aria-hidden but does not set this; it states what the pattern is.
+        // Radix aria-hides the page but does not set this
         aria-modal="true"
         {...(description ? {} : { 'aria-describedby': undefined })}
         {...props}

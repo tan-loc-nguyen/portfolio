@@ -4,14 +4,10 @@ import { UI } from '../copy';
 
 export const MAILTO_SUBJECT = UI.handoff.mailtoSubject;
 
-/** Some mail clients and browsers drop or break a mailto URL beyond roughly 2000 characters; stay well below. */
+/** Some clients break mailto URLs beyond ~2000 characters. */
 const MAX_ENCODED_BODY = 1400;
 
-/**
- * Plain text safe to put in a mailto body: control characters (newlines, tabs, NUL, DEL, C1) and bidi overrides become
- * nothing or a space, lone surrogates (encodeURIComponent would throw on them) become U+FFFD, whitespace collapses,
- * and the text is capped at the server's 500 code points.
- */
+/** Safe mailto text: control/bidi stripped, lone surrogates to U+FFFD, capped at the server limit. */
 export function cleanQuestion(raw: string): string {
   const text = raw
     // eslint-disable-next-line no-control-regex -- stripping control characters is the point
@@ -23,7 +19,7 @@ export function cleanQuestion(raw: string): string {
   return Array.from(text).slice(0, LIMITS.maxMessageChars).join('').trim();
 }
 
-/** Keeps whole code points until the ENCODED body would pass the limit (a CJK character encodes to 9 characters). */
+/** Whole code points up to the encoded limit (a CJK character encodes to 9). */
 function fitEncoded(text: string): string {
   let out = '';
   let length = 0;
@@ -37,8 +33,7 @@ function fitEncoded(text: string): string {
 }
 
 export function buildMailto(email: string, question: string | null): string {
-  // The address comes from the corpus. It is used as the path of the URL only: anything that could start a query,
-  // a fragment or another header is cut off.
+  // the corpus address is used as the URL path only: cut anything that could start a query, fragment or header
   const address = encodeURIComponent(email.split(/[?#&\s]/)[0] ?? '').replace(/%40/g, '@');
   const body = fitEncoded(cleanQuestion(question ?? ''));
   const params = [`subject=${encodeURIComponent(MAILTO_SUBJECT)}`, ...(body ? [`body=${encodeURIComponent(body)}`] : [])];

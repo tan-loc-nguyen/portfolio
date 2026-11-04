@@ -10,8 +10,7 @@ import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
 // Root .env.local via envDir; only VITE_* reaches the browser (D28).
 const ROOT = resolve(import.meta.dirname, '../..');
 
-// __GAME_TEST_HOOK__ (Task 9.4): true only in the e2e showcase build (UI_SHOWCASE=1, its own build directory); in every other
-// build it is a compile-time false, so the game's `window.__game` test hook is dead code that is never bundled.
+// __GAME_TEST_HOOK__: true only in the showcase build (UI_SHOWCASE=1), else compile-time false
 export default defineConfig(({ command, isPreview, mode }) => {
   // loader names only (dev/rootEnv.ts)
   const rootFile = readBuildEnvFile(ROOT);
