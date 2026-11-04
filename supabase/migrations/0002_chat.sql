@@ -1,17 +1,9 @@
--- Chat sessions, messages, abuse limits, unanswered-question log, retention
--- (spec D16 handoff counters, D17 knowledge loop, D18 abuse protection, D30 history, D32 in-flight lock).
---
--- The numbers (12 / 6 / 20 / 50 / 120 s / 24 / 3 / 7) live in LIMITS (packages/shared/src/limits.ts)
--- and arrive as function parameters; nothing here defaults to them.
---
--- Access model: RLS is enabled with NO policies on every table and anon / authenticated have no
--- privileges. The Edge Function (service_role) reaches the data through the functions below; the
--- one direct grant is INSERT on chat_messages, because saving the two turns of a message is
--- a plain insert. Everything else about sessions, counters and the unanswered log goes through
--- security definer functions.
+-- Chat sessions, messages, abuse limits, unanswered log, retention (D16, D17, D18, D30, D32).
+-- Limits (LIMITS in packages/shared) arrive as function parameters; nothing here defaults to them.
+-- RLS on, no policies; service_role only gets INSERT on chat_messages, the rest via security definer functions.
 
 -- ------------------------------------------------------------------- tables
--- One row per browser session id (D16 / D18). ip_hash is the salted hash, never the IP.
+-- ip_hash is the salted hash, never the IP (D16, D18)
 create table public.chat_sessions (
   id               uuid primary key,
   ip_hash          text not null,
@@ -20,9 +12,7 @@ create table public.chat_sessions (
   created_at       timestamptz not null default now()
 );
 
--- The server's own copy of the conversation (D30): the model is only ever fed from here.
--- content is the Anthropic message content (a string or an array of blocks), stored as given.
--- complete = false marks an answer cut short (stream died, refusal); see begin_turn for how it is replayed.
+-- Server-side conversation copy (D30); complete = false marks a cut-short answer (see begin_turn)
 create table public.chat_messages (
   id                bigint generated always as identity primary key,
   session_id        uuid not null references public.chat_sessions (id) on delete cascade,
@@ -33,7 +23,7 @@ create table public.chat_messages (
   created_at        timestamptz not null default now()
 );
 
--- Per hashed IP, per UTC window (D18). A window row exists only while its window can still matter.
+-- per hashed IP and UTC window (D18)
 create table public.rate_counters (
   ip_hash      text not null,
   bucket       text not null check (bucket in ('hour', 'day')),
@@ -42,9 +32,7 @@ create table public.rate_counters (
   primary key (ip_hash, bucket, window_start)
 );
 
--- D17. session_id is kept for the per-session cap and is set to null when the session is purged
--- (D30): the question outlives the conversation, the link to it does not. reason is left for
--- whoever extends the log; log_unanswered has no reason parameter.
+-- D17; session_id is nulled on purge (D30) so the question outlives the chat
 create table public.unanswered_questions (
   id                bigint generated always as identity primary key,
   session_id        uuid references public.chat_sessions (id) on delete set null,
@@ -58,7 +46,7 @@ create table public.unanswered_questions (
 create index chat_messages_session_created_idx on public.chat_messages (session_id, created_at);
 create index chat_sessions_created_idx on public.chat_sessions (created_at);
 create index unanswered_questions_session_idx on public.unanswered_questions (session_id);
--- One open row per distinct question; also what makes log_unanswered's duplicate check race-free.
+-- one open row per question; makes log_unanswered duplicate check race-free
 create unique index unanswered_questions_new_question_key
   on public.unanswered_questions (question) where status = 'new';
 
@@ -68,46 +56,19 @@ alter table public.rate_counters enable row level security;
 alter table public.unanswered_questions enable row level security;
 
 -- ---------------------------------------------------------------- privileges
--- Supabase still hands TRUNCATE / REFERENCES / TRIGGER / MAINTAIN to every role on new tables:
--- take it all back, then grant only what is needed.
+-- Supabase grants TRUNCATE/REFERENCES/TRIGGER/MAINTAIN by default; revoke, then grant only what is needed
 revoke all on table
   public.chat_sessions, public.chat_messages, public.rate_counters, public.unanswered_questions
   from public, anon, authenticated, service_role;
 
--- Saving a turn is one insert of two rows (user + assistant). No select / update / delete: the app
--- cannot read chats back in bulk (a leaked service key must not expose every visitor's chat); the
--- only read path is begin_turn, which needs a session id. Retention deletes through purge_old_chats.
+-- no select/update/delete: a leaked service key must not expose chats; reads go via begin_turn
 grant insert on public.chat_messages to service_role;
 
 -- ------------------------------------------------------------ admit_message
--- Internal helper of begin_turn (not granted to anyone). Decides whether one visitor message may
--- start, and if so counts it and takes the in-flight lock.
---
--- CONCURRENCY. Every request for a session passes through the row lock below, so two requests
--- of one session are strictly serialized:
---   1. `insert ... on conflict (id) do nothing` creates the session; a concurrent insert of the
---      same id waits for the first transaction to finish, then does nothing.
---   2. `select ... for update` takes the session's row lock and holds it to commit. A request that
---      waited re-reads the row after the winner committed (READ COMMITTED), so it sees the winner's
---      in_flight_until and gets `busy`. Check and set of the lock are therefore one atomic step:
---      two concurrent requests cannot both pass.
---   3. The per-IP counters are incremented with a single guarded upsert
---      (`on conflict do update set count = count + 1 where count < limit`): the row lock makes the
---      read-compare-write atomic, so N parallel requests from one IP admit exactly `limit` of them,
---      across sessions. A refused request changes nothing (the zero-row result IS the refusal).
--- Lock order is always session row -> hour row -> day row, so no two requests can deadlock.
---
--- SESSION IDS ARE BEARER TOKENS. A session id supplied together with a different ip_hash than the
--- one that created the session is accepted by design: the session keeps its original ip_hash, the
--- counters are charged to the caller's ip_hash, and the per-session limits follow the id. Knowing
--- a (random) id is what grants access to that session; the Edge Function must only accept v4 UUIDs.
---
--- COUNTING (decision log, Task 2.2). Checks run in the order busy -> session_limit -> rate_limited,
--- and a refusal consumes nothing: only an admitted message increments visitor_messages and the hour
--- and day counters. When the hour counter passes but the day counter refuses, the hour increment is
--- taken back inside the same transaction. A refused request that had to create the session row
--- (only possible for rate_limited) removes it again, so a limited IP cannot fill the table with
--- empty sessions.
+-- Internal helper of begin_turn (not granted). The session row lock serialises requests per session,
+-- so check-and-set of in-flight is atomic; the guarded counter upsert admits exactly `limit` per IP.
+-- Lock order session -> hour -> day avoids deadlocks. Session ids are bearer tokens: any ip_hash is accepted.
+-- A refusal consumes nothing: the hour increment is taken back, a session created by it is removed.
 create function public.admit_message(
   p_session           uuid,
   p_ip_hash           text,
@@ -128,7 +89,7 @@ declare
   v_day_start  timestamptz := date_trunc('day', now(), 'UTC');
   v_count      int;
 begin
-  -- A null or non-positive limit would silently disable it (`x >= null` is never true): fail closed.
+  -- null/non-positive limit would silently disable it: fail closed
   if p_session_max is null or p_session_max < 1
      or p_nudge_at is null or p_nudge_at < 1
      or p_per_hour is null or p_per_hour < 1
@@ -143,7 +104,7 @@ begin
 
   select * into v_session from public.chat_sessions where id = p_session for update;
   if not found then
-    -- Deleted by a concurrent purge between the two statements (a session older than the retention).
+    -- purged concurrently
     raise exception 'chat session % disappeared', p_session;
   end if;
 
@@ -155,7 +116,7 @@ begin
     return jsonb_build_object('allowed', false, 'notice', 'session_limit');
   end if;
 
-  -- Hour, then day. No row returned = the guard refused (limit reached).
+  -- no row returned = the guard refused
   insert into public.rate_counters as c (ip_hash, bucket, window_start, count)
     values (p_ip_hash, 'hour', v_hour_start, 1)
     on conflict (ip_hash, bucket, window_start) do update set count = c.count + 1 where c.count < p_per_hour
@@ -191,23 +152,10 @@ end;
 $$;
 
 -- --------------------------------------------------------------- begin_turn
--- One round trip for the Edge Function: no active corpus version -> not_ready (nothing counted, no
--- session created); otherwise admit_message, and when allowed the active version id plus the history.
---
--- The session id is a bearer token, accepted with any ip_hash (see SESSION IDS on admit_message).
---
--- security definer: it reads corpus_versions, which service_role may only read column-wise (D17).
---
--- HISTORY (decision log, Task 2.2). The server's own copy, oldest first, the most recent
--- p_history_limit messages (a count of messages, not turns; LIMITS.historyTurns = 24 is even, so the
--- window starts on a user message). An assistant message with complete = false (stream died after
--- partial text, refusal; D12 "nothing partial is presented as a complete answer") is NOT returned,
--- and neither is the question it was meant to answer: replaying half an answer as the model's own
--- finished turn (possibly ending in a dangling tool call) would poison the next answer, and the
--- visitor's retry re-asks the question anyway. Dropping the pair keeps the history strictly
--- alternating user / assistant. The limit applies after that filtering. Ordered by id: the two
--- rows of one turn are inserted in one statement and share created_at.
--- The message being admitted is not in the history (the caller saves it after the answer).
+-- One round trip: not_ready when no active version, else admit_message plus version id and history.
+-- security definer: service_role may only read corpus_versions column-wise (D17).
+-- History drops incomplete assistant turns and their question (D12) so replay stays alternating;
+-- the limit applies after filtering and ordering is by id (a turn's rows share created_at).
 create function public.begin_turn(
   p_session           uuid,
   p_ip_hash           text,
@@ -228,7 +176,7 @@ declare
   v_admit   jsonb;
   v_history jsonb;
 begin
-  -- `limit null` would return everything.
+  -- `limit null` would return everything
   if p_history_limit is null or p_history_limit < 0 then
     raise exception 'invalid limit parameters';
   end if;
@@ -267,10 +215,8 @@ end;
 $$;
 
 -- ----------------------------------------------------------- finish_message
--- Releases the in-flight lock. The caller must call it only for a request that was admitted (a
--- `busy` request holds nothing; calling it would release the lock of the request that is running).
--- The lock (120 s) is longer than the longest possible turn (90 s), so a finished request cannot
--- clear the lock of a later one.
+-- Call only for an admitted request (a `busy` one would release the running request's lock);
+-- the 120 s lock outlasts the 90 s max turn.
 create function public.finish_message(p_session uuid)
 returns void
 language plpgsql
@@ -283,11 +229,8 @@ end;
 $$;
 
 -- ----------------------------------------------------------- log_unanswered
--- D17: records a question the corpus could not answer. False (nothing inserted) when the session
--- already has p_max rows (any status), when an open duplicate of the question exists (any session),
--- or when the session is unknown. The session row is locked so two parallel calls cannot both pass
--- the cap; the duplicate check is the partial unique index, which is race-free by itself.
--- The caller truncates and redacts the text first (D17); the database stores what it is given.
+-- D17; false when the session hit p_max rows, an open duplicate exists, or the session is unknown.
+-- The session row lock keeps the cap race-free; the caller truncates and redacts the text.
 create function public.log_unanswered(p_session uuid, p_question text, p_version uuid, p_max int)
 returns boolean
 language plpgsql
@@ -320,11 +263,8 @@ end;
 $$;
 
 -- ----------------------------------------------------------- purge_old_chats
--- D30 retention. Deletes sessions created more than p_retention_days ago with their messages, and
--- the rate counters of windows that have ended (they can no longer affect any limit, and keeping
--- per-IP-hash history longer than needed buys nothing). Unanswered questions are kept (their
--- session_id becomes null). Returns the number of rows deleted (sessions + messages + counters).
--- Whole days are counted as 24 h so the cutoff does not depend on the session time zone.
+-- D30 retention: old sessions with messages, plus ended rate-counter windows; unanswered rows are kept.
+-- Whole days count as 24 h so the cutoff ignores the session time zone.
 create function public.purge_old_chats(p_retention_days int)
 returns int
 language plpgsql

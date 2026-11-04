@@ -1,26 +1,9 @@
 #!/usr/bin/env bash
-# Race check for reserve_spend (spec D18, Task 2.3): the one thing pgTAP cannot prove, because it
-# runs in a single session. Fires many reservations in parallel through PostgREST (as service_role,
-# the way the Edge Function calls them) and checks the month's advisory lock really serializes them:
-#   1. 40 parallel reservations of $0.30 under a cap of baseline + $1.00 -> exactly 3 succeed.
-#   2. 60 parallel reservations of mixed sizes under a cap of baseline + $1.00 -> the month's total
-#      never exceeds the cap (and the three sizes together would, so the lock decides who fits).
-#   3. Deterministic proof that the lock is what serializes: another session holds the month's
-#      advisory lock for 6 s; a reservation made meanwhile must wait for it (and then succeed).
-#   3b. Deterministic proof of the ORDER (lock first, then read the sum): the holder takes the lock,
-#      inserts a committed-on-release $0.60 reservation, and sleeps. A $0.60 reservation under a cap
-#      of baseline + $1.00 made meanwhile must wait and then return null, because after the lock is
-#      granted it sees the holder's row. If the sum were read BEFORE the lock, it would read the
-#      stale total and return an id (over the cap).
-# Rounds 1-2 alone do NOT prove the lock: the check-then-insert window is microseconds wide and
-# the race did not show even with the lock removed (tried with 40 and 300 parallel calls); round 3
-# fails immediately without the lock (the reservation returns in ~20 ms instead of waiting), and
-# round 3b fails if the lock is moved below the sum.
-# Run on the local stack only (it refuses any other host):
-#   pnpm db:start && pnpm db:reset && pnpm db:test:concurrency
-# It leaves the ledger as it found it: on exit (also on failure, Ctrl-C or kill) it deletes the entries
-# it created: every uuid found in its work dir, the fixed id of round 3b, and anything created since the
-# script started (a request cut off mid-flight can still commit a row we never saw the id of).
+# Race check for reserve_spend (D18): pgTAP runs in one session, so parallel calls go through PostgREST.
+# Rounds 1-2: parallel reservations never exceed the cap. Rounds 3/3b: a held month lock proves the
+# lock serialises, and is taken before the sum is read (rounds 1-2 alone did not show the race).
+# Local stack only (refuses other hosts): pnpm db:start && pnpm db:reset && pnpm db:test:concurrency
+# Cleans up the ledger entries it created on exit, including on failure or kill.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -43,13 +26,11 @@ lock_held() { # 0 when some session holds a month lock (classid 18018)
   n="$(pnpm --silent exec supabase db query "select count(*) as n from pg_locks where locktype = 'advisory' and classid = 18018 and granted" 2>/dev/null | grep -o '"n": [0-9]*' | grep -o '[0-9]*$')"
   [[ "${n:-0}" -ge 1 ]]
 }
-# Deletes every uuid recorded in the work dir (responses of all rounds) and the holder's fixed id.
-# Ids are read from the response files, not collected after `wait`, so an interrupted run is cleaned too.
+# Ids are read from response files so an interrupted run is cleaned too
 cleanup() {
   trap - EXIT INT TERM
   jobs -p | xargs kill 2>/dev/null
-  # A killed holder's statement still runs to its end on the server (and then commits its row):
-  # wait until the lock is free before deleting.
+  # a killed holder still commits on the server: wait for the lock to be free
   if [[ "$HOLDER_RUNNING" == 1 ]]; then
     for _ in $(seq 30); do lock_held || break; sleep 1; done
     sleep 2 # a reservation that was waiting for the lock (its client is gone) commits right after it
@@ -58,8 +39,7 @@ cleanup() {
   for id in $(grep -rhoE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' "$WORK" 2>/dev/null | sort -u); do
     list="$list,'$id'"
   done
-  # Also by creation time: a request cut off mid-flight (Ctrl-C) has no response file but may still
-  # commit its row. Safe because the script refuses to run anywhere but the local stack.
+  # by creation time too: a request cut off mid-flight may still commit; safe, local stack only
   pnpm --silent exec supabase db query \
     "delete from public.spend_entries where id in ($list) or created_at >= to_timestamp($START_EPOCH)" >/dev/null 2>&1 \
     || echo "WARN: could not delete the test entries; ids are in $WORK"
@@ -97,7 +77,7 @@ BASE="$(rpc month_spend '{}')"
 CAP="$(awk -v b="$BASE" 'BEGIN { printf "%.6f", b + 1 }')"
 echo "baseline month_spend = $BASE, cap = $CAP"
 
-# Round 1: floor(1.00 / 0.30) = 3 fit.
+# Round 1: floor(1.00 / 0.30) = 3 fit
 run_round one "$CAP" $(for _ in $(seq 40); do echo 0.30; done)
 check "round 1: reservations that succeeded" "$ROUND_OK" 3
 check "round 1: reservations refused (null)" "$ROUND_NULL" 37
@@ -105,8 +85,7 @@ check "round 1: errors" "$ROUND_BAD" 0
 TOTAL="$(rpc month_spend '{}')"
 check "round 1: month_spend = baseline + 0.90" "$(awk -v t="$TOTAL" -v b="$BASE" 'BEGIN { printf "%.6f", t - b }')" "0.900000"
 
-# Round 2: on top of round 1 (0.10 left): 60 calls of 0.35 / 0.20 / 0.05 compete for it.
-# Whatever order they run in, the total must stay within the cap.
+# Round 2: mixed sizes must stay within the cap
 run_round two "$CAP" $(for _ in $(seq 20); do echo 0.35 0.20 0.05; done)
 check "round 2: errors" "$ROUND_BAD" 0
 TOTAL="$(rpc month_spend '{}')"
@@ -117,12 +96,8 @@ echo "round 2: $ROUND_OK succeeded, month_spend = $TOTAL"
 KEY_SQL="18018, extract(year from now() at time zone 'utc')::int * 12 + extract(month from now() at time zone 'utc')::int"
 MONTH_SQL="date_trunc('month', now() at time zone 'utc')::date"
 
-# hold_and_reserve <label> <sql the holder runs right after taking the lock> <amount> <cap>
-# Starts the holder (one DO block = one transaction: lock, <sql>, sleep 6 s, commit), waits until it
-# really holds the lock (polling, no fixed sleep), then times one reserve_spend call made meanwhile.
-# The hold is 6 s, not longer: PostgREST cancels a request after ~8 s (statement timeout, 57014), which
-# would turn the wait into an error. Polling (about 1-2 s) leaves >= 4 s of waiting to measure.
-# Sets HELD, BODY (response) and ELAPSED (seconds the call took); the response is kept in $WORK/<label>.
+# hold_and_reserve <label> <holder sql> <amount> <cap>: holder takes the lock, runs <sql>, sleeps 6 s;
+# the 6 s stays under PostgREST's ~8 s statement timeout. Sets HELD, BODY, ELAPSED.
 hold_and_reserve() {
   local label="$1" holder_sql="$2" amount="$3" cap="$4"
   HOLDER_RUNNING=1
@@ -143,17 +118,14 @@ hold_and_reserve() {
   HOLDER_RUNNING=0
 }
 
-# Round 3: the reservation must wait for the lock, then succeed. (The cap is raised by $1: rounds 1-2
-# filled the previous one, and the point here is the wait, not the cap.)
+# Round 3: the reservation must wait for the lock, then succeed (cap raised by $1 for rounds 1-2)
 hold_and_reserve r3 "" 0.01 "$(awk -v c="$CAP" 'BEGIN { printf "%.6f", c + 1 }')"
 check "round 3: another session held the month lock" "$HELD" 1
 check "round 3: the reservation waited for the lock (>= 1 s)" "$(awk -v e="$ELAPSED" 'BEGIN { print (e >= 1) ? "waited" : "DID NOT WAIT" }')" "waited"
 check "round 3: ... and succeeded afterwards" "$(echo "$BODY" | grep -cE '^"[0-9a-f-]{36}"$')" 1
 echo "round 3: waited $ELAPSED s, response $BODY"
 
-# Round 3b: the holder commits a $0.60 reservation when it releases the lock. With the cap at the
-# current total + $1.00, a second $0.60 does not fit once that row is visible: the call must wait,
-# then return null. A mutant that reads the sum before taking the lock returns an id instead.
+# Round 3b: holder commits $0.60; a second $0.60 must wait then return null (sum read after the lock)
 BASE3="$(rpc month_spend '{}')"
 CAP3="$(awk -v b="$BASE3" 'BEGIN { printf "%.6f", b + 1 }')"
 hold_and_reserve r3b "insert into public.spend_entries (id, month, reserved_usd) values ('$HOLD_ID', $MONTH_SQL, 0.60);" 0.60 "$CAP3"

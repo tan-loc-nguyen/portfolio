@@ -1,12 +1,6 @@
--- Versioned corpus with a database-enforced eval gate (spec D17).
---
--- A version is an immutable snapshot of the whole corpus. Lifecycle:
---   draft -> ready (eval passed for this exact content_hash) -> active -> archived
--- Exactly one version is active. The gate lives in the functions below; service_role
--- is deliberately NOT allowed to write status / eval columns directly.
---
--- Access model: RLS is enabled with NO policies on both tables, and anon / authenticated
--- have no privileges. Only service_role (and, later, a dedicated reader role) touches data.
+-- Versioned corpus with a database-enforced eval gate (D17).
+-- draft -> ready (eval passed for this content_hash) -> active -> archived; exactly one active.
+-- RLS on, no policies; service_role cannot write status/eval columns, only the gate functions can.
 
 create table public.corpus_versions (
   id                uuid primary key default gen_random_uuid(),
@@ -24,8 +18,7 @@ create table public.corpus_versions (
 -- At most one active version.
 create unique index corpus_versions_one_active on public.corpus_versions (status) where status = 'active';
 
--- Columns that feed the content hash are NOT NULL: a null would silently drop out of the
--- concatenation and let different content hash the same.
+-- NOT NULL: a null would drop out of the hash concatenation
 create table public.corpus_documents (
   version_id  uuid not null references public.corpus_versions (id) on delete cascade,
   slug        text not null,
@@ -41,8 +34,7 @@ alter table public.corpus_versions enable row level security;
 alter table public.corpus_documents enable row level security;
 
 -- ---------------------------------------------------------------- privileges
--- Supabase's default privileges hand every new public object to anon / authenticated /
--- service_role; take it all back, then grant only what is needed.
+-- Supabase grants new public objects to API roles by default; revoke, then grant only what is needed
 revoke all on table public.corpus_versions, public.corpus_documents
   from public, anon, authenticated, service_role;
 
@@ -54,9 +46,8 @@ grant insert (note), update (note) on public.corpus_versions to service_role;
 grant delete on public.corpus_versions to service_role;
 
 -- ------------------------------------------------------------ immutability
--- Rejects any change to the documents of a version that is not a draft. Locks the version
--- row so a concurrent record_eval_pass / activate cannot interleave with an edit.
--- security definer: it must lock and read the versions table, which service_role may not.
+-- Rejects edits to documents of a non-draft version; locks the version row against concurrent gate calls.
+-- security definer: service_role may not read the versions table.
 create function public.corpus_documents_guard()
 returns trigger
 language plpgsql
@@ -95,15 +86,9 @@ create trigger corpus_documents_guard
   for each row execute function public.corpus_documents_guard();
 
 -- ------------------------------------------------------------------ hashing
--- Keeps corpus_versions.content_hash equal to the hash of the version's documents.
--- The hashed text is the jsonb array of [slug, type, title, url, frontmatter, body] rows,
--- ordered by slug (byte order, so it does not depend on the database collation). JSON
--- encoding makes the serialization injective: content cannot shift across a field or
--- document boundary and keep its hash, and a null url stays distinct from ''. (jsonb_agg
--- returns the rows as given; frontmatter is jsonb, so its text form is canonical.)
--- convert_to(..., 'UTF8') rather than a ::bytea cast, which would parse backslashes as escapes.
--- No documents -> null hash (nothing to evaluate).
--- security definer: content_hash is not writable by service_role.
+-- Keeps content_hash equal to the hash of the documents: a jsonb array of rows ordered by slug (byte order,
+-- collation-independent); JSON encoding keeps it injective. convert_to over ::bytea (backslash escapes).
+-- No documents -> null hash. security definer: content_hash is not writable by service_role.
 create function public.corpus_documents_rehash()
 returns trigger
 language plpgsql
@@ -191,9 +176,7 @@ begin
 end;
 $$;
 
--- Makes a version active (previous active -> archived), in one transaction. Fails unless the
--- version has a passing eval for exactly its current content: covers ready versions and
--- archived ones that once passed (rollback).
+-- previous active -> archived, in one transaction; needs a passing eval for the current content (incl. rollback)
 create function public.activate_corpus_version(p_version uuid)
 returns void
 language plpgsql
