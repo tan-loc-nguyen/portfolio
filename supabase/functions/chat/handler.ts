@@ -1,8 +1,4 @@
-// The chat endpoint's request handler (D12, D16, D18, D32). Runtime-neutral: no Deno globals; everything environment
-// specific (database, Anthropic client, clock, secrets) is injected through `Deps` (wired in deps.ts / index.ts, Task 6.3).
-//
-// Task 6.1 owns: CORS and origin, method, body validation, client identity (hashed IP), message checks and admission
-// (`beginTurn`), and the SSE response. Task 6.2 owns what happens after admission (turn.ts: spend, model call, persistence).
+// Chat endpoint handler (D12, D16, D18, D32): CORS, validation, identity, admission, SSE; turn.ts owns the rest.
 import type Anthropic from '@anthropic-ai/sdk';
 import { LIMITS, log } from '@portfolio/shared/chat';
 import type { ChatEvent, CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
@@ -17,7 +13,7 @@ export type BeginTurnResult =
   | { allowed: true; visitorMessages: number; nudge: boolean; versionId: string; history: StoredTurn[] }
   | { allowed: false; notice: 'session_limit' | 'rate_limited' | 'busy' | 'not_ready' };
 
-/** Everything the function needs from the database. The real adapter (deps.ts, Task 6.3) passes LIMITS to the SQL functions. */
+/** Everything needed from the database; deps.ts passes LIMITS to the SQL functions. */
 export interface ChatDb {
   beginTurn(session: string, ipHash: string): Promise<BeginTurnResult>;
   docs(versionId: string): Promise<CorpusDoc[]>;
@@ -31,23 +27,15 @@ export interface ChatDb {
 
 export type Deps = {
   db: ChatDb;
-  /** `beta`, because the chat core streams through `client.beta.messages.stream` (see `runChatTurn`). */
+  /** `beta`: the chat core streams via `client.beta.messages.stream`. */
   anthropic: Pick<Anthropic, 'beta'>;
   now: () => Date;
-  /**
-   * Keeps the runtime alive until the promise settles (Supabase: `EdgeRuntime.waitUntil`), so the settle/save/finish work of
-   * a turn still finishes after the visitor has disconnected. Optional: tests and local runs work without it. The promise
-   * handed over never rejects.
-   */
+  /** Keeps the runtime alive until the promise settles (`EdgeRuntime.waitUntil`); never rejects; optional. */
   waitUntil?: (promise: Promise<unknown>) => void;
   env: { IP_HASH_SALT: string; ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
 };
 
-/**
- * Memoises `docs(versionId)`. Corpus versions are immutable once released, so an entry never goes stale. The promise is
- * cached (concurrent callers share one fetch); a failed or empty fetch is dropped so the next request retries. Every other method
- * is passed through explicitly (not spread), so it also works for a class instance. Callers must not mutate the result.
- */
+/** Memoises `docs(versionId)` (immutable once released); failed or empty fetches are dropped. */
 export function withDocsCache(db: ChatDb): ChatDb {
   const cache = new Map<string, Promise<CorpusDoc[]>>();
   return {
@@ -58,7 +46,7 @@ export function withDocsCache(db: ChatDb): ChatDb {
         const fetched = db.docs(versionId);
         pending = fetched;
         cache.set(versionId, fetched);
-        // Neither a failure nor an empty corpus is remembered: either would otherwise stick until the instance recycles.
+        // a failure or empty corpus would otherwise stick until the instance recycles
         const evict = () => {
           if (cache.get(versionId) === fetched) cache.delete(versionId);
         };
@@ -77,36 +65,31 @@ export function withDocsCache(db: ChatDb): ChatDb {
   };
 }
 
-/**
- * What an admitted request hands to the turn runner (the Task 6.2 seam). The message is already trimmed and within
- * LIMITS.maxMessageChars, the session is admitted and holds the in-flight lock (6.2 must call `db.finish(sessionId)`
- * on every path), and `history` is exactly what the database returned (the client cannot inject turns).
- */
+/** What admission hands to the runner: session holds the lock (call `db.finish` on every path), `history` from the database. */
 export type AdmittedTurn = {
   sessionId: string;
-  /** Trimmed visitor message, 1..LIMITS.maxMessageChars code points, not yet PII-redacted. */
+  /** Trimmed, 1..LIMITS.maxMessageChars code points, not yet redacted. */
   message: string;
-  /** The site's UTC date, `YYYY-MM-DD`, from `deps.now()`; the `today` argument of `runChatTurn`. */
+  /** The site's UTC date `YYYY-MM-DD`, for `runChatTurn`. */
   today: string;
   versionId: string;
   history: StoredTurn[];
-  /** True on the 6th visitor message only (D32): send notice `nudge` after the answer. */
+  /** True on the 6th visitor message only (D32): send `nudge` after the answer. */
   nudge: boolean;
   visitorMessages: number;
-  /** The database with `docs()` memoised per version, shared by all requests of this handler. */
+  /** Database with `docs()` memoised per version. */
   db: ChatDb;
   anthropic: Pick<Anthropic, 'beta'>;
   now: () => Date;
-  /** Aborts when the visitor disconnects (request signal or the response stream being cancelled): pass it to `runChatTurn`. */
+  /** Aborts on visitor disconnect; pass to `runChatTurn`. */
   signal: AbortSignal;
-  /** Writes one SSE event (no-op once the visitor is gone). The runner must send exactly one `done` at the end. */
+  /** One SSE event (no-op once the visitor is gone); the runner sends exactly one `done`, last. */
   send(event: ChatEvent): void;
 };
 
 export type TurnRunner = (ctx: AdmittedTurn) => Promise<void>;
 
-// What a browser needs for a JSON POST from the site. With verify_jwt = false the web app sends plain fetch with
-// `content-type` only; the Supabase client headers are tolerated so switching to `functions.invoke` cannot break CORS.
+// plain fetch sends only `content-type`; Supabase client headers tolerated so `functions.invoke` works
 const ALLOW_METHODS = 'POST, OPTIONS';
 const ALLOW_HEADERS = 'content-type, authorization, apikey, x-client-info';
 const PREFLIGHT_MAX_AGE_SECONDS = '86400';
@@ -179,7 +162,7 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
     const origin = req.headers.get('origin');
     if (!isAllowedOrigin(origin, deps.env)) {
       log('chat.rejected', { kind: 'bad_origin' });
-      return plain(403, 'forbidden', { Vary: 'Origin' }); // no Access-Control-Allow-Origin: the browser must not read it
+      return plain(403, 'forbidden', { Vary: 'Origin' }); // no Allow-Origin: browser must not read it
     }
     const cors = corsHeaders(origin as string);
 
@@ -210,15 +193,14 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
       return plain(parsed.status, parsed.status === 413 ? 'payload_too_large' : parsed.status === 415 ? 'unsupported_media_type' : 'bad_request', cors);
     }
 
-    // From here on every outcome is an SSE stream that ends with `done`.
+    // from here on every outcome is an SSE stream ending with `done`
     const abort = new AbortController();
     if (req.signal.aborted) abort.abort();
     else req.signal.addEventListener('abort', () => abort.abort(), { once: true });
     const sse = createSseWriter({ onCancel: () => abort.abort() });
     sse.startHeartbeat(LIMITS.heartbeatMs);
 
-    // `done` is always the last event: once it has been written, later events are dropped. It counts as sent only if
-    // the write succeeded, so an invalid `done` still gets the fallback below.
+    // `done` is last; counts as sent only if the write succeeded, so an invalid `done` gets the fallback
     let doneSent = false;
     const send = (event: ChatEvent) => {
       if (doneSent) return;
@@ -226,7 +208,7 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
       if (event.type === 'done') doneSent = true;
     };
 
-    // Tracks whether the turn already released the in-flight lock, so the fallback below never calls `finish` twice.
+    // so the fallback never calls `finish` twice
     let finishCalled = false;
     const turnDb: ChatDb = {
       ...db,
@@ -243,7 +225,7 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
       })
       .then(async () => {
         if (!doneSent) {
-          // The runner returned or threw without ending the stream: release the lock it may still hold, then tell the visitor.
+          // runner ended without ending the stream: release the lock, tell the visitor
           if (state.admitted && !finishCalled) await releaseLock(turnDb, parsed.sessionId);
           try {
             send({ type: 'notice', kind: 'unavailable' });
@@ -254,9 +236,8 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
         }
       })
       .finally(() => sse.close())
-      .catch(() => undefined); // the chain handed to waitUntil must never reject (an unhandled rejection can kill the worker)
-    // The turn's settle/save/finish work must outlive a visitor who hung up: tell the runtime to wait for it. It covers the
-    // whole chain, admission included, because `beginTurn` is what takes the in-flight lock.
+      .catch(() => undefined); // must never reject (can kill the worker)
+    // outlive a visitor who hung up; covers admission too, since `beginTurn` takes the lock
     try {
       deps.waitUntil?.(chain);
     } catch (err) {

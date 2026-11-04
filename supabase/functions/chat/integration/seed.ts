@@ -1,18 +1,10 @@
 // TEST ONLY: never run against a real project.
-//
-// Seeds the LOCAL Supabase stack with the fictional fixture corpus (data/example/corpus, "Alex Example") and makes it the
-// active version, for the chat integration suite and `pnpm record:sse`.
-//
-// Why a script and not a SQL seed file: the corpus rows must carry the content hash the database computes, and the gate
-// (D17) must not be bypassed. So this goes through the same paths as production: `pnpm corpus import` (the real import
-// tooling) -> the real `record_eval_pass` RPC with the DB-computed hash and a FAKE report -> the real `activate_corpus_version`
-// RPC. No owner write touches corpus_versions.status. Nothing here is a migration and `config.toml` [db.seed] does not list
-// it, so neither `supabase db reset` nor `db push` can ever apply it.
-//
-// Plain Node and `fetch` only (no workspace imports): it runs both under Vitest and under `node --import tsx`.
+// Seeds the LOCAL stack with the fictional fixture corpus and activates it (integration suite, `pnpm record:sse`).
+// A script, not SQL: it uses the real import and RPCs (fake eval report), so the D17 gate is not bypassed.
+// Not a migration, not in config.toml [db.seed].
 import { runCommand, scrubbedEnv } from './proc.ts';
 
-/** Thrown when asked to seed anything that is not the local stack. */
+/** Thrown for anything but the local stack. */
 export class NonLocalDatabaseError extends Error {
   constructor() {
     super('seed refused: SUPABASE_URL is not a loopback address. This seed is TEST ONLY and only runs against the local stack.');
@@ -20,7 +12,7 @@ export class NonLocalDatabaseError extends Error {
   }
 }
 
-/** Only 127.0.0.1, localhost and [::1] over http. Never echoes the URL. */
+/** Only 127.0.0.1, localhost and [::1] over http; never echoes the URL. */
 export function assertLocalSupabaseUrl(url: string): void {
   let parsed: URL;
   try {
@@ -43,15 +35,11 @@ async function rest(apiUrl: string, key: string, path: string, init: RequestInit
   return text === '' ? null : (JSON.parse(text) as unknown);
 }
 
-/**
- * Imports the fixture corpus as a draft, records a (fake) passing eval for its DB-computed hash and activates it.
- * Returns the active version id. `key` is the local service-role key; it is never logged.
- */
+/** Imports the fixture corpus, records a fake passing eval, activates it; returns the version id. */
 export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string; repoRoot: string; note?: string }): Promise<{ versionId: string }> {
   assertLocalSupabaseUrl(o.apiUrl);
 
-  // Not the `pnpm corpus` script: it loads .env.local, which this suite must never read.
-  // The child's environment is the scrubbed one plus exactly the loopback URL and the local key.
+  // not `pnpm corpus`: it loads .env.local, which this suite must never read
   const imported = await runCommand(
     process.execPath,
     ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'data/example/corpus', '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
