@@ -10,7 +10,8 @@ describe('applyBuildEnv', () => {
     const applied = applyBuildEnv(
       {
         CORPUS_SOURCE: 'example',
-        CORPUS_READER_DATABASE_URL: 'postgresql://x',
+        SUPABASE_URL: 'http://127.0.0.1:1',
+        SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_x',
         SITE_URL: 'https://x.example',
         ANTHROPIC_API_KEY: 'k',
         SUPABASE_SERVICE_ROLE_KEY: 'k',
@@ -20,8 +21,8 @@ describe('applyBuildEnv', () => {
       },
       target,
     );
-    expect(applied.sort()).toEqual(['CORPUS_READER_DATABASE_URL', 'CORPUS_SOURCE', 'SITE_URL']);
-    expect(Object.keys(target).sort()).toEqual(['CORPUS_READER_DATABASE_URL', 'CORPUS_SOURCE', 'SITE_URL']);
+    expect(applied.sort()).toEqual(['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL']);
+    expect(Object.keys(target).sort()).toEqual(['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL']);
   });
 
   it('never overrides a value the process already has, even an empty one', () => {
@@ -39,6 +40,11 @@ describe('applyBuildEnv', () => {
   it('covers the old CORPUS_REQUIRE_ACTIVE name too, so the loader can fail fast on it', () => {
     expect(BUILD_ENV_NAMES).toContain('CORPUS_REQUIRE_ACTIVE');
   });
+
+  it('never carries a secret key name: the build reads with the publishable key only', () => {
+    expect(BUILD_ENV_NAMES).toContain('SUPABASE_PUBLISHABLE_KEY');
+    expect(BUILD_ENV_NAMES).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
+  });
 });
 
 const fileWith = (content: string) => {
@@ -49,15 +55,15 @@ const fileWith = (content: string) => {
 
 describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:sync)', () => {
   it('keeps `$` in a value untouched (Vite loadEnv would expand pa$word to pa)', () => {
-    const root = fileWith('CORPUS_READER_DATABASE_URL=postgresql://u:pa$word@h/db\nCORPUS_SOURCE=active\n');
-    expect(readBuildEnvFile(root)['CORPUS_READER_DATABASE_URL']).toBe('postgresql://u:pa$word@h/db');
-    const quoted = fileWith("CORPUS_READER_DATABASE_URL='postgresql://u:pa$$w${x}rd@h/db'\n");
-    expect(readBuildEnvFile(quoted)['CORPUS_READER_DATABASE_URL']).toBe('postgresql://u:pa$$w${x}rd@h/db');
+    const root = fileWith('SUPABASE_PUBLISHABLE_KEY=k$word\nCORPUS_SOURCE=active\n');
+    expect(readBuildEnvFile(root)['SUPABASE_PUBLISHABLE_KEY']).toBe('k$word');
+    const quoted = fileWith("SUPABASE_PUBLISHABLE_KEY='k$$w${x}rd'\n");
+    expect(readBuildEnvFile(quoted)['SUPABASE_PUBLISHABLE_KEY']).toBe('k$$w${x}rd');
   });
 
   it('keeps a `#` inside a quoted value, and refuses an unquoted one instead of cutting the URL', () => {
-    expect(readBuildEnvFile(fileWith("CORPUS_READER_DATABASE_URL='postgresql://u:p#ss@h/db'\n"))['CORPUS_READER_DATABASE_URL']).toBe('postgresql://u:p#ss@h/db');
-    expect(() => readBuildEnvFile(fileWith('CORPUS_READER_DATABASE_URL=postgresql://u:p#ss@h/db\n'))).toThrow(/CORPUS_READER_DATABASE_URL.*unquoted '#'/);
+    expect(readBuildEnvFile(fileWith("SUPABASE_PUBLISHABLE_KEY='k#ss'\n"))['SUPABASE_PUBLISHABLE_KEY']).toBe('k#ss');
+    expect(() => readBuildEnvFile(fileWith('SUPABASE_PUBLISHABLE_KEY=k#ss\n'))).toThrow(/SUPABASE_PUBLISHABLE_KEY.*unquoted '#'/);
     expect(() => assertNoTruncatedValues('SITE_URL=https://x.example/#top\n')).toThrow(/SITE_URL/);
     expect(() => assertNoTruncatedValues('CORPUS_SOURCE=active # prod\n')).not.toThrow();
     // names the web build does not read are none of its business
@@ -72,7 +78,7 @@ describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:s
 
   it('the error never contains the value', () => {
     try {
-      readBuildEnvFile(fileWith('CORPUS_READER_DATABASE_URL=postgresql://u:SENTINEL#x@h/db\n'));
+      readBuildEnvFile(fileWith('SUPABASE_PUBLISHABLE_KEY=SENTINEL#x\n'));
     } catch (error) {
       expect((error as Error).message).not.toContain('SENTINEL');
       return;

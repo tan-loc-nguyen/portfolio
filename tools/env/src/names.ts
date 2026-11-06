@@ -19,4 +19,5 @@ export const REMOVED_NAMES: readonly (readonly [string, string])[] = [
   ['CORPUS_REQUIRE_ACTIVE', 'use CORPUS_SOURCE=active-required'],
   ['ANTHROPIC_BASE_URL', 'delete it: only the test harness sets it (it redirects the paid key)'],
   ['SUPABASE_INTEGRATION', 'delete it: `pnpm test:integration` sets it itself'],
+  ['CORPUS_READER_DATABASE_URL', 'use SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (the publishable key reads the active corpus)'],
 ];

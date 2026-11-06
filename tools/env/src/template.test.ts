@@ -20,7 +20,7 @@ describe('the committed .env.example', () => {
   it('puts each variable in its consumer section', () => {
     const names = (id: string) => parsed.sections.find((s) => s.id === id)?.vars.map((v) => v.name);
     expect(names('function-runtime')).toEqual(['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS', 'PREVIEW_ORIGIN_PATTERN']);
-    expect(names('web-build')).toEqual(['SITE_URL', 'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION', 'CORPUS_SOURCE', 'CORPUS_READER_DATABASE_URL']);
+    expect(names('web-build')).toEqual(['SITE_URL', 'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION', 'CORPUS_SOURCE', 'SUPABASE_PUBLISHABLE_KEY']);
     expect(names('ci-cd')).toEqual(['ANTHROPIC_EVAL_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL_DEPLOY_HOOK_URL']);
     expect(names('local-only')).toEqual(['LOCAL_API_URL']);
   });
@@ -39,7 +39,7 @@ describe('the committed .env.example', () => {
 
   it('lists the removed names nowhere as a variable', () => {
     const names = parsed.vars.map((v) => v.name);
-    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF']) {
+    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF', 'CORPUS_READER_DATABASE_URL']) {
       expect(names).not.toContain(old);
     }
   });

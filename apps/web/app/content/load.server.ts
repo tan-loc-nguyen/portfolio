@@ -1,41 +1,27 @@
-// Build-time only (D21, D28). The `.server.ts` suffix makes React Router drop this module, and with it `postgres`
+// Build-time only (D21, D28). The `.server.ts` suffix makes React Router drop this module, and with it supabase-js
 // and `@portfolio/shared/node`, from the client bundle; e2e/build-output.spec.ts proves it on the real output.
 import { checkFrontmatter, validateCorpus } from '@portfolio/shared';
-import type { CorpusDoc, DocType, Frontmatter } from '@portfolio/shared';
+import type { CorpusDoc } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
 import { corpusDir, layout } from '@portfolio/content-tools/layout';
+import { activeRowsToDocs, assertPublishableKey, readActiveRows } from '@portfolio/corpus-tools/active';
+import type { ActiveRow } from '@portfolio/corpus-tools/active';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import postgres from 'postgres';
 import { sortExperience, sortProjects } from './format';
 import type { ExperienceFm, ProfileFm, ProjectFm, SiteContent, SkillsFm } from './types';
 
 export type { SiteContent };
 
-/** Rows of `public.active_corpus` (supabase/migrations/0004_reader.sql). */
-export type ActiveRow = {
-  version_id: string;
-  content_hash: string | null;
-  slug: string;
-  type: string;
-  title: string;
-  url: string | null;
-  frontmatter: unknown;
-  body: string;
-};
-
-/** The part of a `postgres` client this module uses, so tests can inject a fake. */
-export type SqlClient = {
-  (strings: TemplateStringsArray, ...values: never[]): PromiseLike<readonly ActiveRow[]>;
-  end(options?: { timeout?: number }): Promise<void>;
-};
+export type { ActiveRow };
 
 export type LoadDeps = {
-  sql?: SqlClient;
-  /** Creates the database client from the URL; the default is `postgres`. Injectable so tests can see its options. */
-  connect?: (url: string, options: Record<string, unknown>) => SqlClient;
+  /** Reads the active rows; the default is a publishable-key read of SUPABASE_URL. Injectable so tests need no network. */
+  read?: (signal: AbortSignal) => PromiseLike<readonly ActiveRow[]>;
+  /** The fetch of the default reader, so tests can see its request. */
+  fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
-  /** Build-time warnings (stderr). Never receives a URL or credentials. */
+  /** Build-time warnings (stderr). Never receives a URL or a key. */
   warn?: (message: string) => void;
   timeoutMs?: number;
   /** data/example/corpus and data/personal/corpus; the defaults are found from the repo root. */
@@ -86,17 +72,6 @@ function withTimeout<T>(work: PromiseLike<T>, ms: number): Promise<T> {
   return Promise.race([Promise.resolve(work), timeout]).finally(() => clearTimeout(timer));
 }
 
-function asDocs(rows: readonly ActiveRow[]): CorpusDoc[] {
-  return rows.map((r) => ({
-    slug: r.slug,
-    type: r.type as DocType,
-    title: r.title,
-    url: r.url,
-    frontmatter: r.frontmatter as Frontmatter,
-    body: r.body,
-  }));
-}
-
 /** Validates the whole corpus with the shared rules, then takes the parsed frontmatter of each page-facing doc. */
 function docsToContent(docs: CorpusDoc[], versionId: string | null, where: string): SiteContent {
   const checked = validateCorpus(docs);
@@ -143,37 +118,33 @@ async function loadFallback(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: st
 
 async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void, requireActive: boolean): Promise<SiteContent> {
   // `requireActive` = CORPUS_SOURCE=active-required: the build must have a real active corpus (set on Vercel production once
-  // the first corpus is released), so a missing URL or version fails the build instead of shipping the fallback page.
+  // the first corpus is released), so a missing URL, key or version fails the build instead of shipping the fallback page.
   const strict = requireActive || isOn(env['CI']) || isOn(env['VERCEL']);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  let sql = deps.sql;
-  if (sql === undefined) {
-    const url = env['CORPUS_READER_DATABASE_URL'];
-    if (url === undefined || url === '') {
-      if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but CORPUS_READER_DATABASE_URL is not set');
-      return loadFallback(deps, env, warn, 'CORPUS_READER_DATABASE_URL is not set: building the fallback page (hero and contact only).');
+  let read = deps.read;
+  if (read === undefined) {
+    const url = env['SUPABASE_URL'];
+    const key = env['SUPABASE_PUBLISHABLE_KEY'];
+    const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_PUBLISHABLE_KEY'].filter(Boolean).join(' and ');
+    if (!url || !key) {
+      if (requireActive) throw new SafeError(`CORPUS_SOURCE=active-required but ${missing} is not set`);
+      return loadFallback(deps, env, warn, `${missing} is not set: building the fallback page (hero and contact only).`);
     }
-    const options = {
-      max: 1,
-      // Supabase's pooler in transaction mode (port 6543, what an IPv4-only builder such as Vercel needs) does not
-      // support prepared statements; the build runs one query, so preparing it buys nothing.
-      prepare: false,
-      connect_timeout: Math.ceil(timeoutMs / 1000),
-      idle_timeout: 5,
-      connection: { statement_timeout: timeoutMs },
-      onnotice: () => undefined,
-    };
-    sql = deps.connect ? deps.connect(url, options) : (postgres(url, options) as unknown as SqlClient);
+    // a service key is a misconfiguration, not an outage: it never falls back
+    try {
+      assertPublishableKey(key);
+    } catch (error) {
+      throw new SafeError((error as Error).message);
+    }
+    read = (signal) => readActiveRows(url, key, { signal, ...(deps.fetch && { fetch: deps.fetch }) });
   }
 
+  const controller = new AbortController();
   try {
     let rows: readonly ActiveRow[];
     try {
-      rows = await withTimeout(
-        sql`select version_id, content_hash, slug, type, title, url, frontmatter, body from public.active_corpus order by slug`,
-        timeoutMs,
-      );
+      rows = await withTimeout(read(controller.signal), timeoutMs);
     } catch (error) {
       throw new SafeError(`could not read the active corpus (${describeError(error)})`);
     }
@@ -181,13 +152,13 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
       if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but there is no active corpus version');
       return await loadFallback(deps, env, warn, 'There is no active corpus version: building the fallback page (hero and contact only).');
     }
-    return docsToContent(asDocs(rows), rows[0]?.version_id ?? null, 'the active corpus');
+    return docsToContent(activeRowsToDocs(rows), rows[0]?.version_id ?? null, 'the active corpus');
   } catch (error) {
     // A configured database that fails must not ship a blank site from CI or Vercel; locally it is a loud fallback.
     if (strict) throw error;
     return await loadFallback(deps, env, warn, `${describeError(error)}: building the fallback page.`);
   } finally {
-    await sql.end({ timeout: 5 }).catch(() => undefined);
+    controller.abort();
   }
 }
 
@@ -229,7 +200,7 @@ const once = new Map<string, Promise<SiteContent>>();
 
 /**
  * `loadSiteContent`, but at most once per source in this process: React Router prerenders `/` and its `.data` file
- * separately, and both must come from one query (one corpus version, one connection).
+ * separately, and both must come from one query (one corpus version).
  */
 export function loadSiteContentOnce(explicitSource?: string, deps: LoadDeps = {}): Promise<SiteContent> {
   const key = sourceOf(explicitSource, deps.env ?? process.env);

@@ -12,7 +12,8 @@ const DEV_PORT = 4175;
 const buildEnv = {
   CORPUS_SOURCE: 'example',
   CORPUS_REQUIRE_ACTIVE: '',
-  CORPUS_READER_DATABASE_URL: '',
+  SUPABASE_URL: '',
+  SUPABASE_PUBLISHABLE_KEY: '',
   LOCAL_API_URL: '',
   SITE_URL: '',
   CI: '',

@@ -44,6 +44,18 @@ describe('personal and example sources', () => {
   });
 });
 
+describe('the active source', () => {
+  it('needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, and names the missing ones', async () => {
+    await expect(loadSource({ kind: 'active' }, {})).rejects.toThrow('SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY');
+    await expect(loadSource({ kind: 'active' }, { SUPABASE_URL: 'http://127.0.0.1:1' })).rejects.toThrow('SUPABASE_PUBLISHABLE_KEY');
+  });
+
+  it('refuses a service key instead of reading with admin rights', async () => {
+    const env = { SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_PUBLISHABLE_KEY: 'sb_secret_abcdefghij' };
+    await expect(loadSource({ kind: 'active' }, env)).rejects.toThrow(/secret \(service\) key/);
+  });
+});
+
 describe('activeRowsToDocs', () => {
   const toRows = async () =>
     (await loadCorpusDir(EXAMPLE_CORPUS_DIR, 'example')).docs.map((d) => ({ version_id: 'v1', content_hash: 'h1', ...d }));

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 // Root .env.local -> process.env for a few names only (process env wins); parseEnv like ops/env:sync, since Vite loadEnv expands `$`.
-export const BUILD_ENV_NAMES = ['CORPUS_SOURCE', 'CORPUS_READER_DATABASE_URL', 'SITE_URL', 'CORPUS_REQUIRE_ACTIVE'] as const;
+export const BUILD_ENV_NAMES = ['CORPUS_SOURCE', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SITE_URL', 'CORPUS_REQUIRE_ACTIVE'] as const;
 /** Dev only, never copied into process.env. */
 const DEV_ENV_NAMES = ['LOCAL_API_URL'] as const;
 const FILE_NAMES: readonly string[] = [...BUILD_ENV_NAMES, ...DEV_ENV_NAMES];

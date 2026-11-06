@@ -68,17 +68,18 @@ describe('checkLocal (names only, never values)', () => {
     const root = repo({
       '.env.local': [
         `VITE_CHAT_ENDPOINT=${secret}`, `CHAT_DEV_PROXY_TARGET=${secret}`, `CORPUS_REQUIRE_ACTIVE=${secret}`,
-        `ANTHROPIC_BASE_URL=${secret}`, `SUPABASE_INTEGRATION=${secret}`, `A_VAR=${secret}`, `STRANGE_NAME=${secret}`,
+        `ANTHROPIC_BASE_URL=${secret}`, `SUPABASE_INTEGRATION=${secret}`, `CORPUS_READER_DATABASE_URL=${secret}`, `A_VAR=${secret}`, `STRANGE_NAME=${secret}`,
       ].join('\n'),
     });
     const { errors, warnings } = checkLocal(root);
-    expect(errors).toHaveLength(5);
-    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION']) {
+    expect(errors).toHaveLength(6);
+    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'CORPUS_READER_DATABASE_URL']) {
       expect(errors.join('\n')).toContain(`.env.local has ${old}`);
     }
     expect(errors.join('\n')).toContain('VITE_FUNCTIONS_URL');
     expect(errors.join('\n')).toContain('LOCAL_API_URL');
     expect(errors.join('\n')).toContain('CORPUS_SOURCE=active-required');
+    expect(errors.join('\n')).toContain('SUPABASE_PUBLISHABLE_KEY');
     expect(warnings.join('\n')).toContain('STRANGE_NAME');
     expect(warnings.join('\n')).not.toContain('A_VAR');
     expect(JSON.stringify({ errors, warnings })).not.toContain(secret);
@@ -173,7 +174,7 @@ describe('checkTemplate: secrets and browser names', () => {
     'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZSJ9.abcdefghij',
     'sb_secret_AbCdEfGhIjKlMnOp',
-    'postgresql://corpus_reader:Sup3rS3cret@db.example.supabase.co:5432/postgres',
+    'postgresql://app_user:Sup3rS3cret@db.example.supabase.co:5432/postgres',
   ])('flags a real-looking secret pasted into the template (%s...) by line number only', (value) => {
     const root = fakeRepo({ '.env.example': template({ 'web-build': `# A_VAR=${value}\n` }), 'src/a.ts': "process.env['A_VAR'];" });
     const { errors } = checkTemplate(root);
@@ -184,7 +185,7 @@ describe('checkTemplate: secrets and browser names', () => {
 
   it('accepts the obvious placeholders the real template uses', () => {
     const text = [
-      'sk-ant-your-key-here', 'postgresql://corpus_reader:your-password@127.0.0.1:54322/postgres', 'postgresql://corpus_reader:<password>@127.0.0.1:<db port>/postgres',
+      'sk-ant-your-key-here', 'postgresql://app_user:your-password@127.0.0.1:54322/postgres', 'postgresql://app_user:<password>@127.0.0.1:<db port>/postgres',
       'https://api.vercel.com/v1/integrations/deploy/<id>/<token>',
     ].join('\n');
     expect(liveLookingSecretLines(text)).toEqual([]);
@@ -207,7 +208,7 @@ describe('a plain `cp .env.example .env.local`', () => {
 
 describe('checkTemplate: more secret guards', () => {
   const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR'];" });
-  it.each(['VERCEL_DEPLOY_HOOK_URL', 'CORPUS_READER_DATABASE_URL'])('%s must stay blank', (name) => {
+  it.each(['VERCEL_DEPLOY_HOOK_URL', 'SUPABASE_PUBLISHABLE_KEY'])('%s must stay blank', (name) => {
     expect(checkTemplate(tpl(`# A_VAR=\n${name}=x\n`)).errors.join('\n')).toMatch(new RegExp(`${name} must stay blank`));
   });
   it('flags a pasted Vercel deploy hook', () => {

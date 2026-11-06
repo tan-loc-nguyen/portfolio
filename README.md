@@ -71,17 +71,17 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `VITE_FUNCTIONS_URL` | web build, browser | public by design (optional locally, required on CI/Vercel) | unset; `LOCAL_API_URL` covers local dev | Vercel env: `https://<ref>.supabase.co/functions/v1` |
 | `VITE_FUNCTIONS_REGION` | web build, browser | public (optional) | unset | Vercel env: the database region, e.g. `eu-west-2` |
 | `CORPUS_SOURCE` | web build | no (optional) | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
-| `CORPUS_READER_DATABASE_URL` | web build + CI/CD | secret (optional) | the local db URL (below) | Vercel env and GitHub Actions secrets |
+| `SUPABASE_PUBLISHABLE_KEY` | web build + CI/CD (`pnpm eval --source active`) | public by design, not `VITE_` (optional locally) | the local publishable key (`pnpm supabase status --env`) | Vercel env and GitHub Actions secrets |
 | `ANTHROPIC_EVAL_API_KEY` | CI/CD (`pnpm eval`, `pnpm corpus release`) | secret | your own key | GitHub Actions secret |
-| `SUPABASE_URL` | CI/CD | no | local API URL | GitHub Actions secret |
+| `SUPABASE_URL` | web build + CI/CD | no | local API URL | Vercel env and GitHub Actions secret |
 | `SUPABASE_SERVICE_ROLE_KEY` | CI/CD | secret | local service key | GitHub Actions secret |
 | `VERCEL_DEPLOY_HOOK_URL` | CI/CD | secret | unset | GitHub Actions secret |
 | `LOCAL_API_URL` | LOCAL ONLY (`vite dev`) | no (optional) | `http://127.0.0.1:54321` | never set |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | CI/CD (deploy) | secret / no | not set | GitHub Actions |
 
 - `VITE_FUNCTIONS_URL` is the functions base; the client calls `<base>/chat`, plus `?forceFunctionRegion=<VITE_FUNCTIONS_REGION>` when set. With neither it nor `LOCAL_API_URL` set, the chat is off (contact card). A build with `CI` or `VERCEL` set fails unless it is an absolute `https://` URL, so a missing or mistyped variable cannot ship a site without the chat (there is no opt-out; locally a relative or `http://` value is fine).
-- Old names (`VITE_CHAT_ENDPOINT`, `CHAT_DEV_PROXY_TARGET`, `CORPUS_REQUIRE_ACTIVE`, `ANTHROPIC_BASE_URL`, `SUPABASE_INTEGRATION`): `pnpm env:check` names the replacement.
-- `pnpm corpus` and `pnpm eval` load the whole `.env.local`; `pnpm db:seed-local` reads none of it.
+- Old names (`VITE_CHAT_ENDPOINT`, `CHAT_DEV_PROXY_TARGET`, `CORPUS_REQUIRE_ACTIVE`, `ANTHROPIC_BASE_URL`, `SUPABASE_INTEGRATION`, and the old read-only database URL of the corpus reader): `pnpm env:check` names the replacement.
+- `pnpm corpus` and `pnpm eval` load the whole `.env.local`; `pnpm db:seed-local` reads none of it. `pnpm eval --source active` (CI included) reads `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; `--source version:<id>` needs the service key (drafts are private).
 
 ## Web app (`apps/web`)
 
@@ -103,7 +103,7 @@ The slime game (D33) uses the page as its level: every visible element is a plat
 
 - `CORPUS_SOURCE`: `example` (`data/example/corpus`; `fixtures` was renamed and fails fast), `active` (no URL or version builds the fallback page with a warning: the profile of `data/personal/corpus` if it exists, else of the example) or `active-required` (that fails the build). Empty means `active`, or `active-required` on CI and Vercel, which also refuse `example` and the example-profile fallback (they never have `data/personal`). `CORPUS_REQUIRE_ACTIVE` is gone and fails fast. A database error or invalid corpus fails the build on `CI`/`VERCEL` or `active-required`.
 - The page content is read once per build (the loader result is memoised), so the prerendered HTML and its `.data` file always come from the same corpus version.
-- The web app reads the root `.env.local` (`envDir`); only `VITE_*` reaches the browser. The loader takes `CORPUS_SOURCE`, `CORPUS_READER_DATABASE_URL` and `SITE_URL` from it by name (`apps/web/dev/rootEnv.ts`); process env wins.
+- The web app reads the root `.env.local` (`envDir`); only `VITE_*` reaches the browser. The loader takes `CORPUS_SOURCE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SITE_URL` from it by name (`apps/web/dev/rootEnv.ts`); process env wins.
 - `apps/web/public/resume.pdf` is the owner's file and is not in the repo yet; the page links to `/resume.pdf` regardless.
 
 **Chat UI.** The ask section, ask buttons and chips are prerendered and tiny; they only talk to `app/chat/openStore.ts`. The chat itself (`ChatRoot` and below: `useChat`, zod, the dialog library) is a separate chunk, loaded with `React.lazy` on first open and prefetched on hover, focus or touch of an opener; `pnpm size` reports it separately, outside the 130 KB budget. One chat instance lives in that chunk for the whole session and stays mounted when the panel is closed. Desktop (>= 1024px) is a non-modal `<aside>` that pushes the page; below that it is a modal full-screen sheet with a `#chat` history entry so Back closes it.
@@ -118,10 +118,10 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 ### Phase 10 notes (deploy and CI, not configured yet)
 
-- Vercel project: root directory = repo root (the build reads `content/` and `data/`), install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`. Env: `CORPUS_SOURCE=active-required`, `CORPUS_READER_DATABASE_URL`, `VITE_FUNCTIONS_URL`, `VITE_FUNCTIONS_REGION`, `SITE_URL`.
+- Vercel project: root directory = repo root (the build reads `content/` and `data/`), install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`. Env: `CORPUS_SOURCE=active-required`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `VITE_FUNCTIONS_URL`, `VITE_FUNCTIONS_REGION`, `SITE_URL`.
 - Function deploy: `pnpm content:build && pnpm supabase functions deploy chat` (the generated prompt is git-ignored).
 - Schedule `select public.daily_maintenance(7, 10)` once a day (`LIMITS.retentionDays`, `LIMITS.staleReservationMinutes`): without it the 7-day chat retention and the stale-reservation sweep never run, and nothing keeps the free project from pausing.
-- gitleaks allowlist: the synthetic secrets in `tools/env/src/*.test.ts`, `apps/web/dev/rootEnv.test.ts`, `apps/web/app/content/load.server.test.ts`, `supabase/functions/chat/env.test.ts` and the fake deploy-hook fixture.
+- gitleaks allowlist: the synthetic secrets in `tools/env/src/*.test.ts`, `apps/web/dev/rootEnv.test.ts`, `apps/web/app/content/load.server.test.ts`, `tools/corpus/src/active.test.ts`, `evals/src/sources.test.ts`, `supabase/functions/chat/env.test.ts` and the fake deploy-hook fixture.
 
 ## Database (Supabase, local, no Docker)
 
@@ -137,23 +137,9 @@ pnpm supabase status --env   # local URLs and dev keys (local only, never commit
 
 `supabase/supabase.lock` pins the service versions and is committed; `supabase/.temp` and the native data dir (`~/.supabase/stacks/`) are not.
 
-### Corpus reader role
+### Public read of the active corpus
 
-The site build and the eval job read the active corpus over a read-only Postgres connection (`CORPUS_READER_DATABASE_URL`), never with the service key. Migration `0004_reader.sql` creates the role `corpus_reader` as `NOLOGIN`, with `select` on the view `public.active_corpus` (`version_id`, `content_hash`, `slug`, `type`, `title`, `url`, `frontmatter`, `body` of the active version) and nothing else. The password is **not** in the repo; set it once per environment, out of band, as the database owner (SQL editor or `psql` as `postgres`):
-
-```sql
-alter role corpus_reader login password '<generate a long random password>';
-```
-
-Then take the connection string from the Supabase Dashboard (Connect), replace the user with `corpus_reader` (through the pooler: `corpus_reader.<project-ref>`) and the password with yours; store it only in the platform secret stores (Vercel, GitHub Actions) and `.env.local`. Locally, with the stack running (the port is dynamic, see `pnpm supabase status`):
-
-```
-CORPUS_READER_DATABASE_URL=postgresql://corpus_reader:<local password>@127.0.0.1:<db port>/postgres
-```
-
-`pnpm db:reset` re-runs migration 0004, which sets the role back to `nologin`: run the `alter role ... login password` statement again after every reset. To revoke access, run `alter role corpus_reader nologin` or change the password.
-
-**Building on Vercel (IPv4 only).** Vercel builds have no IPv6 and Supabase's direct database host is IPv6-only without the IPv4 add-on, so use the session-mode pooler string (port 5432, Dashboard > Connect) for `CORPUS_READER_DATABASE_URL` there, with the user `corpus_reader.<project-ref>`. Transaction mode (port 6543) also works (the loader uses `prepare: false`: no prepared statements there). The connection is TLS: if the handshake is refused, append `?sslmode=require`. **Unverified:** how the pooler expects the user name of a custom role such as `corpus_reader`. Verify it on the first real connect (a failing build names the error code, never the URL) and adjust if rejected.
+The active corpus is public (the page renders it, the bot quotes it), so the site build and `pnpm eval --source active` read it over PostgREST with the **publishable key** (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`), never with the service key (the loader and the eval refuse a secret key). Migration `0005_public_active_corpus.sql` grants the `anon` role `select` on the view `public.active_corpus` (`version_id`, `content_hash`, `slug`, `type`, `title`, `url`, `frontmatter`, `body` of the active version) and nothing else: drafts, ready and archived versions and every other table stay unreadable, and `anon` calls no function. The key is public by design but is still not `VITE_`-prefixed, because only the build needs it and the browser never should. It replaces the read-only database role of `0004_reader.sql`, which `0005` drops: there is no database password and no connection string to set, and `pnpm db:reset` needs no follow-up. Take both values from the Supabase Dashboard (Project Settings > API) for Vercel and GitHub Actions, and from `pnpm supabase status --env` locally.
 
 ## Chat function: secrets & deploy
 
@@ -185,10 +171,11 @@ pnpm supabase secrets set --env-file supabase/functions/.env.prod
 Real function, real Anthropic key (**paid calls**), local database, web app in dev mode. `vite dev` proxies `/functions/v1/` to the local API and adds `cf-connecting-ip` (dev only, not `build` or `preview`).
 
 1. `cp .env.example .env.local`; set `ANTHROPIC_API_KEY`, `IP_HASH_SALT` and `LOCAL_API_URL` (`API_URL` of `pnpm supabase status --env`).
-2. `pnpm env:sync`
-3. `pnpm db:start`, then `pnpm db:seed-local` (the example corpus, `data/example/corpus`; for your own use `pnpm corpus import`, which reads `data/personal/corpus`).
-4. `pnpm supabase functions serve chat`
-5. `pnpm -F @portfolio/web dev`, open http://localhost:5173.
+2. Set `SUPABASE_URL` (`API_URL`) and `SUPABASE_PUBLISHABLE_KEY` (the publishable/anon key) of `pnpm supabase status --env` in `.env.local`, so the page reads the local active corpus.
+3. `pnpm env:sync`
+4. `pnpm db:start`, then `pnpm db:seed-local` (the example corpus, `data/example/corpus`; for your own use `pnpm corpus import`, which reads `data/personal/corpus`).
+5. `pnpm supabase functions serve chat`
+6. `pnpm -F @portfolio/web dev`, open http://localhost:5173.
 
 `LOCAL_API_URL` must be a loopback http origin, and the dev server must not use `--host`; otherwise startup fails. Code: `apps/web/dev/functionsDevProxy.ts`.
 

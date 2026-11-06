@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./active": "./src/active.ts",
     "./db": "./src/db.ts",
     "./release": "./src/release.ts"
   },

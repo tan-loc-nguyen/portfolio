@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -59,7 +59,7 @@ test.describe('prerendered output (D22)', () => {
   test('contains no secret names or key shapes', () => {
     // LOCAL_API / cf-connecting-ip: the dev-only functions proxy (dev/functionsDevProxy.ts) must never reach a build.
     const FORBIDDEN = [
-      /ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /CORPUS_READER/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//,
+      /ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /SUPABASE_PUBLISHABLE_KEY/, /supabase-js/i, /sb_(secret|publishable)_/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//,
       /LOCAL_API/, /cf-connecting-ip/i, /CHAT_DEV_PROXY/, /VITE_CHAT_ENDPOINT/, /CORPUS_REQUIRE_ACTIVE/,
     ];
     const offenders: string[] = [];
@@ -76,14 +76,19 @@ test.describe('prerendered output (D22)', () => {
     expect((await request.post('/functions/v1/chat', { data: {} })).status()).toBe(404);
   });
 
-  // D28: `postgres` and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules
-  // from the client build; this proves it on the real output. The control reads the package's own source, so the
-  // markers are known to be real identifiers of the library (a typo would otherwise make the absence check vacuous).
-  test('the postgres client and the corpus reader never reach the client output', () => {
-    const PKG = fileURLToPath(new URL('../node_modules/postgres/src/', import.meta.url));
-    const MARKERS = ['PostgresError', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT', 'UNDEFINED_VALUE', 'MAX_PARAMETERS_EXCEEDED', 'NOT_TAGGED_CALL'];
-    const pkgSource = walk(PKG).map((p) => readFileSync(p, 'utf8')).join('\n');
-    for (const marker of MARKERS) expect(pkgSource, `control: ${marker} is in the postgres package`).toContain(marker);
+  // D28: supabase-js and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules
+  // from the client build; this proves it on the real output. The control reads the packages' own source, so the
+  // markers are known to be real strings of the libraries (a typo would otherwise make the absence check vacuous).
+  test('supabase-js and the corpus reader never reach the client output', () => {
+    const PKG = realpathSync(fileURLToPath(new URL('../../../tools/corpus/node_modules/@supabase/supabase-js/', import.meta.url)));
+    const SOURCES = [
+      { file: join(PKG, 'dist/index.mjs'), markers: ['X-Client-Info'] },
+      { file: join(PKG, '../postgrest-js/dist/index.mjs'), markers: ['X-Retry-Count', 'application/vnd.pgrst.object+json', 'Accept-Profile'] },
+    ];
+    for (const { file, markers } of SOURCES) {
+      const source = readFileSync(file, 'utf8');
+      for (const marker of markers) expect(source, `control: ${marker} is in ${file}`).toContain(marker);
+    }
 
     const client = walk(CLIENT)
       .filter((p) => /\.(html|js|css|data|json)$/.test(p))
@@ -91,7 +96,7 @@ test.describe('prerendered output (D22)', () => {
     expect(client.length).toBeGreaterThan(3);
     const offenders: string[] = [];
     for (const { p, text } of client)
-      for (const marker of [...MARKERS, 'active_corpus', 'parseCorpusDir', 'public.active', 'statement_timeout'])
+      for (const marker of [...SOURCES.flatMap((x) => x.markers), 'active_corpus', 'parseCorpusDir', 'public.active', 'SUPABASE_PUBLISHABLE_KEY'])
         if (text.includes(marker)) offenders.push(`${p.slice(CLIENT.length)} contains ${marker}`);
     expect(offenders).toEqual([]);
   });

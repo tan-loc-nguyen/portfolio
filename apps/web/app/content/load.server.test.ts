@@ -2,14 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clearSiteContentCache, loadSiteContent as loadReal, loadSiteContentOnce as loadOnceReal, resolveSiteUrl, type ActiveRow, type LoadDeps, type SiteContent, type SqlClient } from './load.server';
+import { clearSiteContentCache, loadSiteContent as loadReal, loadSiteContentOnce as loadOnceReal, resolveSiteUrl, type ActiveRow, type LoadDeps, type SiteContent } from './load.server';
 
 // Hermetic: the owner's real data/personal (git-ignored, may exist on this machine) must never change a result here.
 const NO_PERSONAL = '/nonexistent/data/personal/corpus';
 const loadSiteContent = (source: string | undefined, deps: LoadDeps = {}) => loadReal(source, { personalDir: NO_PERSONAL, ...deps });
 const loadSiteContentOnce = (source: string | undefined, deps: LoadDeps = {}) => loadOnceReal(source, { personalDir: NO_PERSONAL, ...deps });
 
-const SECRET_URL = 'postgresql://corpus_reader:hunter2@db.example.invalid:5432/postgres';
+const URL_ = 'https://proj-ref.supabase.co';
+const KEY = 'sb_publishable_TESTKEY0123456789';
 
 const experienceRow = (over: Partial<ActiveRow> & { slug: string; fm: Record<string, unknown> }): ActiveRow => ({
   version_id: 'v-1',
@@ -51,20 +52,17 @@ const goodRows: ActiveRow[] = [
   }),
 ];
 
-/** A fake `sql` tagged template client that records whether it was closed. */
-function fakeSql(result: ActiveRow[] | Error | 'hang'): SqlClient & { ended: number; queries: number } {
-  const fn = (() => {
+/** A fake reader that records its calls and the abort signal it was given. */
+function fakeRead(result: ActiveRow[] | Error | 'hang'): NonNullable<LoadDeps['read']> & { queries: number; signals: AbortSignal[] } {
+  const fn = ((signal: AbortSignal) => {
     fn.queries += 1;
+    fn.signals.push(signal);
     if (result === 'hang') return new Promise<ActiveRow[]>(() => undefined);
     if (result instanceof Error) return Promise.reject(result);
     return Promise.resolve(result);
-  }) as unknown as SqlClient & { ended: number; queries: number };
-  fn.ended = 0;
+  }) as unknown as NonNullable<LoadDeps['read']> & { queries: number; signals: AbortSignal[] };
   fn.queries = 0;
-  fn.end = () => {
-    fn.ended += 1;
-    return Promise.resolve();
-  };
+  fn.signals = [];
   return fn;
 }
 
@@ -95,84 +93,71 @@ describe('loadSiteContent: example', () => {
 });
 
 describe('loadSiteContent: active', () => {
-  it('without CORPUS_READER_DATABASE_URL returns FALLBACK and warns', async () => {
+  it('without SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY returns FALLBACK and warns, naming what is missing', async () => {
     const warn = quiet();
-    const content = await loadSiteContent('active', { warn, env: LOCAL });
-    expect(content).toEqual(FALLBACK);
+    expect(await loadSiteContent('active', { warn, env: LOCAL })).toEqual(FALLBACK);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
+    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY');
+    const onlyUrl = quiet();
+    await loadSiteContent('active', { warn: onlyUrl, env: { ...LOCAL, SUPABASE_URL: URL_ } as NodeJS.ProcessEnv });
+    expect(onlyUrl.mock.calls[0]?.[0]).toMatch(/^SUPABASE_PUBLISHABLE_KEY is not set/);
   });
 
   it('maps the rows through the shared validators, sorted, with the version id', async () => {
-    const sql = fakeSql(goodRows);
-    const content = await loadSiteContent('active', { sql, warn: quiet(), env: LOCAL });
+    const read = fakeRead(goodRows);
+    const content = await loadSiteContent('active', { read, warn: quiet(), env: LOCAL });
     expect(content.profile?.name).toBe('Sam Real');
     expect(content.experience.map((e) => e.company)).toEqual(['New', 'Old']);
     expect(content.skills).toBeNull();
     expect(content.projects).toEqual([]);
     expect(content.versionId).toBe('v-1');
-    expect(sql.ended).toBe(1);
   });
 
   it('an empty result (no active version) falls back with a warning locally', async () => {
-    const sql = fakeSql([]);
+    const read = fakeRead([]);
     const warn = quiet();
-    expect(await loadSiteContent('active', { sql, warn, env: LOCAL })).toEqual(FALLBACK);
+    expect(await loadSiteContent('active', { read, warn, env: LOCAL })).toEqual(FALLBACK);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(sql.ended).toBe(1);
   });
 
   const badRows = [...goodRows, experienceRow({ slug: 'bad', fm: { type: 'experience', title: 'Bad', company: 'Bad' } })];
 
   it('a validation failure throws in CI and on Vercel', async () => {
     for (const env of [CI, { VERCEL: '1' } as NodeJS.ProcessEnv]) {
-      const sql = fakeSql(badRows);
-      await expect(loadSiteContent('active', { sql, warn: quiet(), env })).rejects.toThrow(/not a valid corpus.*bad/s);
-      expect(sql.ended).toBe(1);
+      const read = fakeRead(badRows);
+      await expect(loadSiteContent('active', { read, warn: quiet(), env })).rejects.toThrow(/not a valid corpus.*bad/s);
     }
   });
 
   it('a validation failure falls back locally, loudly', async () => {
     const warn = quiet();
-    const content = await loadSiteContent('active', { sql: fakeSql(badRows), warn, env: LOCAL });
+    const content = await loadSiteContent('active', { read: fakeRead(badRows), warn, env: LOCAL });
     expect(content).toEqual(FALLBACK);
     expect(warn.mock.calls[0]?.[0]).toMatch(/not a valid corpus/);
   });
 
-  it('a query error throws in CI and falls back locally; the connection is closed either way', async () => {
-    const boom = Object.assign(new Error(`connect ECONNREFUSED ${SECRET_URL}`), { code: 'ECONNREFUSED' });
-    const sqlCi = fakeSql(boom);
-    await expect(loadSiteContent('active', { sql: sqlCi, warn: quiet(), env: CI })).rejects.toThrow(/ECONNREFUSED/);
-    expect(sqlCi.ended).toBe(1);
-
-    const sqlLocal = fakeSql(boom);
+  it('a query error throws in CI and falls back locally', async () => {
+    const boom = Object.assign(new Error(`connect ECONNREFUSED ${URL_}`), { code: 'ECONNREFUSED' });
+    await expect(loadSiteContent('active', { read: fakeRead(boom), warn: quiet(), env: CI })).rejects.toThrow(/ECONNREFUSED/);
     const warn = quiet();
-    expect(await loadSiteContent('active', { sql: sqlLocal, warn, env: LOCAL })).toEqual(FALLBACK);
-    expect(sqlLocal.ended).toBe(1);
+    expect(await loadSiteContent('active', { read: fakeRead(boom), warn, env: LOCAL })).toEqual(FALLBACK);
     expect(warn).toHaveBeenCalled();
   });
 
-  it('never puts the connection string or credentials in a thrown message or a warning', async () => {
-    const boom = Object.assign(new Error(`password authentication failed for ${SECRET_URL}`), { code: '28P01' });
+  it('never puts the URL or the key in a thrown message or a warning', async () => {
+    const boom = Object.assign(new Error(`Invalid API key ${KEY} at ${URL_}`), { code: 'PGRST301' });
     const warn = quiet();
-    const env = { ...CI, CORPUS_READER_DATABASE_URL: SECRET_URL } as NodeJS.ProcessEnv;
-    const caught = await loadSiteContent('active', { sql: fakeSql(boom), warn, env }).catch((e: unknown) => e as Error);
-    expect(String((caught as Error).message)).not.toMatch(/hunter2|postgres|corpus_reader|db\.example/);
-    await loadSiteContent('active', { sql: fakeSql(boom), warn, env: { ...LOCAL, CORPUS_READER_DATABASE_URL: SECRET_URL } as NodeJS.ProcessEnv });
-    for (const call of warn.mock.calls) expect(String(call[0])).not.toMatch(/hunter2|postgres|corpus_reader|db\.example/);
+    const env = { ...CI, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv;
+    const caught = await loadSiteContent('active', { read: fakeRead(boom), warn, env }).catch((e: unknown) => e as Error);
+    expect(String((caught as Error).message)).not.toMatch(/TESTKEY|proj-ref|supabase\.co/);
+    await loadSiteContent('active', { read: fakeRead(boom), warn, env: { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv });
+    for (const call of warn.mock.calls) expect(String(call[0])).not.toMatch(/TESTKEY|proj-ref|supabase\.co/);
   });
 
-  it('times out a hanging query instead of hanging the build', async () => {
-    const sql = fakeSql('hang');
-    await expect(loadSiteContent('active', { sql, warn: quiet(), env: CI, timeoutMs: 20 })).rejects.toThrow(/timed out/);
-    expect(sql.ended).toBe(1);
-  });
-
-  it('a connection that fails to close does not mask the result', async () => {
-    const sql = fakeSql(goodRows);
-    sql.end = () => Promise.reject(new Error('close failed'));
-    const content = await loadSiteContent('active', { sql, warn: quiet(), env: LOCAL });
-    expect(content.profile?.name).toBe('Sam Real');
+  it('times out a hanging query instead of hanging the build, and aborts it', async () => {
+    const read = fakeRead('hang');
+    await expect(loadSiteContent('active', { read, warn: quiet(), env: CI, timeoutMs: 20 })).rejects.toThrow(/timed out/);
+    expect(read.signals[0]?.aborted).toBe(true);
   });
 });
 
@@ -212,7 +197,7 @@ describe('the fallback page (D29, D34): no person is written into the code', () 
   });
 
   it('the same fallback serves a database that is down, outside CI', async () => {
-    const content = await loadSiteContent('active', { sql: fakeSql(new Error('boom')), warn: quiet(), env: LOCAL });
+    const content = await loadSiteContent('active', { read: fakeRead(new Error('boom')), warn: quiet(), env: LOCAL });
     expect(content).toEqual(FALLBACK);
   });
 });
@@ -234,16 +219,16 @@ describe('CI and Vercel never publish the example person', () => {
   it.each([[CI], [VERCEL]])('an unset or empty CORPUS_SOURCE behaves as active-required', async (env) => {
     for (const source of [undefined, '']) {
       const e = { ...env, ...(source !== undefined && { CORPUS_SOURCE: source }) } as NodeJS.ProcessEnv;
-      await expect(loadSiteContent(undefined, { warn: quiet(), env: e })).rejects.toThrow(/active-required.*CORPUS_READER_DATABASE_URL/);
-      await expect(loadSiteContent(undefined, { sql: fakeSql([]), warn: quiet(), env: e })).rejects.toThrow(/active-required.*no active corpus version/);
-      expect((await loadSiteContent(undefined, { sql: fakeSql(goodRows), warn: quiet(), env: e })).profile?.name).toBe('Sam Real');
+      await expect(loadSiteContent(undefined, { warn: quiet(), env: e })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY/);
+      await expect(loadSiteContent(undefined, { read: fakeRead([]), warn: quiet(), env: e })).rejects.toThrow(/active-required.*no active corpus version/);
+      expect((await loadSiteContent(undefined, { read: fakeRead(goodRows), warn: quiet(), env: e })).profile?.name).toBe('Sam Real');
     }
   });
 
   it('refuses the example-profile fallback of an explicit `active` (no data/personal on a builder)', async () => {
     for (const env of [CI, VERCEL]) {
       await expect(loadSiteContent('active', { warn: quiet(), env })).rejects.toThrow(/refuse the example profile.*active-required/);
-      await expect(loadSiteContent('active', { sql: fakeSql([]), warn: quiet(), env })).rejects.toThrow(/refuse the example profile/);
+      await expect(loadSiteContent('active', { read: fakeRead([]), warn: quiet(), env })).rejects.toThrow(/refuse the example profile/);
     }
   });
 
@@ -280,26 +265,60 @@ describe('resolveSiteUrl', () => {
   });
 });
 
-describe('the postgres client (pooler-safe)', () => {
-  it('is created with prepare:false, one connection and timeouts (transaction-mode poolers reject prepared statements)', async () => {
-    const connect = vi.fn<(url: string, options: Record<string, unknown>) => SqlClient>(() => fakeSql(goodRows));
-    const env = { ...LOCAL, CORPUS_READER_DATABASE_URL: SECRET_URL } as NodeJS.ProcessEnv;
-    await loadSiteContent('active', { connect, env, warn: quiet() });
-    expect(connect).toHaveBeenCalledTimes(1);
-    expect(connect.mock.calls[0]?.[0]).toBe(SECRET_URL);
-    expect(connect.mock.calls[0]?.[1]).toMatchObject({ prepare: false, max: 1 });
+describe('the default reader: publishable-key read over PostgREST', () => {
+  const env = { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv;
+  const rest = (rows: unknown, status = 200) => vi.fn(() => Promise.resolve(new Response(JSON.stringify(rows), { status, headers: { 'content-type': 'application/json' } })));
+
+  it('sends the key to SUPABASE_URL, asks for active_corpus ordered by slug, and builds the page from the rows', async () => {
+    const fetch = rest(goodRows);
+    const content = await loadSiteContent('active', { fetch, env, warn: quiet() });
+    expect(content.profile?.name).toBe('Sam Real');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [input, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const url = new URL(String(input));
+    expect(url.origin).toBe(URL_);
+    expect(url.pathname).toBe('/rest/v1/active_corpus');
+    expect(url.searchParams.get('order')).toBe('slug.asc');
+    expect(new Headers(init.headers).get('apikey')).toBe(KEY);
+  });
+
+  it('refuses a secret or service key, in every mode, before any request', async () => {
+    const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url')}.sig`;
+    for (const key of ['sb_secret_abcdefghij', jwt]) {
+      for (const base of [LOCAL, CI]) {
+        const fetch = rest([]);
+        const e = { ...base, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: key } as NodeJS.ProcessEnv;
+        const caught = await loadSiteContent('active', { fetch, env: e, warn: quiet() }).catch((x: unknown) => x as Error);
+        expect(String((caught as Error).message)).toMatch(/secret \(service\) key/);
+        expect(String((caught as Error).message)).not.toContain(key);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('fails with the error code (never the message) when PostgREST refuses', async () => {
+    const e = { ...env, CI: 'true' } as NodeJS.ProcessEnv;
+    await expect(loadSiteContent('active', { fetch: rest({ code: 'PGRST301', message: `bad ${KEY}` }, 401), env: e, warn: quiet() })).rejects.toThrow(
+      /could not read the active corpus \(PGRST301\)$/,
+    );
+  });
+
+  it('no active version: active-required fails, plain active falls back', async () => {
+    const required = { ...env, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
+    await expect(loadSiteContent(undefined, { fetch: rest([]), env: required, warn: quiet() })).rejects.toThrow(/no active corpus version/);
+    expect(await loadSiteContent('active', { fetch: rest([]), env, warn: quiet() })).toEqual(FALLBACK);
   });
 });
 
 describe('loadSiteContentOnce: one query per source per build', () => {
   it('returns the same promise and queries the database once; sources are cached separately', async () => {
     clearSiteContentCache();
-    const sql = fakeSql(goodRows);
-    const deps = { sql, warn: quiet(), env: LOCAL };
+    const read = fakeRead(goodRows);
+    const deps = { read, warn: quiet(), env: LOCAL };
     const [a, b] = await Promise.all([loadSiteContentOnce('active', deps), loadSiteContentOnce('active', deps)]);
     expect(b).toBe(a);
     await loadSiteContentOnce('active', deps);
-    expect(sql.queries).toBe(1);
+    expect(read.queries).toBe(1);
     const fixtures = await loadSiteContentOnce('example', deps);
     expect(fixtures.profile?.name).toBe('Alex Example');
     expect(a.profile?.name).toBe('Sam Real');
@@ -311,26 +330,25 @@ describe('source and strictness switches', () => {
   it('an empty CORPUS_SOURCE means active; an unknown value still throws', async () => {
     const warn = quiet();
     expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK);
-    expect(warn.mock.calls[0]?.[0]).toContain('CORPUS_READER_DATABASE_URL');
+    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_PUBLISHABLE_KEY');
     await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE.*active-required/);
   });
 
   it("CI=false and CI=0 are not strict", async () => {
     const bad = [...goodRows, experienceRow({ slug: 'bad', fm: { type: 'experience', title: 'Bad', company: 'Bad' } })];
     for (const ci of ['false', '0', 'FALSE']) {
-      const content = await loadSiteContent('active', { sql: fakeSql(bad), warn: quiet(), env: { CI: ci } as NodeJS.ProcessEnv });
+      const content = await loadSiteContent('active', { read: fakeRead(bad), warn: quiet(), env: { CI: ci } as NodeJS.ProcessEnv });
       expect(content).toEqual(FALLBACK);
     }
   });
 
   it('CORPUS_SOURCE=active-required fails the build instead of shipping the fallback', async () => {
     const env = { ...LOCAL, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
-    await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/active-required.*CORPUS_READER_DATABASE_URL/);
-    const sql = fakeSql([]);
-    await expect(loadSiteContent(undefined, { sql, warn: quiet(), env })).rejects.toThrow(/active-required.*no active corpus version/);
-    expect(sql.ended).toBe(1);
+    await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY/);
+    const read = fakeRead([]);
+    await expect(loadSiteContent(undefined, { read, warn: quiet(), env })).rejects.toThrow(/active-required.*no active corpus version/);
     // a good corpus still loads
-    expect((await loadSiteContent(undefined, { sql: fakeSql(goodRows), warn: quiet(), env })).profile?.name).toBe('Sam Real');
+    expect((await loadSiteContent(undefined, { read: fakeRead(goodRows), warn: quiet(), env })).profile?.name).toBe('Sam Real');
   });
 
   it('plain `active` (or empty) keeps the legitimate pre-launch fallback with a warning', async () => {
@@ -338,14 +356,14 @@ describe('source and strictness switches', () => {
       const warn = quiet();
       const env = { ...LOCAL, CORPUS_SOURCE: source } as NodeJS.ProcessEnv;
       expect(await loadSiteContent(undefined, { warn, env })).toEqual(FALLBACK);
-      expect(await loadSiteContent(undefined, { sql: fakeSql([]), warn, env })).toEqual(FALLBACK);
+      expect(await loadSiteContent(undefined, { read: fakeRead([]), warn, env })).toEqual(FALLBACK);
     }
   });
 
   it('active-required is also strict for a database error (like CI/VERCEL), locally too', async () => {
     const env = { ...LOCAL, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
     const boom = Object.assign(new Error('boom'), { code: 'ECONNREFUSED' });
-    await expect(loadSiteContent(undefined, { sql: fakeSql(boom), warn: quiet(), env })).rejects.toThrow(/could not read the active corpus/);
+    await expect(loadSiteContent(undefined, { read: fakeRead(boom), warn: quiet(), env })).rejects.toThrow(/could not read the active corpus/);
   });
 
   it('a leftover CORPUS_REQUIRE_ACTIVE fails fast and names the replacement (whatever the source)', async () => {
