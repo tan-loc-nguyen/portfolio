@@ -1,8 +1,8 @@
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv } from 'vite';
-import { assertFunctionsUrl } from './dev/functionsUrlGuard.ts';
+import { defineConfig } from 'vite';
+import { assertFunctionsUrl, functionsBaseUrl } from './dev/functionsUrlGuard.ts';
 import { assertLoopbackHost, functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './dev/functionsDevProxy.ts';
 import { contentWatch } from './dev/contentWatch.ts';
 import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
@@ -11,25 +11,21 @@ import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
 const ROOT = resolve(import.meta.dirname, '../..');
 
 // __GAME_TEST_HOOK__: true only in the showcase build (UI_SHOWCASE=1), else compile-time false
-export default defineConfig(({ command, isPreview, mode }) => {
+export default defineConfig(({ command, isPreview }) => {
   // loader names only (dev/rootEnv.ts)
-  const rootFile = readBuildEnvFile(ROOT);
-  applyBuildEnv(rootFile, process.env);
-  if (command === 'build') assertFunctionsUrl(process.env, loadEnv(mode, ROOT, 'VITE_FUNCTIONS_URL')['VITE_FUNCTIONS_URL']);
+  applyBuildEnv(readBuildEnvFile(ROOT), process.env);
+  if (command === 'build') assertFunctionsUrl(process.env, process.env['SUPABASE_URL']);
 
   // dev only: preview shares `command`, so it is excluded explicitly
   const isDev = command === 'serve' && !isPreview;
-  const localApiUrl = isDev ? (process.env['LOCAL_API_URL'] ?? rootFile['LOCAL_API_URL']) : undefined;
-  const proxy = functionsDevProxy(localApiUrl);
+  const proxy = isDev ? functionsDevProxy(process.env['SUPABASE_URL']) : undefined;
 
   return {
     envDir: ROOT,
     define: {
       __GAME_TEST_HOOK__: JSON.stringify(process.env['UI_SHOWCASE'] === '1'),
-      ...(proxy && {
-        'import.meta.env.VITE_FUNCTIONS_URL': JSON.stringify(FUNCTIONS_DEV_PREFIX.slice(0, -1)),
-        'import.meta.env.VITE_FUNCTIONS_REGION': JSON.stringify(''),
-      }),
+      // only this derived URL reaches the client, never SUPABASE_URL itself or any key
+      __FUNCTIONS_URL__: JSON.stringify(proxy ? FUNCTIONS_DEV_PREFIX.slice(0, -1) : (functionsBaseUrl(process.env['SUPABASE_URL']) ?? '')),
     },
     // `~/` = app/ (tsconfig paths): the alias the shadcn CLI (components.json) writes imports with.
     resolve: { tsconfigPaths: true },

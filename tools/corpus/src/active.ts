@@ -26,30 +26,13 @@ export class ActiveReadError extends Error {
   }
 }
 
-/** Throws for a secret or service key: this read must never run with admin rights. */
-export function assertPublishableKey(key: string): void {
-  let role: unknown;
-  const payload = key.split('.')[1];
-  if (key.startsWith('eyJ') && payload !== undefined) {
-    try {
-      role = (JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { role?: unknown }).role;
-    } catch {
-      role = undefined;
-    }
-  }
-  if (key.startsWith('sb_secret_') || role === 'service_role') {
-    throw new ActiveReadError('SUPABASE_PUBLISHABLE_KEY is a secret (service) key: use the publishable (anon) key');
-  }
-}
-
-/** The active corpus over PostgREST with the publishable key, ordered by slug. Errors never hold the URL or the key. */
+/** The active corpus over PostgREST with the service key, ordered by slug. Errors never hold the URL or the key. */
 export async function readActiveRows(
   url: string,
-  publishableKey: string,
+  key: string,
   options: { signal?: AbortSignal; fetch?: typeof fetch } = {},
 ): Promise<ActiveRow[]> {
-  assertPublishableKey(publishableKey);
-  const client = createClient(url, publishableKey, {
+  const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     ...(options.fetch && { global: { fetch: options.fetch } }),
   });

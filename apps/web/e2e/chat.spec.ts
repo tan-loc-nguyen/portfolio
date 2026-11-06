@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Task 8.2: the ask section, the panel (desktop aside / mobile sheet), the hand-off card. The endpoint is a fake one
-// (playwright.config.ts builds with VITE_FUNCTIONS_URL=http://127.0.0.1:4173/__fake-functions, so the chat client calls .../__fake-functions/chat?forceFunctionRegion=fake) answered with `page.route`
+// (playwright.config.ts builds with SUPABASE_URL=http://127.0.0.1:4173/__fake-supabase, so the chat client calls .../__fake-supabase/functions/v1/chat) answered with `page.route`
 // REPLAYING the recorded transcripts of Task 6.4 (fixtures/*.sse). Notices with no transcript are written by hand, and
 // every hand-written event is validated against ChatEventSchema before it is served. `route.fulfill` delivers the whole
 // body at once (no chunking): the timing of a stream is covered by the 8.1 unit tests.
@@ -36,7 +36,7 @@ type Reply = string | ((n: number) => string);
 /** Answers the fake endpoint. Returns the requests it received (parsed bodies). */
 async function mockChat(page: Page, reply: Reply, { delayMs = 0, status = 200 }: { delayMs?: number; status?: number } = {}) {
   const calls: Call[] = [];
-  await page.route('**/__fake-functions/chat**', async (route) => {
+  await page.route('**/__fake-supabase/functions/v1/chat**', async (route) => {
     calls.push(JSON.parse(route.request().postData() ?? '{}') as Call);
     if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     await route.fulfill({
@@ -103,7 +103,7 @@ test.describe('static page: the ask section and the lazy chunk (ruling 1)', () =
     await page.waitForLoadState('networkidle');
     const chunk = (u: string) => /\/assets\/ChatRoot-[\w-]+\.js/.test(u);
     expect(urls.filter(chunk)).toEqual([]);
-    expect(urls.filter((u) => u.includes('__fake-functions'))).toEqual([]);
+    expect(urls.filter((u) => u.includes('__fake-supabase'))).toEqual([]);
     await askButton(page).hover();
     await expect.poll(() => urls.filter(chunk).length).toBe(1);
   });
@@ -708,7 +708,7 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     expect(href).toContain(`body=${encodeURIComponent(q1)}`);
     expect(href).not.toContain(encodeURIComponent('Wishlists'));
     // a later handoff gets its own card
-    await page.unroute('**/__fake-functions/chat**');
+    await page.unroute('**/__fake-supabase/functions/v1/chat**');
     await mockChat(page, HANDOFF);
     await ask(page, 'And Rust?');
     await expect(panel(page).getByTestId('handoff-card')).toHaveCount(2);

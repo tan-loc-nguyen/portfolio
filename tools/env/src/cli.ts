@@ -4,7 +4,7 @@ import { runCheck } from './check.ts';
 import { describeFunctionEnv, SyncError, syncFunctionEnv, TARGETS, type Target } from './sync.ts';
 
 const USAGE = `usage:
-  pnpm env:sync                      write ${TARGETS.local.out} (function-runtime variables only) from the root ${TARGETS.local.source}: for \`supabase functions serve\`
+  pnpm env:sync                      write ${TARGETS.local.out} (function secrets only) from the root ${TARGETS.local.source}: for \`supabase functions serve\`
   pnpm env:sync --target prod        write ${TARGETS.prod.out} from the root ${TARGETS.prod.source} (production values), after refusing local-looking ones: for \`supabase secrets set --env-file\`
   pnpm env:sync --print function     show the path and the variable names that would be written (no values, no write); combine with --target
   pnpm env:check [--template-only]   check .env.example against the code; also report old names and superseded files in .env.local

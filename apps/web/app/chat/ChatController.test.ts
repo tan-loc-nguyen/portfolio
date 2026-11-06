@@ -6,7 +6,7 @@ import { PING, enc, frame, liveResponse, randomChunks, seeded } from '../../test
 import { ChatController, RETRY_COUNTS_AS_MESSAGE, STORAGE_KEYS, type StorageLike } from './ChatController';
 import type { UiMessage } from './chatReducer';
 
-const ENDPOINT = 'https://fn.example/functions/v1/chat?forceFunctionRegion=eu-west-1';
+const ENDPOINT = 'https://fn.example/functions/v1/chat';
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`../../e2e/fixtures/${name}.sse`, import.meta.url)));
 const done = (complete = true, retryable = false, visitorMessages = 1): ChatEvent => ({ type: 'done', complete, retryable, visitorMessages });
 const text = (t: string): ChatEvent => ({ type: 'text', text: t });

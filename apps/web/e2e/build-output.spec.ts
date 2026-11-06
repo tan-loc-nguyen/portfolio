@@ -57,10 +57,10 @@ test.describe('prerendered output (D22)', () => {
 
   // Task 10.1 adds the CI version of this scan.
   test('contains no secret names or key shapes', () => {
-    // LOCAL_API / cf-connecting-ip: the dev-only functions proxy (dev/functionsDevProxy.ts) must never reach a build.
+    // cf-connecting-ip: the dev-only functions proxy (dev/functionsDevProxy.ts) must never reach a build.
     const FORBIDDEN = [
-      /ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /SUPABASE_PUBLISHABLE_KEY/, /supabase-js/i, /sb_(secret|publishable)_/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//,
-      /LOCAL_API/, /cf-connecting-ip/i, /CHAT_DEV_PROXY/, /VITE_CHAT_ENDPOINT/, /CORPUS_REQUIRE_ACTIVE/,
+      /ANTHROPIC/i, /SERVICE_ROLE/i, /sk-ant/i, /IP_HASH_SALT/, /SUPABASE_URL/, /supabase-js/i, /sb_(secret|publishable)_/, /VERCEL_DEPLOY_HOOK/, /postgres(ql)?:\/\//,
+      /cf-connecting-ip/i, /CHAT_DEV_PROXY/, /VITE_CHAT_ENDPOINT/, /CORPUS_REQUIRE_ACTIVE/,
     ];
     const offenders: string[] = [];
     for (const path of walk(CLIENT)) {
@@ -71,7 +71,7 @@ test.describe('prerendered output (D22)', () => {
     expect(offenders).toEqual([]);
   });
 
-  // The dev-only proxy (LOCAL_API_URL, dev/functionsDevProxy.ts) is a `vite dev` feature: `vite preview` serves the build and forwards nothing.
+  // The dev-only proxy (a loopback SUPABASE_URL, dev/functionsDevProxy.ts) is a `vite dev` feature: `vite preview` serves the build and forwards nothing.
   test('vite preview has no functions proxy: POST /functions/v1/chat is a 404', async ({ request }) => {
     expect((await request.post('/functions/v1/chat', { data: {} })).status()).toBe(404);
   });
@@ -96,7 +96,7 @@ test.describe('prerendered output (D22)', () => {
     expect(client.length).toBeGreaterThan(3);
     const offenders: string[] = [];
     for (const { p, text } of client)
-      for (const marker of [...SOURCES.flatMap((x) => x.markers), 'active_corpus', 'parseCorpusDir', 'public.active', 'SUPABASE_PUBLISHABLE_KEY'])
+      for (const marker of [...SOURCES.flatMap((x) => x.markers), 'active_corpus', 'parseCorpusDir', 'public.active', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
         if (text.includes(marker)) offenders.push(`${p.slice(CLIENT.length)} contains ${marker}`);
     expect(offenders).toEqual([]);
   });

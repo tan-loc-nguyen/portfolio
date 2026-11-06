@@ -14,10 +14,14 @@ export const TOOLING_ONLY = [
 
 /** Replaced names: [name, what to use instead]. */
 export const REMOVED_NAMES: readonly (readonly [string, string])[] = [
-  ['VITE_CHAT_ENDPOINT', 'use VITE_FUNCTIONS_URL (the functions base URL, without /chat) and optionally VITE_FUNCTIONS_REGION'],
-  ['CHAT_DEV_PROXY_TARGET', 'use LOCAL_API_URL (the local Supabase API origin)'],
+  ['VITE_CHAT_ENDPOINT', 'use SUPABASE_URL (the chat base is derived: <SUPABASE_URL>/functions/v1)'],
+  ['CHAT_DEV_PROXY_TARGET', 'use SUPABASE_URL (the local API origin: `vite dev` proxies /functions/v1 to it)'],
   ['CORPUS_REQUIRE_ACTIVE', 'use CORPUS_SOURCE=active-required'],
   ['ANTHROPIC_BASE_URL', 'delete it: only the test harness sets it (it redirects the paid key)'],
   ['SUPABASE_INTEGRATION', 'delete it: `pnpm test:integration` sets it itself'],
-  ['CORPUS_READER_DATABASE_URL', 'use SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (the publishable key reads the active corpus)'],
+  ['CORPUS_READER_DATABASE_URL', 'use SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (they read the active corpus)'],
+  ['VITE_FUNCTIONS_URL', 'use SUPABASE_URL (the chat base is derived: <SUPABASE_URL>/functions/v1)'],
+  ['VITE_FUNCTIONS_REGION', 'delete it: region pinning was removed'],
+  ['LOCAL_API_URL', 'use SUPABASE_URL (a loopback URL makes `vite dev` proxy /functions/v1 to it)'],
+  ['SUPABASE_PUBLISHABLE_KEY', 'use SUPABASE_SERVICE_ROLE_KEY (the build and eval read the active corpus with it)'],
 ];

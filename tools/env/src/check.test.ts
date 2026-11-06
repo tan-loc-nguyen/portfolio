@@ -7,7 +7,7 @@ import { fakeRepo, template } from './testkit.ts';
 
 const VARS = '# A_VAR=\n# B_VAR=\n';
 const repo = (files: Record<string, string> = {}) =>
-  fakeRepo({ '.env.example': template({ 'web-build': VARS }), 'src/a.ts': "export const a = process.env['A_VAR'] ?? process.env.B_VAR;", ...files });
+  fakeRepo({ '.env.example': template(VARS), 'src/a.ts': "export const a = process.env['A_VAR'] ?? process.env.B_VAR;", ...files });
 
 describe('checkTemplate', () => {
   it('passes when the template and the code agree', () => {
@@ -33,7 +33,7 @@ describe('checkTemplate', () => {
   });
 
   it('allows platform-provided names, test knobs and removed names that code only checks', () => {
-    const code = ['SB_REGION', 'SUPABASE_SECRET_KEYS', 'CI', 'VERCEL', 'NODE_ENV', 'UI_SHOWCASE', 'ANTHROPIC_BASE_URL', 'CORPUS_REQUIRE_ACTIVE']
+    const code = ['SB_REGION', 'SUPABASE_SECRET_KEYS', 'CI', 'VERCEL', 'NODE_ENV', 'UI_SHOWCASE', 'ANTHROPIC_BASE_URL', 'CORPUS_REQUIRE_ACTIVE', 'LOCAL_API_URL', 'SUPABASE_PUBLISHABLE_KEY']
       .map((n) => `process.env['${n}'];`)
       .join('\n');
     expect(checkTemplate(repo({ 'src/platform.ts': code })).errors).toEqual([]);
@@ -57,7 +57,7 @@ describe('checkTemplate', () => {
   });
 
   it('accepts blank assignments in the template', () => {
-    const root = fakeRepo({ '.env.example': template({ 'web-build': 'A_VAR=\n# B_VAR=\n' }), 'src/a.ts': "process.env['A_VAR']; process.env['B_VAR'];" });
+    const root = fakeRepo({ '.env.example': template('A_VAR=\n# B_VAR=\n'), 'src/a.ts': "process.env['A_VAR']; process.env['B_VAR'];" });
     expect(checkTemplate(root).errors).toEqual([]);
   });
 });
@@ -68,18 +68,18 @@ describe('checkLocal (names only, never values)', () => {
     const root = repo({
       '.env.local': [
         `VITE_CHAT_ENDPOINT=${secret}`, `CHAT_DEV_PROXY_TARGET=${secret}`, `CORPUS_REQUIRE_ACTIVE=${secret}`,
-        `ANTHROPIC_BASE_URL=${secret}`, `SUPABASE_INTEGRATION=${secret}`, `CORPUS_READER_DATABASE_URL=${secret}`, `A_VAR=${secret}`, `STRANGE_NAME=${secret}`,
+        `ANTHROPIC_BASE_URL=${secret}`, `SUPABASE_INTEGRATION=${secret}`, `CORPUS_READER_DATABASE_URL=${secret}`,
+        `LOCAL_API_URL=${secret}`, `SUPABASE_PUBLISHABLE_KEY=${secret}`, `VITE_FUNCTIONS_URL=${secret}`, `VITE_FUNCTIONS_REGION=${secret}`, `A_VAR=${secret}`, `STRANGE_NAME=${secret}`,
       ].join('\n'),
     });
     const { errors, warnings } = checkLocal(root);
-    expect(errors).toHaveLength(6);
-    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'CORPUS_READER_DATABASE_URL']) {
+    expect(errors).toHaveLength(10);
+    for (const old of ['VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'CORPUS_READER_DATABASE_URL', 'LOCAL_API_URL', 'SUPABASE_PUBLISHABLE_KEY', 'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION']) {
       expect(errors.join('\n')).toContain(`.env.local has ${old}`);
     }
-    expect(errors.join('\n')).toContain('VITE_FUNCTIONS_URL');
-    expect(errors.join('\n')).toContain('LOCAL_API_URL');
+    expect(errors.join('\n')).toContain('use SUPABASE_URL');
     expect(errors.join('\n')).toContain('CORPUS_SOURCE=active-required');
-    expect(errors.join('\n')).toContain('SUPABASE_PUBLISHABLE_KEY');
+    expect(errors.join('\n')).toContain('SUPABASE_SERVICE_ROLE_KEY');
     expect(warnings.join('\n')).toContain('STRANGE_NAME');
     expect(warnings.join('\n')).not.toContain('A_VAR');
     expect(JSON.stringify({ errors, warnings })).not.toContain(secret);
@@ -158,7 +158,7 @@ describe('checkLocal: output hygiene and browser exposure', () => {
 });
 
 describe('checkTemplate: secrets and browser names', () => {
-  const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR']; process.env['VITE_PUBLIC'];" });
+  const tpl = (vars: string) => fakeRepo({ '.env.example': template(vars), 'src/a.ts': "process.env['A_VAR']; process.env['VITE_PUBLIC'];" });
 
   it('rejects a secret-looking VITE_ name', () => {
     expect(checkTemplate(tpl('# VITE_API_KEY=\n# A_VAR=\n')).errors.join('\n')).toMatch(/VITE_API_KEY is VITE_-prefixed/);
@@ -176,7 +176,7 @@ describe('checkTemplate: secrets and browser names', () => {
     'sb_secret_AbCdEfGhIjKlMnOp',
     'postgresql://app_user:Sup3rS3cret@db.example.supabase.co:5432/postgres',
   ])('flags a real-looking secret pasted into the template (%s...) by line number only', (value) => {
-    const root = fakeRepo({ '.env.example': template({ 'web-build': `# A_VAR=${value}\n` }), 'src/a.ts': "process.env['A_VAR'];" });
+    const root = fakeRepo({ '.env.example': template(`# A_VAR=${value}\n`), 'src/a.ts': "process.env['A_VAR'];" });
     const { errors } = checkTemplate(root);
     const hit = errors.find((e) => e.includes('looks like a real secret'));
     expect(hit).toBeDefined();
@@ -198,17 +198,17 @@ describe('a plain `cp .env.example .env.local`', () => {
   it('is clean for env:check (no invalid lines, no unknown or old names) and valid for node --env-file', () => {
     const root = fakeRepo({ '.env.example': real, '.env.local': real });
     expect(checkLocal(root)).toEqual({ errors: [], warnings: [] });
-    expect(Object.keys(parseEnv(real)).sort()).toEqual(['ALLOWED_ORIGINS', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT']);
+    expect(Object.keys(parseEnv(real)).sort()).toEqual(['ALLOWED_ORIGINS', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
   });
 
-  it('listKeys ignores section rules, titles and comments', () => {
-    expect(listKeys('# ====\n# FUNCTION RUNTIME\n# ====\n==== OLD STYLE ====\nA=1\n').invalid).toEqual([]);
+  it('listKeys ignores rules and comments', () => {
+    expect(listKeys('# ====\n# TITLE\n# ====\n==== OLD STYLE ====\nA=1\n').invalid).toEqual([]);
   });
 });
 
 describe('checkTemplate: more secret guards', () => {
-  const tpl = (vars: string) => fakeRepo({ '.env.example': template({ 'web-build': vars }), 'src/a.ts': "process.env['A_VAR'];" });
-  it.each(['VERCEL_DEPLOY_HOOK_URL', 'SUPABASE_PUBLISHABLE_KEY'])('%s must stay blank', (name) => {
+  const tpl = (vars: string) => fakeRepo({ '.env.example': template(vars), 'src/a.ts': "process.env['A_VAR'];" });
+  it.each(['VERCEL_DEPLOY_HOOK_URL', 'SUPABASE_SERVICE_ROLE_KEY'])('%s must stay blank', (name) => {
     expect(checkTemplate(tpl(`# A_VAR=\n${name}=x\n`)).errors.join('\n')).toMatch(new RegExp(`${name} must stay blank`));
   });
   it('flags a pasted Vercel deploy hook', () => {

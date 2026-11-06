@@ -9,7 +9,7 @@ const CHIP = 'What did Alex do on the Wishlists migration?';
 
 async function mockChat(page: Page) {
   const calls: { message: string }[] = [];
-  await page.route('**/__fake-functions/chat**', async (route) => {
+  await page.route('**/__fake-supabase/functions/v1/chat**', async (route) => {
     calls.push(JSON.parse(route.request().postData() ?? '{}') as { message: string });
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }, body: CITED });
   });

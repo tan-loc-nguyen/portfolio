@@ -12,18 +12,7 @@ export function fakeRepo(files: Record<string, string>): string {
   return root;
 }
 
-const TITLES: Record<string, string> = {
-  'function-runtime': 'FUNCTION RUNTIME', 'web-build': 'WEB BUILD', 'ci-cd': 'CI/CD', 'local-only': 'LOCAL ONLY',
-};
-const RULE = '# ==========================================';
-
-/** A valid template: every section present; `extra[id]` adds lines to it. */
-export function template(extra: Record<string, string> = {}): string {
-  return Object.entries(TITLES).map(([id, title]) => `${RULE}\n# ${title}\n# comment\n${RULE}\n${extra[id] ?? ''}`).join('\n');
+/** A template with the given variable lines. */
+export function template(vars = ''): string {
+  return `# header comment\n${vars}`;
 }
-
-export const FN_VARS = `SECRET_KEY=
-SALT=
-ORIGINS_LIST=http://localhost:5173
-# PATTERN=
-`;

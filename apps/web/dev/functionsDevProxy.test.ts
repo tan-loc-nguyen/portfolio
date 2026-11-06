@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assertLoopbackHost, FUNCTIONS_DEV_PREFIX, functionsDevProxy, parseLocalApiUrl } from './functionsDevProxy';
+import { assertLoopbackHost, FUNCTIONS_DEV_PREFIX, functionsDevProxy, loopbackOrigin } from './functionsDevProxy';
 
-describe('parseLocalApiUrl', () => {
+describe('loopbackOrigin', () => {
   it.each([
     ['http://127.0.0.1', 'http://127.0.0.1'],
     ['http://127.0.0.1:54321', 'http://127.0.0.1:54321'],
     ['http://localhost:54321/', 'http://localhost:54321'],
     ['http://[::1]:54321', 'http://[::1]:54321'],
   ])('accepts %s', (raw, origin) => {
-    expect(parseLocalApiUrl(raw)).toBe(origin);
+    expect(loopbackOrigin(raw)).toBe(origin);
   });
 
   it.each([
@@ -25,19 +25,20 @@ describe('parseLocalApiUrl', () => {
     ['http://LOCALHOST:54321'],
     ['127.0.0.1:54321'],
     ['not a url'],
-  ])('rejects %s with a clear error', (raw) => {
-    expect(() => parseLocalApiUrl(raw)).toThrow(/LOCAL_API_URL must be a loopback http origin/);
+  ])('rejects %s', (raw) => {
+    expect(loopbackOrigin(raw)).toBeUndefined();
   });
 });
 
 describe('functionsDevProxy', () => {
-  it('is inactive when the variable is unset or empty', () => {
+  it('is inactive when SUPABASE_URL is unset or empty', () => {
     expect(functionsDevProxy(undefined)).toBeUndefined();
     expect(functionsDevProxy('')).toBeUndefined();
   });
 
-  it('throws at startup for a non-loopback target', () => {
-    expect(() => functionsDevProxy('https://abc.supabase.co')).toThrow(/loopback/);
+  it('is inactive, never an error, for a remote SUPABASE_URL', () => {
+    expect(functionsDevProxy('https://abc.supabase.co')).toBeUndefined();
+    expect(functionsDevProxy('not a url')).toBeUndefined();
   });
 
   const entries = functionsDevProxy('http://127.0.0.1:54321')!;

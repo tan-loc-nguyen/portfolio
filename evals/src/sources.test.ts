@@ -45,14 +45,9 @@ describe('personal and example sources', () => {
 });
 
 describe('the active source', () => {
-  it('needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, and names the missing ones', async () => {
-    await expect(loadSource({ kind: 'active' }, {})).rejects.toThrow('SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY');
-    await expect(loadSource({ kind: 'active' }, { SUPABASE_URL: 'http://127.0.0.1:1' })).rejects.toThrow('SUPABASE_PUBLISHABLE_KEY');
-  });
-
-  it('refuses a service key instead of reading with admin rights', async () => {
-    const env = { SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_PUBLISHABLE_KEY: 'sb_secret_abcdefghij' };
-    await expect(loadSource({ kind: 'active' }, env)).rejects.toThrow(/secret \(service\) key/);
+  it('needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, and names the missing ones', async () => {
+    await expect(loadSource({ kind: 'active' }, {})).rejects.toThrow('SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY');
+    await expect(loadSource({ kind: 'active' }, { SUPABASE_URL: 'http://127.0.0.1:1' })).rejects.toThrow('SUPABASE_SERVICE_ROLE_KEY');
   });
 });
 

@@ -4,7 +4,7 @@ import { checkFrontmatter, validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
 import { corpusDir, layout } from '@portfolio/content-tools/layout';
-import { activeRowsToDocs, assertPublishableKey, readActiveRows } from '@portfolio/corpus-tools/active';
+import { activeRowsToDocs, readActiveRows } from '@portfolio/corpus-tools/active';
 import type { ActiveRow } from '@portfolio/corpus-tools/active';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -16,7 +16,7 @@ export type { SiteContent };
 export type { ActiveRow };
 
 export type LoadDeps = {
-  /** Reads the active rows; the default is a publishable-key read of SUPABASE_URL. Injectable so tests need no network. */
+  /** Reads the active rows; the default is a service-key read of SUPABASE_URL. Injectable so tests need no network. */
   read?: (signal: AbortSignal) => PromiseLike<readonly ActiveRow[]>;
   /** The fetch of the default reader, so tests can see its request. */
   fetch?: typeof fetch;
@@ -125,17 +125,11 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
   let read = deps.read;
   if (read === undefined) {
     const url = env['SUPABASE_URL'];
-    const key = env['SUPABASE_PUBLISHABLE_KEY'];
-    const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_PUBLISHABLE_KEY'].filter(Boolean).join(' and ');
+    const key = env['SUPABASE_SERVICE_ROLE_KEY'];
+    const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean).join(' and ');
     if (!url || !key) {
       if (requireActive) throw new SafeError(`CORPUS_SOURCE=active-required but ${missing} is not set`);
       return loadFallback(deps, env, warn, `${missing} is not set: building the fallback page (hero and contact only).`);
-    }
-    // a service key is a misconfiguration, not an outage: it never falls back
-    try {
-      assertPublishableKey(key);
-    } catch (error) {
-      throw new SafeError((error as Error).message);
     }
     read = (signal) => readActiveRows(url, key, { signal, ...(deps.fetch && { fetch: deps.fetch }) });
   }

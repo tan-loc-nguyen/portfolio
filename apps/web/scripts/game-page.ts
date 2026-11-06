@@ -22,16 +22,13 @@ export function buildEnv(port: number) {
     ...process.env,
     CORPUS_SOURCE: 'example',
     CORPUS_REQUIRE_ACTIVE: '',
-    SUPABASE_URL: '',
-    SUPABASE_PUBLISHABLE_KEY: '',
-    LOCAL_API_URL: '',
+    SUPABASE_SERVICE_ROLE_KEY: '',
     SITE_URL: '',
     CI: '',
     VERCEL: '',
     VERCEL_URL: '',
     VERCEL_PROJECT_PRODUCTION_URL: '',
-    VITE_FUNCTIONS_URL: `http://127.0.0.1:${port}/__fake-functions`,
-    VITE_FUNCTIONS_REGION: 'fake',
+    SUPABASE_URL: `http://127.0.0.1:${port}/__fake-supabase`,
   };
 }
 

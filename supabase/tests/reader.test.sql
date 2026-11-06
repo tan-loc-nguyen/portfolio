@@ -1,6 +1,6 @@
--- Task 2.4 (D19, D21, D28): the active corpus is public, read with the publishable (anon) key.
+-- Task 2.4 (D19, D21, D28): the active corpus is read with the service role (the site build and the eval job).
 --
--- anon sees ONLY the active corpus version, through public.active_corpus, and no table or function.
+-- service_role sees ONLY the active corpus version, through public.active_corpus; anon reads nothing (0006).
 -- The probes below run a statement as anon and write the outcome (SQLSTATE or value) into a temp table;
 -- the assertions then run after `reset role`, because pgTAP itself is not callable as anon.
 --
@@ -10,7 +10,7 @@ begin;
 set local client_min_messages = warning; -- quiet "extension already exists" notice
 create extension if not exists pgtap with schema extensions;
 set local client_min_messages = notice;
-select plan(63);
+select plan(64);
 
 -- ----------------------------------------------------- corpus_reader is gone
 select hasnt_role('corpus_reader', 'role corpus_reader was dropped (0005)');
@@ -26,35 +26,35 @@ select ok(
   (select coalesce('security_barrier=true' = any(reloptions), false) from pg_class where oid = 'public.active_corpus'::regclass),
   'active_corpus is a security_barrier view'
 );
--- The only grantee besides the owner is anon, with SELECT and nothing else.
+-- The only grantee besides the owner is service_role, with SELECT and nothing else.
 select is(
   (select array_agg(g order by g)
      from (select pg_get_userbyid(a.grantee) || ':' || a.privilege_type || ':' || a.is_grantable as g
              from pg_class c, aclexplode(c.relacl) a
             where c.oid = 'public.active_corpus'::regclass
               and a.grantee <> c.relowner) x),
-  array['anon:SELECT:false'],
-  'active_corpus ACL: SELECT for anon only (no grant option, nobody else)'
+  array['service_role:SELECT:false'],
+  'active_corpus ACL: SELECT for service_role only (no grant option, nobody else)'
 );
-select ok(has_table_privilege('anon', 'public.active_corpus', 'select'), 'anon can select active_corpus');
+select ok(has_table_privilege('service_role', 'public.active_corpus', 'select'), 'service_role can select active_corpus');
 select ok(
-  not has_any_column_privilege('anon', 'public.active_corpus', 'insert,update,references')
+  not has_any_column_privilege('service_role', 'public.active_corpus', 'insert,update,references'),
+  'service_role cannot write through active_corpus'
+);
+select ok(
+  not has_any_column_privilege('anon', 'public.active_corpus', 'select,insert,update,references')
   and not has_any_column_privilege('authenticated', 'public.active_corpus', 'select,insert,update,references'),
-  'anon cannot write through active_corpus, and authenticated holds no privilege on it (the publishable key is anon)'
-);
-select ok(
-  not has_any_column_privilege('service_role', 'public.active_corpus', 'select,insert,update,references'),
-  'service_role holds no privilege on active_corpus (it reads corpus_documents directly)'
+  'anon and authenticated hold no privilege on active_corpus (0006)'
 );
 
--- No privilege on anything else in public: tables, views, sequences and every function, so a
+-- anon holds no privilege on anything in public: tables, views, sequences and every function, so a
 -- table or RPC added by a later migration is covered by this test too.
 select is(
   (select coalesce(array_agg(c.relname::text order by c.relname::text), '{}') from pg_class c join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f') and c.relname <> 'active_corpus'
+    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
       and has_any_column_privilege('anon', c.oid, 'select,insert,update,references')),
   '{}'::text[],
-  'anon holds no privilege on any other table or view in public'
+  'anon holds no privilege on any table or view in public'
 );
 select is(
   (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -80,7 +80,7 @@ select ok(not has_database_privilege('anon', current_database(), 'create'), 'ano
 
 -- ------------------------------------------------------------- probe helpers
 create temp table probe_result (k text primary key, v text);
-grant insert on probe_result to anon;
+grant insert on probe_result to anon, service_role;
 
 -- Run one statement as the current role; record 'ok' or the SQLSTATE.
 create function pg_temp.probe_err(p_key text, p_sql text) returns void language plpgsql as $$
@@ -112,7 +112,7 @@ $$;
 -- A function that records what it is shown. It is not leakproof, so without security_barrier the
 -- planner may run it on documents of non-active versions before the view's own filter.
 create temp table leaked (body text);
-grant insert on leaked to anon;
+grant insert on leaked to anon, service_role;
 create function pg_temp.leak(p_body text) returns boolean language plpgsql as $$
 begin
   insert into leaked values (p_body);
@@ -145,13 +145,13 @@ select is(
   'setup: three drafts and one ready version, none active'
 );
 
-set local role anon;
+set local role service_role;
 select pg_temp.probe_val('empty_count', 'select count(*) from public.active_corpus');
 reset role;
 select is(
   (select v from probe_result where k = 'empty_count'),
   '0',
-  'no active version: active_corpus is empty (a draft and a ready version are not visible)'
+  'no active version: active_corpus is empty for service_role (a draft and a ready version are not visible)'
 );
 
 -- ----------------------------------------------------- one active, others hidden
@@ -174,7 +174,7 @@ select is(
   'setup: V1 archived, V2 active, V3 draft, V4 ready'
 );
 
-set local role anon;
+set local role service_role;
 select pg_temp.probe_val('active_count', 'select count(*) from public.active_corpus');
 select pg_temp.probe_val('active_slugs', 'select string_agg(slug, '','' order by slug) from public.active_corpus');
 select pg_temp.probe_val('active_versions', 'select string_agg(distinct version_id::text, '','') from public.active_corpus');
@@ -192,7 +192,7 @@ reset enable_nestloop;
 reset enable_mergejoin;
 reset role;
 
-select is((select v from probe_result where k = 'active_count'), '2', 'anon sees the 2 documents of the active version');
+select is((select v from probe_result where k = 'active_count'), '2', 'service_role sees the 2 documents of the active version');
 select is((select v from probe_result where k = 'active_slugs'), 'v2-profile,v2-project', 'only the active version''s slugs are visible');
 select is(
   (select v from probe_result where k = 'active_versions'),
@@ -233,6 +233,7 @@ select pg_temp.probe_err('sel_spend', 'select * from public.spend_entries');
 select pg_temp.probe_err('sel_counters', 'select * from public.rate_counters');
 select pg_temp.probe_err('sel_col', 'select status from public.corpus_versions');
 select pg_temp.probe_err('sel_count', 'select count(*) from public.corpus_documents');
+select pg_temp.probe_err('sel_active', 'select * from public.active_corpus');
 reset role;
 select is((select v from probe_result where k = 'sel_documents'), '42501', 'anon cannot select corpus_documents');
 select is((select v from probe_result where k = 'sel_versions'), '42501', 'anon cannot select corpus_versions');
@@ -243,6 +244,7 @@ select is((select v from probe_result where k = 'sel_spend'), '42501', 'anon can
 select is((select v from probe_result where k = 'sel_counters'), '42501', 'anon cannot select rate_counters');
 select is((select v from probe_result where k = 'sel_col'), '42501', 'anon cannot select a single column of corpus_versions');
 select is((select v from probe_result where k = 'sel_count'), '42501', 'anon cannot even count corpus_documents');
+select is((select v from probe_result where k = 'sel_active'), '42501', 'anon cannot select active_corpus (0006)');
 
 -- ----------------------------------------------------------- no writes anywhere
 set local role anon;
@@ -307,13 +309,13 @@ select is((select v from probe_result where k = 'ddl_view'), '42501', 'anon cann
 select is((select v from probe_result where k = 'ddl_function'), '42501', 'anon cannot create a function in public');
 select is((select v from probe_result where k = 'ddl_schema'), '42501', 'anon cannot create a schema');
 
--- ------------------------------------------- other API roles keep their access
+-- ------------------------------------------------------------ other API roles
 set local role service_role;
-select throws_ok('select * from public.active_corpus', '42501', null, 'service_role cannot select active_corpus (it reads corpus_documents directly)');
+select lives_ok('select * from public.active_corpus', 'service_role can select active_corpus');
 select lives_ok('select count(*) from public.corpus_documents', 'service_role can still read corpus_documents');
 reset role;
 set local role authenticated;
-select throws_ok('select * from public.active_corpus', '42501', null, 'authenticated cannot select active_corpus (the publishable key is anon)');
+select throws_ok('select * from public.active_corpus', '42501', null, 'authenticated cannot select active_corpus');
 reset role;
 
 select * from finish();

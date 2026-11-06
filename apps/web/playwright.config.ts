@@ -12,21 +12,18 @@ const DEV_PORT = 4175;
 const buildEnv = {
   CORPUS_SOURCE: 'example',
   CORPUS_REQUIRE_ACTIVE: '',
-  SUPABASE_URL: '',
-  SUPABASE_PUBLISHABLE_KEY: '',
-  LOCAL_API_URL: '',
+  SUPABASE_SERVICE_ROLE_KEY: '',
   SITE_URL: '',
   CI: '',
   VERCEL: '',
   VERCEL_URL: '',
   VERCEL_PROJECT_PRODUCTION_URL: '',
-  // fake functions base; chat.spec.ts answers it via `page.route`
-  VITE_FUNCTIONS_URL: `http://127.0.0.1:${PORT}/__fake-functions`,
-  VITE_FUNCTIONS_REGION: 'fake',
+  // fake API origin (it has a path, so no dev proxy starts); the chat calls <it>/functions/v1/chat, answered by `page.route`
+  SUPABASE_URL: `http://127.0.0.1:${PORT}/__fake-supabase`,
 };
 
 // dev server (StrictMode) for chat-dev.spec.ts: built output cannot show double-effect bugs
-const devEnv = { ...buildEnv, VITE_FUNCTIONS_URL: `http://127.0.0.1:${DEV_PORT}/__fake-functions` };
+const devEnv = { ...buildEnv, SUPABASE_URL: `http://127.0.0.1:${DEV_PORT}/__fake-supabase` };
 
 export default defineConfig({
   testDir: 'e2e',

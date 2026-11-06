@@ -3,44 +3,43 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { describeFunctionEnv, formatEnvLine, FUNCTION_ENV_PATH, SyncError, syncFunctionEnv, TARGETS } from './sync.ts';
-import { FN_VARS, fakeRepo, template } from './testkit.ts';
+import { fakeRepo } from './testkit.ts';
 
-const TEMPLATE = template({
-  'function-runtime': FN_VARS,
-  'web-build': '# WEB_ONLY=\n',
-  'ci-cd': '# OPS_SECRET=\n',
-});
-const GOOD_LOCAL = ['SECRET_KEY=sk-FUNCTION-SECRET', 'SALT=salt-value-0123456789', 'ORIGINS_LIST=http://localhost:5173', 'WEB_ONLY=web', 'OPS_SECRET=sk-OPS-SECRET', 'UNKNOWN=zzz'].join('\n');
-const repo = (local: string | null = GOOD_LOCAL) => fakeRepo({ '.env.example': TEMPLATE, ...(local !== null && { '.env.local': local }) });
+const GOOD_LOCAL = [
+  'ANTHROPIC_API_KEY=sk-FUNCTION-SECRET', 'IP_HASH_SALT=salt-value-0123456789', 'ALLOWED_ORIGINS=http://localhost:5173',
+  'SUPABASE_URL=http://127.0.0.1:54321', 'SUPABASE_SERVICE_ROLE_KEY=sk-SERVICE-SECRET', 'ANTHROPIC_EVAL_API_KEY=sk-OPS-SECRET', 'SITE_URL=https://web.example', 'UNKNOWN=zzz',
+].join('\n');
+const repo = (local: string | null = GOOD_LOCAL) => fakeRepo(local !== null ? { '.env.local': local } : { 'README.md': '' });
 const read = (root: string) => readFileSync(join(root, FUNCTION_ENV_PATH), 'utf8');
 
 describe('syncFunctionEnv', () => {
-  it('writes ONLY the function-runtime variables (least privilege)', () => {
+  it('writes ONLY the function secrets, never SUPABASE_* or the rest (least privilege)', () => {
     const root = repo();
     const result = syncFunctionEnv(root);
-    expect(result).toEqual({ path: 'supabase/functions/.env', names: ['SECRET_KEY', 'SALT', 'ORIGINS_LIST'] });
-    expect(Object.keys(parseEnv(read(root))).sort()).toEqual(['ORIGINS_LIST', 'SALT', 'SECRET_KEY']);
-    expect(read(root)).not.toContain('OPS_SECRET');
+    expect(result).toEqual({ path: 'supabase/functions/.env', names: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] });
+    expect(Object.keys(parseEnv(read(root))).sort()).toEqual(['ALLOWED_ORIGINS', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT']);
+    expect(read(root)).not.toContain('SUPABASE');
+    expect(read(root)).not.toContain('sk-SERVICE-SECRET');
     expect(read(root)).not.toContain('sk-OPS-SECRET');
-    expect(read(root)).not.toContain('WEB_ONLY');
+    expect(read(root)).not.toContain('SITE_URL');
     expect(read(root)).not.toContain('UNKNOWN');
   });
 
   it('round-trips the values through an env parser', () => {
     const root = repo();
     syncFunctionEnv(root);
-    expect(parseEnv(read(root))).toMatchObject({ SECRET_KEY: 'sk-FUNCTION-SECRET', SALT: 'salt-value-0123456789', ORIGINS_LIST: 'http://localhost:5173' });
+    expect(parseEnv(read(root))).toMatchObject({ ANTHROPIC_API_KEY: 'sk-FUNCTION-SECRET', IP_HASH_SALT: 'salt-value-0123456789', ALLOWED_ORIGINS: 'http://localhost:5173' });
   });
 
   it('skips blank optional variables and includes set ones', () => {
-    const root = repo(`${GOOD_LOCAL}\nPATTERN=\n`);
-    expect(syncFunctionEnv(root).names).not.toContain('PATTERN');
-    const root2 = repo(`${GOOD_LOCAL}\nPATTERN=^x$\n`);
-    expect(syncFunctionEnv(root2).names).toContain('PATTERN');
+    const root = repo(`${GOOD_LOCAL}\nPREVIEW_ORIGIN_PATTERN=\n`);
+    expect(syncFunctionEnv(root).names).not.toContain('PREVIEW_ORIGIN_PATTERN');
+    const root2 = repo(`${GOOD_LOCAL}\nPREVIEW_ORIGIN_PATTERN=^x$\n`);
+    expect(syncFunctionEnv(root2).names).toContain('PREVIEW_ORIGIN_PATTERN');
   });
 
   it('fails with a clear message listing the missing REQUIRED names, writes nothing and never prints a value', () => {
-    const root = repo('SECRET_KEY=sk-FUNCTION-SECRET\nSALT=\nOPS_SECRET=sk-OPS-SECRET\n');
+    const root = repo('ANTHROPIC_API_KEY=sk-FUNCTION-SECRET\nIP_HASH_SALT=\nANTHROPIC_EVAL_API_KEY=sk-OPS-SECRET\n');
     let message = '';
     try {
       syncFunctionEnv(root);
@@ -48,8 +47,8 @@ describe('syncFunctionEnv', () => {
       expect(error).toBeInstanceOf(SyncError);
       message = (error as Error).message;
     }
-    expect(message).toContain('SALT, ORIGINS_LIST');
-    expect(message).not.toContain('SECRET_KEY');
+    expect(message).toContain('IP_HASH_SALT, ALLOWED_ORIGINS');
+    expect(message).not.toContain('ANTHROPIC_API_KEY');
     expect(message).not.toContain('sk-');
     expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
   });
@@ -85,11 +84,6 @@ describe('syncFunctionEnv', () => {
     expect(() => syncFunctionEnv(root)).toThrow(/symlink/);
     expect(existsSync(join(root, 'nowhere'))).toBe(false);
   });
-
-  it('refuses a malformed template', () => {
-    const root = fakeRepo({ '.env.example': 'nope', '.env.local': GOOD_LOCAL });
-    expect(() => syncFunctionEnv(root)).toThrow(/malformed/);
-  });
 });
 
 describe('formatEnvLine', () => {
@@ -108,7 +102,7 @@ describe('formatEnvLine', () => {
 describe('describeFunctionEnv (--print function)', () => {
   it('shows the path and names, and whether the file is in sync, without a value', () => {
     const root = repo();
-    expect(describeFunctionEnv(root)).toEqual({ path: FUNCTION_ENV_PATH, names: ['SECRET_KEY', 'SALT', 'ORIGINS_LIST'], status: 'missing' });
+    expect(describeFunctionEnv(root)).toEqual({ path: FUNCTION_ENV_PATH, names: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'], status: 'missing' });
     syncFunctionEnv(root);
     expect(describeFunctionEnv(root).status).toBe('in-sync');
     writeFileSync(join(root, '.env.local'), GOOD_LOCAL.replace('sk-FUNCTION-SECRET', 'changed'));
@@ -124,19 +118,13 @@ describe('describeFunctionEnv (--print function)', () => {
   });
 
   it('fails like sync on missing required variables', () => {
-    expect(() => describeFunctionEnv(repo('SALT=x\n'))).toThrow(/missing required function variables in \.env\.local: SECRET_KEY, ORIGINS_LIST/);
+    expect(() => describeFunctionEnv(repo('IP_HASH_SALT=x\n'))).toThrow(/missing required function variables in \.env\.local: ANTHROPIC_API_KEY, ALLOWED_ORIGINS/);
   });
 });
 
 describe('syncFunctionEnv --target prod (separate source, separate output)', () => {
-  const PTEMPLATE = template({
-    'function-runtime': `ANTHROPIC_API_KEY=
-IP_HASH_SALT=
-ALLOWED_ORIGINS=http://localhost:5173
-`,
-  });
   const prodRepo = (prod: string | null, local: string | null = 'ANTHROPIC_API_KEY=sk-LOCAL\nIP_HASH_SALT=local-salt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\n') =>
-    fakeRepo({ '.env.example': PTEMPLATE, ...(prod !== null && { '.env.prod.local': prod }), ...(local !== null && { '.env.local': local }) });
+    fakeRepo({ ...(prod !== null && { '.env.prod.local': prod }), ...(local !== null && { '.env.local': local }), 'README.md': '' });
   const GOOD = 'ANTHROPIC_API_KEY=sk-PROD\nIP_HASH_SALT=prod-salt-0123456789\nALLOWED_ORIGINS=https://site.example,https://www.site.example\n';
   const messageOf = (fn: () => unknown): string => {
     try {

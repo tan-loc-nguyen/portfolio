@@ -391,9 +391,7 @@ deno_version = 2
 
 # The chat endpoint is public (the website calls it from the browser, anonymous visitors): the platform JWT check is off,
 # and the function authorizes by Origin, session id and per-IP/spend limits itself (D18).
-# REGION: there is no config.toml or deploy-flag setting for the region a function runs in. Hosted functions run near the
-# caller unless the request says otherwise (`x-region` header or the `forceFunctionRegion` query parameter); the web app sends
-# `?forceFunctionRegion=<the database's region>` (a query parameter, because the header would need CORS allow-listing). See README.
+# REGION: there is no config.toml or deploy-flag setting for the region a function runs in; hosted functions run near the caller.
 [functions.chat]
 verify_jwt = false
 

@@ -63,11 +63,11 @@ export function activeRowsToDocs(rows: ActiveRow[]): Corpus {
   return { docs, contentHashOrFixture: first.content_hash };
 }
 
-/** The active corpus over PostgREST with the publishable key (SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY). */
+/** The active corpus over PostgREST with the service key (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY). */
 async function loadActive(env: NodeJS.ProcessEnv): Promise<Corpus> {
   const url = env['SUPABASE_URL'];
-  const key = env['SUPABASE_PUBLISHABLE_KEY'];
-  const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_PUBLISHABLE_KEY'].filter(Boolean);
+  const key = env['SUPABASE_SERVICE_ROLE_KEY'];
+  const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean);
   if (!url || !key) throw new Error(`missing environment variable(s): ${missing.join(', ')}`);
   return activeRowsToDocs(await readActiveRows(url, key, { signal: AbortSignal.timeout(15_000) }));
 }

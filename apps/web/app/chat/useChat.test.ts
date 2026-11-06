@@ -7,7 +7,7 @@ describe('useChat (server render: no DOM here, the logic is tested through ChatC
   it('renders an idle, empty chat from the server snapshot and exposes the actions', () => {
     let seen: ReturnType<typeof useChat> | undefined;
     function Probe() {
-      seen = useChat('https://fn.example/chat?forceFunctionRegion=eu-west-1');
+      seen = useChat('https://fn.example/chat');
       return createElement('p', null, seen.status);
     }
     expect(renderToString(createElement(Probe))).toContain('idle');
@@ -17,10 +17,10 @@ describe('useChat (server render: no DOM here, the logic is tested through ChatC
     expect(typeof seen!.cancel).toBe('function');
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('defaults the endpoint to the build env (VITE_FUNCTIONS_URL) without throwing when it is unset', () => {
-    vi.stubEnv('VITE_FUNCTIONS_URL', '');
+  it('defaults the endpoint to the build env (the functions base) without throwing when it is unset', () => {
+    vi.stubGlobal('__FUNCTIONS_URL__', '');
     function Probe() {
       useChat();
       return null;

@@ -10,7 +10,7 @@ const loadSiteContent = (source: string | undefined, deps: LoadDeps = {}) => loa
 const loadSiteContentOnce = (source: string | undefined, deps: LoadDeps = {}) => loadOnceReal(source, { personalDir: NO_PERSONAL, ...deps });
 
 const URL_ = 'https://proj-ref.supabase.co';
-const KEY = 'sb_publishable_TESTKEY0123456789';
+const KEY = 'sb_secret_TESTKEY0123456789';
 
 const experienceRow = (over: Partial<ActiveRow> & { slug: string; fm: Record<string, unknown> }): ActiveRow => ({
   version_id: 'v-1',
@@ -93,14 +93,14 @@ describe('loadSiteContent: example', () => {
 });
 
 describe('loadSiteContent: active', () => {
-  it('without SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY returns FALLBACK and warns, naming what is missing', async () => {
+  it('without SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY returns FALLBACK and warns, naming what is missing', async () => {
     const warn = quiet();
     expect(await loadSiteContent('active', { warn, env: LOCAL })).toEqual(FALLBACK);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY');
+    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
     const onlyUrl = quiet();
     await loadSiteContent('active', { warn: onlyUrl, env: { ...LOCAL, SUPABASE_URL: URL_ } as NodeJS.ProcessEnv });
-    expect(onlyUrl.mock.calls[0]?.[0]).toMatch(/^SUPABASE_PUBLISHABLE_KEY is not set/);
+    expect(onlyUrl.mock.calls[0]?.[0]).toMatch(/^SUPABASE_SERVICE_ROLE_KEY is not set/);
   });
 
   it('maps the rows through the shared validators, sorted, with the version id', async () => {
@@ -147,10 +147,10 @@ describe('loadSiteContent: active', () => {
   it('never puts the URL or the key in a thrown message or a warning', async () => {
     const boom = Object.assign(new Error(`Invalid API key ${KEY} at ${URL_}`), { code: 'PGRST301' });
     const warn = quiet();
-    const env = { ...CI, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv;
+    const env = { ...CI, SUPABASE_URL: URL_, SUPABASE_SERVICE_ROLE_KEY: KEY } as NodeJS.ProcessEnv;
     const caught = await loadSiteContent('active', { read: fakeRead(boom), warn, env }).catch((e: unknown) => e as Error);
     expect(String((caught as Error).message)).not.toMatch(/TESTKEY|proj-ref|supabase\.co/);
-    await loadSiteContent('active', { read: fakeRead(boom), warn, env: { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv });
+    await loadSiteContent('active', { read: fakeRead(boom), warn, env: { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_SERVICE_ROLE_KEY: KEY } as NodeJS.ProcessEnv });
     for (const call of warn.mock.calls) expect(String(call[0])).not.toMatch(/TESTKEY|proj-ref|supabase\.co/);
   });
 
@@ -219,7 +219,7 @@ describe('CI and Vercel never publish the example person', () => {
   it.each([[CI], [VERCEL]])('an unset or empty CORPUS_SOURCE behaves as active-required', async (env) => {
     for (const source of [undefined, '']) {
       const e = { ...env, ...(source !== undefined && { CORPUS_SOURCE: source }) } as NodeJS.ProcessEnv;
-      await expect(loadSiteContent(undefined, { warn: quiet(), env: e })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY/);
+      await expect(loadSiteContent(undefined, { warn: quiet(), env: e })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/);
       await expect(loadSiteContent(undefined, { read: fakeRead([]), warn: quiet(), env: e })).rejects.toThrow(/active-required.*no active corpus version/);
       expect((await loadSiteContent(undefined, { read: fakeRead(goodRows), warn: quiet(), env: e })).profile?.name).toBe('Sam Real');
     }
@@ -265,8 +265,8 @@ describe('resolveSiteUrl', () => {
   });
 });
 
-describe('the default reader: publishable-key read over PostgREST', () => {
-  const env = { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: KEY } as NodeJS.ProcessEnv;
+describe('the default reader: service-key read over PostgREST', () => {
+  const env = { ...LOCAL, SUPABASE_URL: URL_, SUPABASE_SERVICE_ROLE_KEY: KEY } as NodeJS.ProcessEnv;
   const rest = (rows: unknown, status = 200) => vi.fn(() => Promise.resolve(new Response(JSON.stringify(rows), { status, headers: { 'content-type': 'application/json' } })));
 
   it('sends the key to SUPABASE_URL, asks for active_corpus ordered by slug, and builds the page from the rows', async () => {
@@ -280,20 +280,6 @@ describe('the default reader: publishable-key read over PostgREST', () => {
     expect(url.pathname).toBe('/rest/v1/active_corpus');
     expect(url.searchParams.get('order')).toBe('slug.asc');
     expect(new Headers(init.headers).get('apikey')).toBe(KEY);
-  });
-
-  it('refuses a secret or service key, in every mode, before any request', async () => {
-    const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url')}.sig`;
-    for (const key of ['sb_secret_abcdefghij', jwt]) {
-      for (const base of [LOCAL, CI]) {
-        const fetch = rest([]);
-        const e = { ...base, SUPABASE_URL: URL_, SUPABASE_PUBLISHABLE_KEY: key } as NodeJS.ProcessEnv;
-        const caught = await loadSiteContent('active', { fetch, env: e, warn: quiet() }).catch((x: unknown) => x as Error);
-        expect(String((caught as Error).message)).toMatch(/secret \(service\) key/);
-        expect(String((caught as Error).message)).not.toContain(key);
-        expect(fetch).not.toHaveBeenCalled();
-      }
-    }
   });
 
   it('fails with the error code (never the message) when PostgREST refuses', async () => {
@@ -330,7 +316,7 @@ describe('source and strictness switches', () => {
   it('an empty CORPUS_SOURCE means active; an unknown value still throws', async () => {
     const warn = quiet();
     expect(await loadSiteContent(undefined, { warn, env: { ...LOCAL, CORPUS_SOURCE: '' } as NodeJS.ProcessEnv })).toEqual(FALLBACK);
-    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_PUBLISHABLE_KEY');
+    expect(warn.mock.calls[0]?.[0]).toContain('SUPABASE_SERVICE_ROLE_KEY');
     await expect(loadSiteContent('bogus', { warn: quiet(), env: LOCAL })).rejects.toThrow(/unknown CORPUS_SOURCE.*active-required/);
   });
 
@@ -344,7 +330,7 @@ describe('source and strictness switches', () => {
 
   it('CORPUS_SOURCE=active-required fails the build instead of shipping the fallback', async () => {
     const env = { ...LOCAL, CORPUS_SOURCE: 'active-required' } as NodeJS.ProcessEnv;
-    await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY/);
+    await expect(loadSiteContent(undefined, { warn: quiet(), env })).rejects.toThrow(/active-required.*SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/);
     const read = fakeRead([]);
     await expect(loadSiteContent(undefined, { read, warn: quiet(), env })).rejects.toThrow(/active-required.*no active corpus version/);
     // a good corpus still loads

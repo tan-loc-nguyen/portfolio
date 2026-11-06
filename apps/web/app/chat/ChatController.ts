@@ -24,7 +24,7 @@ export type ChatSnapshot = Pick<
 > & { sessionId: string };
 
 export type ChatControllerOptions = {
-  /** Public URL of the chat function, including `?forceFunctionRegion=<db region>`. Missing = every send is `unavailable`. */
+  /** Public URL of the chat function, Missing = every send is `unavailable`. */
   endpoint?: string | undefined;
   fetch?: typeof fetch;
   /** `undefined` = `window.sessionStorage` when it is usable; `null` = none (memory only). */

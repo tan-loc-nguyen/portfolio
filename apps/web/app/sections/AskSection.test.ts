@@ -52,7 +52,7 @@ describe('the idle slime (Task 9.4, D6)', () => {
   });
 });
 
-describe('without a chat endpoint (VITE_FUNCTIONS_URL unset at build time): honest degradation', () => {
+describe('without a chat endpoint (no functions base at build time): honest degradation', () => {
   const out = html(false);
   it('has no ask button, no chips, nothing that opens a chat; it says so', () => {
     expect(out).not.toContain('data-chat-opener');
@@ -74,17 +74,17 @@ describe('without a chat endpoint (VITE_FUNCTIONS_URL unset at build time): hone
 });
 
 describe('chatEnabled', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => vi.unstubAllGlobals());
 
   it('is on only for a non-empty endpoint', () => {
-    expect(chatEnabled('https://x.example/functions/v1/chat?forceFunctionRegion=eu-west-2')).toBe(true);
+    expect(chatEnabled('https://x.example/functions/v1/chat')).toBe(true);
     expect(chatEnabled('')).toBe(false);
   });
   it('without an argument it follows the build env (stubbed here, so the result does not depend on the machine)', () => {
-    vi.stubEnv('VITE_FUNCTIONS_URL', '');
+    vi.stubGlobal('__FUNCTIONS_URL__', '');
     expect(chatEnabled()).toBe(false);
     expect(chatEnabled(undefined)).toBe(false);
-    vi.stubEnv('VITE_FUNCTIONS_URL', 'https://x.example/functions/v1');
+    vi.stubGlobal('__FUNCTIONS_URL__', 'https://x.example/functions/v1');
     expect(chatEnabled()).toBe(true);
   });
 });

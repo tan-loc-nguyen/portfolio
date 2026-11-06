@@ -21,7 +21,7 @@ async function start(handler: (req: IncomingMessage, res: ServerResponse, body: 
     req.on('end', () => void handler(req, res, body));
   });
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
-  return `http://127.0.0.1:${(server!.address() as AddressInfo).port}/chat?forceFunctionRegion=eu-west-1`;
+  return `http://127.0.0.1:${(server!.address() as AddressInfo).port}/chat`;
 }
 
 const waitFor = async (cond: () => boolean, ms = 2000) => {
