@@ -191,7 +191,7 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     live();
     assertLocalSupabaseUrl(apiUrl);
     log('seeding the fixture corpus');
-    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT });
+    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT, corpusDir: 'data/example/corpus' });
     live();
 
     // 3. Fake Anthropic + the function's env file (os.tmpdir, 0600, never inside the repo).

@@ -1,11 +1,14 @@
 // Unit tests for the pure parts of `pnpm db:seed-local` and for the environment the corpus subprocess receives
 // (no Supabase needed; runs in plain `pnpm test`).
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const runCommand = vi.hoisted(() => vi.fn());
 vi.mock('./proc.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('./proc.ts')>()), runCommand }));
 
-import { alreadySeededId, fixtureNote, isStackRunning, parseStackEnv } from './seed-local.ts';
+import { alreadySeededId, isStackRunning, parseSeedArgs, parseStackEnv, readCorpusFiles, seedNote } from './seed-local.ts';
 import { NonLocalDatabaseError, assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
 describe('parseStackEnv', () => {
@@ -43,18 +46,63 @@ describe('local guard', () => {
   });
 });
 
+describe('parseSeedArgs', () => {
+  it('seeds the fixture with no flag and the owner corpus with --personal', () => {
+    expect(parseSeedArgs([])).toBe('fixture');
+    expect(parseSeedArgs(['--personal'])).toBe('personal');
+  });
+
+  it('rejects anything else with usage', () => {
+    for (const argv of [['--persona'], ['personal'], ['--personal', '--personal'], ['--personal', 'x']]) {
+      expect(() => parseSeedArgs(argv)).toThrow('usage: pnpm db:seed-local [--personal]');
+    }
+  });
+});
+
+describe('readCorpusFiles', () => {
+  const roots: string[] = [];
+  const rootWith = (dir?: string): string => {
+    const root = mkdtempSync(join(tmpdir(), 'seed-local-'));
+    roots.push(root);
+    if (dir !== undefined) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, 'a.md'), 'one');
+      writeFileSync(join(root, dir, 'ignored.txt'), 'x');
+    }
+    return root;
+  };
+  afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
+
+  it('reads the .md files of the directory that belongs to the source', () => {
+    expect(readCorpusFiles(rootWith('data/example/corpus'), 'fixture')).toEqual([{ name: 'a.md', content: 'one' }]);
+    expect(readCorpusFiles(rootWith('data/personal/corpus'), 'personal')).toEqual([{ name: 'a.md', content: 'one' }]);
+    expect(() => readCorpusFiles(rootWith('data/example/corpus'), 'personal')).toThrow('data/personal/corpus does not exist');
+  });
+
+  it('names the fix when data/personal/corpus is missing', () => {
+    expect(() => readCorpusFiles(rootWith(), 'personal')).toThrow('cp -r data/example data/personal');
+  });
+});
+
 describe('idempotency marker', () => {
   const files = [{ name: 'b.md', content: 'two' }, { name: 'a.md', content: 'one' }];
 
   it('is stable, order independent and changes with the content', () => {
-    const note = fixtureNote(files);
-    expect(fixtureNote([...files].reverse())).toBe(note);
-    expect(fixtureNote([{ name: 'a.md', content: 'one' }, { name: 'b.md', content: 'TWO' }])).not.toBe(note);
-    expect(fixtureNote([{ name: 'a.md', content: 'one' }])).not.toBe(note);
+    const note = seedNote('fixture', files);
+    expect(seedNote('fixture', [...files].reverse())).toBe(note);
+    expect(seedNote('fixture', [{ name: 'a.md', content: 'one' }, { name: 'b.md', content: 'TWO' }])).not.toBe(note);
+    expect(seedNote('fixture', [{ name: 'a.md', content: 'one' }])).not.toBe(note);
+  });
+
+  it('is distinct per source and keeps the fixture string unchanged', () => {
+    expect(seedNote('fixture', files)).toMatch(/^LOCAL SEED: fixture corpus \(Alex Example\) sha256:[0-9a-f]{16}$/);
+    expect(seedNote('personal', files)).toMatch(/^LOCAL SEED: personal corpus sha256:[0-9a-f]{16}$/);
+    expect(seedNote('personal', files).slice(-16)).toBe(seedNote('fixture', files).slice(-16));
   });
 
   it('recognises only an active version carrying the same note', () => {
-    const note = fixtureNote(files);
+    const note = seedNote('fixture', files);
+    expect(alreadySeededId([{ id: 'v1', note: seedNote('personal', files) }], note)).toBeNull();
     expect(alreadySeededId([{ id: 'v1', note }], note)).toBe('v1');
     expect(alreadySeededId([{ id: 'v2', note: 'something else' }], note)).toBeNull();
     expect(alreadySeededId([], note)).toBeNull();
@@ -79,15 +127,19 @@ describe('environment handed to the corpus subprocess', () => {
       VERCEL_DEPLOY_HOOK_URL: 'https://hook.example',
     });
     runCommand.mockResolvedValue({ code: 0, stdout: 'imported as draft version 11111111-1111-1111-1111-111111111111', stderr: '' });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 })));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
 
-    const { versionId } = await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', note: 'n' });
+    const { versionId } = await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/personal/corpus', note: 'n', reportNote: 'LOCAL SEED ONLY: fake report, no model was called' });
 
     expect(versionId).toBe('11111111-1111-1111-1111-111111111111');
     const [command, args, options] = runCommand.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
     expect(command).toBe(process.execPath); // plain node, not `pnpm corpus` (which loads .env.local)
     expect(args.join(' ')).not.toContain('--env-file');
+    expect(args.slice(args.indexOf('import'), args.indexOf('--note'))).toEqual(['import', 'data/personal/corpus']);
     expect(args).toContain('n');
+    const report = JSON.parse(((fetchMock.mock.calls[1] as unknown[])[1] as { body: string }).body) as { p_report: { note: string } };
+    expect(report.p_report.note).toBe('LOCAL SEED ONLY: fake report, no model was called');
     expect(options.env['SUPABASE_URL']).toBe('http://127.0.0.1:9');
     expect(options.env['SUPABASE_SERVICE_ROLE_KEY']).toBe('local-key');
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_EVAL_API_KEY', 'DATABASE_URL']) expect(options.env[name]).toBeUndefined();
@@ -96,7 +148,20 @@ describe('environment handed to the corpus subprocess', () => {
   });
 
   it('refuses a non-loopback URL before spawning anything', async () => {
-    await expect(seedFixtureCorpus({ apiUrl: 'https://abc.supabase.co', serviceKey: 'k', repoRoot: '/repo' })).rejects.toThrow(NonLocalDatabaseError);
+    await expect(seedFixtureCorpus({ apiUrl: 'https://abc.supabase.co', serviceKey: 'k', repoRoot: '/repo', corpusDir: 'data/example/corpus' })).rejects.toThrow(NonLocalDatabaseError);
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('keeps the TEST ONLY report and note defaults for the chat integration suite', async () => {
+    runCommand.mockResolvedValue({ code: 0, stdout: 'imported as draft version 11111111-1111-1111-1111-111111111111', stderr: '' });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/example/corpus' });
+
+    const args = (runCommand.mock.calls[0] as [string, string[]])[1];
+    expect(args.slice(args.indexOf('import'))).toEqual(['import', 'data/example/corpus', '--note', 'TEST ONLY: fixture corpus for the chat integration suite']);
+    const report = JSON.parse(((fetchMock.mock.calls[1] as unknown[])[1] as { body: string }).body) as { p_report: { note: string } };
+    expect(report.p_report.note).toBe('TEST ONLY: fake report, no model was called');
   });
 });

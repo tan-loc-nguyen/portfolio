@@ -26,4 +26,5 @@ How the data is used:
 
 - **Your corpus reaches production only through the database:** `pnpm corpus import` (no argument: reads `data/personal/corpus`) then `pnpm corpus release <draftId>`. The deployed site builds from the active version in the database, never from `data/personal` (which is not in CI).
 - **Local dev without a database:** `CORPUS_SOURCE=example pnpm -F @portfolio/web dev` shows the example. With `CORPUS_SOURCE=active` and no database the fallback page (hero and contact) is built from `data/personal/corpus/profile.md`, else from the example's.
+- **Local preview of your corpus:** `pnpm db:seed-local --personal` activates `data/personal/corpus` in the local Supabase stack only, with a fake eval report; it is not a release.
 - **Evals:** `pnpm eval --source example|personal|active|version:<id> --model <id>`. Cases = `content/assistant/checks/` plus `data/example/checks/` (for `example`) or `data/personal/checks/` (for the others).

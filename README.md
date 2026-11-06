@@ -173,7 +173,7 @@ Real function, real Anthropic key (**paid calls**), local database, web app in d
 1. `cp .env.example .env.local`; set `ANTHROPIC_API_KEY`, `IP_HASH_SALT` and `LOCAL_API_URL` (`API_URL` of `pnpm supabase status --env`).
 2. Set `SUPABASE_URL` (`API_URL`) and `SUPABASE_PUBLISHABLE_KEY` (the publishable/anon key) of `pnpm supabase status --env` in `.env.local`, so the page reads the local active corpus.
 3. `pnpm env:sync`
-4. `pnpm db:start`, then `pnpm db:seed-local` (the example corpus, `data/example/corpus`; for your own use `pnpm corpus import`, which reads `data/personal/corpus`).
+4. `pnpm db:start`, then `pnpm db:seed-local` (the example corpus, `data/example/corpus`) or `pnpm db:seed-local --personal` (your `data/personal/corpus`, to preview your own content; local only, production still needs `pnpm corpus release`).
 5. `pnpm supabase functions serve chat`
 6. `pnpm -F @portfolio/web dev`, open http://localhost:5173.
 

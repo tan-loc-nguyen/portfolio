@@ -35,19 +35,26 @@ async function rest(apiUrl: string, key: string, path: string, init: RequestInit
   return text === '' ? null : (JSON.parse(text) as unknown);
 }
 
-/** Imports the fixture corpus, records a fake passing eval, activates it; returns the version id. */
-export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string; repoRoot: string; note?: string }): Promise<{ versionId: string }> {
+/** Imports the corpus in `corpusDir` (relative to `repoRoot`), records a fake passing eval, activates it; returns the version id. */
+export async function seedFixtureCorpus(o: {
+  apiUrl: string;
+  serviceKey: string;
+  repoRoot: string;
+  corpusDir: string;
+  note?: string;
+  reportNote?: string;
+}): Promise<{ versionId: string }> {
   assertLocalSupabaseUrl(o.apiUrl);
 
   // not `pnpm corpus`: it loads .env.local, which this suite must never read
   const imported = await runCommand(
     process.execPath,
-    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', 'data/example/corpus', '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
+    ['--import', 'tsx', 'tools/corpus/src/cli.ts', 'import', o.corpusDir, '--note', o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite'],
     { cwd: o.repoRoot, env: { ...scrubbedEnv(), SUPABASE_URL: o.apiUrl, SUPABASE_SERVICE_ROLE_KEY: o.serviceKey }, timeoutMs: 120_000 },
   );
   const versionId = /as draft version ([0-9a-f-]{36})/.exec(imported.stdout)?.[1];
   if (imported.code !== 0 || versionId === undefined) {
-    throw new Error(`seed: corpus import failed (exit ${imported.code}): ${imported.stderr.slice(-500).replaceAll(o.serviceKey, '<key>')}`);
+    throw new Error(`seed: corpus import failed (exit ${imported.code}): ${imported.stderr.slice(-2000).replaceAll(o.serviceKey, '<key>')}`);
   }
 
   const rows = (await rest(o.apiUrl, o.serviceKey, `corpus_versions?id=eq.${versionId}&select=content_hash`)) as Array<{ content_hash: string | null }>;
@@ -56,7 +63,7 @@ export async function seedFixtureCorpus(o: { apiUrl: string; serviceKey: string;
 
   await rest(o.apiUrl, o.serviceKey, 'rpc/record_eval_pass', {
     method: 'POST',
-    body: JSON.stringify({ p_version: versionId, p_hash: hash, p_report: { pass: true, note: 'TEST ONLY: fake report, no model was called' } }),
+    body: JSON.stringify({ p_version: versionId, p_hash: hash, p_report: { pass: true, note: o.reportNote ?? 'TEST ONLY: fake report, no model was called' } }),
   });
   await rest(o.apiUrl, o.serviceKey, 'rpc/activate_corpus_version', { method: 'POST', body: JSON.stringify({ p_version: versionId }) });
   return { versionId };
