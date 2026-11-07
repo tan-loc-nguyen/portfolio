@@ -209,20 +209,29 @@
     line-height: 1;
   }
 
-  /* The socket: the fill dissolves and the dashed outline appears in the same stepped beat. */
+  /* The socket: the fill dissolves and the dashed edges appear in the same stepped beat. No bottom edge: the slime's ground
+     line is it (one line, no layout shift: the 2px border is taken out of the padding, the fill layers grow back over it). */
   .ask[data-open]::before,
   .ask[data-open]::after {
+    inset: -2px -2px 0;
     transition: opacity calc(var(--frame) * 2) steps(2) calc(var(--frame) * 6);
   }
 
   .ask[data-open] {
-    outline: 2px dashed transparent;
-    outline-offset: -2px;
-    transition: outline-color calc(var(--frame) * 2) steps(2) calc(var(--frame) * 6);
+    padding: calc(1rem - 2px) calc(1rem - 2px) 1rem;
+    border: 2px dashed transparent;
+    border-bottom: 0;
+    transition: border-color calc(var(--frame) * 2) steps(2) calc(var(--frame) * 6);
+  }
+
+  @media (min-width: 640px) {
+    .ask[data-open] {
+      padding: calc(1.25rem - 2px) calc(1.25rem - 2px) 1.25rem;
+    }
   }
 
   .ask[data-open='true'] {
-    outline-color: var(--fg);
+    border-color: var(--line);
   }
 
   .ask[data-open='true']::before,
@@ -612,11 +621,11 @@
     }
 
     .ask[data-open] {
-      outline: none;
+      border: 2px solid CanvasText;
     }
 
     .ask[data-open='true'] {
-      border: 2px dashed CanvasText;
+      border-style: dashed;
     }
 
     .ask-cta,

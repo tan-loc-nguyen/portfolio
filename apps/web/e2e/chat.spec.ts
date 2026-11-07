@@ -364,8 +364,10 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     const ask = page.locator('#ask');
     await expect(ask).toContainText('chat is open in the panel');
     await expect(ask.getByRole('button', { name: 'go to chat' })).toBeVisible();
-    expect(await ask.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('dashed');
-    await expect.poll(() => ask.evaluate((el) => getComputedStyle(el).outlineColor)).not.toMatch(/, 0\)$/); // not transparent
+    expect(await ask.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+    await expect.poll(() => ask.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toMatch(/, 0\)$/); // not transparent
+    // one bottom edge: the section has no border there, the slime's ground line is the edge
+    expect(await ask.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
     await shot(page, 'desktop-open-empty');
   });
 

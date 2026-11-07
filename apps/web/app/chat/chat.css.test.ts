@@ -51,7 +51,7 @@ describe('chat.css', () => {
   });
   it('forced colors: the ask prompt, the source buttons and the section keep a real border', () => {
     const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
-    for (const sel of ['.ask-prompt', '.chat-cite', '.ask {', '.ask-go', "border: 2px dashed CanvasText"]) expect(forced).toContain(sel);
+    for (const sel of ['.ask-prompt', '.chat-cite', '.ask {', '.ask-go', 'border-style: dashed']) expect(forced).toContain(sel);
     expect(forced).toMatch(/border: 2px solid ButtonText/);
   });
 });
