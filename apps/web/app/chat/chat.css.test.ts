@@ -53,4 +53,10 @@ describe('chat.css', () => {
     for (const sel of ['.ask-prompt', '.chat-cite', '.ask {', '.ask-go', 'border-style: dashed']) expect(forced).toContain(sel);
     expect(forced).toMatch(/border: 2px solid ButtonText/);
   });
+  it('the header (panel and sheet) has the composer\'s dashed rule on its bottom edge, and CanvasText when colours are forced', () => {
+    expect(css).toMatch(/\.chat-composer \{[^}]*border-top: 2px dashed var\(--fg\)/);
+    expect(css).toMatch(/\.chat-aside > \.chat-header,\s*\.px-sheet\[data-chat-sheet\] > header \{\s*border-bottom: 2px dashed var\(--fg\);/);
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+    expect(forced).toMatch(/\.chat-aside > \.chat-header,\s*\.px-sheet\[data-chat-sheet\] > header,\s*\.chat-composer \{\s*border-color: CanvasText;/);
+  });
 });

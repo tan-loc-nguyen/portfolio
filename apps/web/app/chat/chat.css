@@ -345,6 +345,12 @@
     color: var(--fg-strong);
   }
 
+  /* The same dashed rule as the composer's top edge, so the header and the input frame the log. */
+  .chat-aside > .chat-header,
+  .px-sheet[data-chat-sheet] > header {
+    border-bottom: 2px dashed var(--fg);
+  }
+
   .chat-title {
     margin: 0;
     font-family: var(--font-heading);
@@ -643,6 +649,12 @@
 
     .chat-cursor {
       background: CanvasText;
+    }
+
+    .chat-aside > .chat-header,
+    .px-sheet[data-chat-sheet] > header,
+    .chat-composer {
+      border-color: CanvasText;
     }
 
     [data-chat-flash] {
