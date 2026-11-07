@@ -8,10 +8,10 @@ import { SectionHeading } from './SectionHeading';
 export function Contact({ profile }: { profile: ProfileFm }) {
   const first = profile.name.split(/\s+/)[0] ?? profile.name;
   return (
-    <section id="contact" aria-labelledby="contact-title" className="ground-top py-14 sm:py-20">
+    <section id="contact" aria-labelledby="contact-title" className="ground-top py-12 sm:py-16">
       <GroundLine />
       <SectionHeading id="contact-title">contact</SectionHeading>
-      <p className="mt-6 max-w-[52ch]">{contactLine(first)}</p>
+      <p className="mt-10 max-w-[52ch]">{contactLine(first)}</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}
       <p className="m-0 mt-6">
         <Button href={`mailto:${profile.email}`} variant="primary" className="break-all">

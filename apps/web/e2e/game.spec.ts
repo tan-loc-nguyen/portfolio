@@ -530,9 +530,9 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     // "Acme" sits in a wide container: the platform is only as wide as the word
     const acme = (await ink(page, 'Acme'))!;
     expect(acme.boxWidth).toBeGreaterThan(by('Acme')!.w + 100);
-    // the dividers: one per section (ask, experience, projects, skills, contact), each as wide as its section
+    // the dividers: one per section (ask, projects, skills, contact; the ask panel's line is also experience's), each as wide as its section
     const dividers = list.filter((p) => p.label === 'divider');
-    expect(dividers.length).toBeGreaterThanOrEqual(5);
+    expect(dividers.length).toBeGreaterThanOrEqual(4);
     // links, buttons and chips are platforms too
     expect(list.some((p) => p.tag === 'a' && p.label === 'GitHub')).toBe(true);
     expect(list.some((p) => p.tag === 'button' && p.label.startsWith('What did'))).toBe(true);
@@ -646,8 +646,8 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     const count = async (label: string) => (await platforms(page)).filter((p) => p.label === label).length;
     const remeasure = () => page.evaluate(() => (window as unknown as W).__game!.remeasure());
     const dividers = await count('divider');
-    // 1. no game code involved: just take the GroundLine out of the experience section
-    await page.evaluate(() => document.querySelector('#experience > .ground-line')!.remove());
+    // 1. no game code involved: just take the GroundLine out of the projects section
+    await page.evaluate(() => document.querySelector('#projects > .ground-line')!.remove());
     await remeasure();
     expect(await count('divider')).toBe(dividers - 1);
     // 2. and put an equivalent element back
@@ -656,7 +656,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
       d.className = 'ground-line';
       d.setAttribute('aria-hidden', 'true');
       d.setAttribute('data-platform', 'divider');
-      document.getElementById('experience')!.prepend(d);
+      document.getElementById('projects')!.prepend(d);
     });
     await remeasure();
     expect(await count('divider')).toBe(dividers);

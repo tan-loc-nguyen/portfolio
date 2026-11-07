@@ -75,7 +75,7 @@ describe.each(LAYOUTS)('$name', ({ layout }) => {
 
   it('the dividers are platforms spanning their section, and nothing but the dividers is wider than the column', () => {
     const dividers = w.platforms.filter((p) => p.label === 'divider');
-    expect(dividers.length).toBeGreaterThanOrEqual(5); // ask, experience, projects, skills, contact
+    expect(dividers.length).toBeGreaterThanOrEqual(4); // ask (it also opens experience), projects, skills, contact
     for (const d of dividers) expect(d.w).toBeGreaterThan(w.bounds.maxX - w.bounds.minX - 2);
     for (const p of w.platforms) if (p.label !== 'divider') expect(p.w, p.label).toBeLessThanOrEqual(w.bounds.maxX - w.bounds.minX + 1);
   });

@@ -8,7 +8,7 @@ export function Hero({ profile, isEmpty }: { profile: ProfileFm; isEmpty: boolea
   const lead = profile.name.slice(0, cut);
   const last = profile.name.slice(cut);
   return (
-    <section id="top" aria-labelledby="hero-title" className="pb-16 pt-14 sm:pb-24 sm:pt-24">
+    <section id="top" aria-labelledby="hero-title" className="pb-12 pt-14 sm:pb-16 sm:pt-24">
       <h1
         id="hero-title"
         className="break-words text-[clamp(3.25rem,15.5vw,8.5rem)] leading-[0.9] [text-shadow:0_0_0.1em_var(--glow)]"

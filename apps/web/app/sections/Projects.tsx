@@ -6,7 +6,7 @@ import { SectionHeading } from './SectionHeading';
 
 export function Projects({ items }: { items: ProjectFm[] }) {
   return (
-    <section id="projects" aria-labelledby="projects-title" className="ground-top py-14 sm:py-20">
+    <section id="projects" aria-labelledby="projects-title" className="ground-top py-12 sm:py-16">
       <GroundLine />
       <SectionHeading id="projects-title">projects</SectionHeading>
       <ul className="m-0 mt-10 list-none space-y-14 p-0">

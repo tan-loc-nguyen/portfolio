@@ -5,7 +5,7 @@ import { SectionHeading } from './SectionHeading';
 
 export function Skills({ skills }: { skills: SkillsFm }) {
   return (
-    <section id="skills" aria-labelledby="skills-title" className="ground-top py-14 sm:py-20">
+    <section id="skills" aria-labelledby="skills-title" className="ground-top py-12 sm:py-16">
       <GroundLine />
       <SectionHeading id="skills-title">skills</SectionHeading>
       <div className="mt-10 grid gap-x-10 gap-y-9 sm:grid-cols-2">

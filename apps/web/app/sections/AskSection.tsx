@@ -26,7 +26,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
 
   if (!chatEnabled) {
     return (
-      <section id="ask" aria-labelledby="ask-title" className="ask px-panel mb-16 sm:mb-24">
+      <section id="ask" aria-labelledby="ask-title" className="ask px-panel">
         <h2 id="ask-title" className="sr-only">
           {ask.headingContact}
         </h2>
@@ -38,7 +38,7 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
   }
 
   return (
-    <section id="ask" aria-labelledby="ask-title" data-open={open} className="ask px-panel mb-16 sm:mb-24">
+    <section id="ask" aria-labelledby="ask-title" data-open={open} className="ask px-panel">
       <h2 id="ask-title" className="sr-only">
         {ask.headingChat}
       </h2>

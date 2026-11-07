@@ -5,7 +5,7 @@ import { SectionHeading } from './SectionHeading';
 
 export function Experience({ items }: { items: ExperienceFm[] }) {
   return (
-    <section id="experience" aria-labelledby="experience-title" className="ground-top py-14 sm:py-20">
+    <section id="experience" aria-labelledby="experience-title" className="ground-top py-12 sm:py-16">
       <GroundLine />
       <SectionHeading id="experience-title">experience</SectionHeading>
       <ol className="m-0 mt-10 list-none space-y-12 p-0">

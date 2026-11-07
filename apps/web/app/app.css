@@ -134,4 +134,9 @@
     background: repeating-linear-gradient(90deg, var(--line) 0 12px, transparent 12px 15px);
     pointer-events: none;
   }
+
+  /* The ask panel's own ground line is the divider before the section that follows it. */
+  #ask + .ground-top > .ground-line {
+    display: none;
+  }
 }
