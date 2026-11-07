@@ -4,7 +4,7 @@ import { LIMITS } from './limits';
 describe('LIMITS', () => {
   it('matches the spec values', () => {
     expect(LIMITS).toEqual({
-      maxMessageChars: 500, // D18: max message length
+      maxMessageChars: 1000, // D18: max message length
       nudgeAt: 6, // D16 case 2b, shown once (D32)
       sessionMax: 12, // D16 case 2c: hard stop
       ipPerHour: 20, // D18: per hashed IP

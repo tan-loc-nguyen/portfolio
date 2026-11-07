@@ -74,8 +74,8 @@ export default function UiShowcase() {
         <h2 id="fields-title" className="text-3xl">
           Input
         </h2>
-        <Input aria-label="Message" maxLength={500} counter={`${message.length}/500`} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="ask anything" />
-        <Textarea aria-label="Long message" rows={3} maxLength={500} placeholder="a longer question" counter="0/500" />
+        <Input aria-label="Message" maxLength={1000} counter={`${message.length}/1000`} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="ask anything" />
+        <Textarea aria-label="Long message" rows={3} maxLength={1000} placeholder="a longer question" counter="0/1000" />
         <Input aria-label="Disabled message" disabled value="answering..." readOnly />
       </section>
 
@@ -133,7 +133,7 @@ export default function UiShowcase() {
 function SheetBody() {
   return (
     <div className="space-y-5 pt-2">
-      <Input aria-label="Sheet message" maxLength={500} placeholder="ask anything" />
+      <Input aria-label="Sheet message" maxLength={1000} placeholder="ask anything" />
       <div className="flex gap-x-6">
         <Button variant="primary">Send</Button>
         <Chip>A sheet chip</Chip>

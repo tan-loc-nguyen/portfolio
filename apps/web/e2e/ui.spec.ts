@@ -278,11 +278,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(info.size).toBeGreaterThanOrEqual(16);
       expect(info.ac).toBe('off');
       expect(info.hint).toBe('send');
-      expect(info.max).toBe(500);
+      expect(info.max).toBe(1000);
       await input.fill('hello');
-      await expect(page.locator(`#${info.described}`)).toHaveText('5/500');
-      await input.fill('x'.repeat(600));
-      await expect(input).toHaveValue('x'.repeat(500));
+      await expect(page.locator(`#${info.described}`)).toHaveText('5/1000');
+      await input.fill('x'.repeat(1100));
+      await expect(input).toHaveValue('x'.repeat(1000));
       const area = page.getByRole('textbox', { name: 'Long message' });
       expect(await area.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
       expect(await area.evaluate((el: HTMLTextAreaElement) => el.tagName)).toBe('TEXTAREA');

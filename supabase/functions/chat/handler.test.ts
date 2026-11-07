@@ -162,13 +162,14 @@ describe('SSE response and rejections', () => {
     },
   );
 
-  it('counts characters as code points on the trimmed message: 500 is fine, 501 is too_long', async () => {
+  it('counts characters as code points on the trimmed message: the limit is fine, one more is too_long', async () => {
+    const max = LIMITS.maxMessageChars;
     const cases: [string, boolean][] = [
-      ['a'.repeat(500), true],
-      ['a'.repeat(501), false],
-      [`   ${'a'.repeat(500)}   `, true],
-      ['😀'.repeat(500), true], // 1000 UTF-16 units, 500 code points
-      ['😀'.repeat(501), false],
+      ['a'.repeat(max), true],
+      ['a'.repeat(max + 1), false],
+      [`   ${'a'.repeat(max)}   `, true],
+      ['😀'.repeat(max), true], // 2 UTF-16 units each
+      ['😀'.repeat(max + 1), false],
     ];
     for (const [message, admitted] of cases) {
       const { handler, db } = setup();
@@ -355,12 +356,12 @@ describe('sanitised message', () => {
     expect(db.count('beginTurn')).toBe(0);
   });
 
-  it('the 500-character limit counts the sanitised text', async () => {
+  it('the message limit counts the sanitised text', async () => {
     const ok = setup();
-    await (await ok.handler(chatRequest({ sessionId: SESSION, message: 'a\u0000'.repeat(500) }))).text(); // 1000 raw, 500 real
+    await (await ok.handler(chatRequest({ sessionId: SESSION, message: 'a\r'.repeat(LIMITS.maxMessageChars) }))).text(); // twice as long raw
     expect(ok.db.count('beginTurn')).toBe(1);
     const tooLong = setup();
-    const { events } = await readEvents(await tooLong.handler(chatRequest({ sessionId: SESSION, message: 'a\u0000'.repeat(501) })));
+    const { events } = await readEvents(await tooLong.handler(chatRequest({ sessionId: SESSION, message: 'a\r'.repeat(LIMITS.maxMessageChars + 1) })));
     expect(events[0]).toEqual({ type: 'notice', kind: 'too_long' });
     expect(tooLong.db.count('beginTurn')).toBe(0);
   });

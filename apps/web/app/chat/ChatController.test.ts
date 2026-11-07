@@ -144,7 +144,7 @@ describe('send: double submit (Review Focus 1)', () => {
 });
 
 describe('send: message length (code points, like the server)', () => {
-  it('blocks 501 code points locally with a too_long notice and no request', async () => {
+  it('blocks one code point over the limit locally with a too_long notice and no request', async () => {
     const { chat, fetchFn } = setup();
     chat.send('x'.repeat(LIMITS.maxMessageChars + 1));
     await settle();
@@ -152,35 +152,35 @@ describe('send: message length (code points, like the server)', () => {
     expect(chat.getSnapshot()).toMatchObject({ lastNotice: 'too_long', status: 'idle', messages: [] });
   });
 
-  it('allows exactly 500 code points', async () => {
+  it('allows exactly the limit in code points', async () => {
     const { chat, fetchFn } = setup();
-    chat.send('x'.repeat(500));
+    chat.send('x'.repeat(LIMITS.maxMessageChars));
     await settle();
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it('counts an emoji as one code point: 500 emoji pass, 501 are blocked', async () => {
+  it('counts an emoji as one code point: the limit in emoji passes, one more is blocked', async () => {
     const a = setup();
-    a.chat.send('😀'.repeat(500));
+    a.chat.send('😀'.repeat(LIMITS.maxMessageChars));
     await settle();
     expect(a.fetchFn).toHaveBeenCalledTimes(1);
     const b = setup();
-    b.chat.send('😀'.repeat(501));
+    b.chat.send('😀'.repeat(LIMITS.maxMessageChars + 1));
     await settle();
     expect(b.fetchFn).not.toHaveBeenCalled();
     expect(b.chat.getSnapshot().lastNotice).toBe('too_long');
   });
 
-  it('counts the trimmed text, so surrounding whitespace does not push a 500-character message over', async () => {
+  it('counts the trimmed text, so surrounding whitespace does not push a message at the limit over', async () => {
     const { chat, fetchFn } = setup();
-    chat.send(`  ${'y'.repeat(500)}  \n`);
+    chat.send(`  ${'y'.repeat(LIMITS.maxMessageChars)}  \n`);
     await settle();
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('a later valid send clears the local notice', async () => {
     const { chat } = setup();
-    chat.send('x'.repeat(501));
+    chat.send('x'.repeat(LIMITS.maxMessageChars + 1));
     chat.send('fine');
     await settle();
     expect(chat.getSnapshot().lastNotice).toBeNull();

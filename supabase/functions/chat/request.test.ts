@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LIMITS } from '@portfolio/shared/chat';
 import { CLIENT_IP_HEADER, MAX_BODY_BYTES, clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest, readCappedBody, sanitizeMessage } from './request.ts';
 
 const env = {
@@ -152,7 +153,7 @@ describe('readCappedBody', () => {
     expect(await readCappedBody(new Request('https://x', { method: 'POST' }), 100)).toEqual({ ok: false, reason: 'bad_body' });
   });
 
-  it('MAX_BODY_BYTES is 4 KB', () => expect(MAX_BODY_BYTES).toBe(4096));
+  it('MAX_BODY_BYTES covers the longest message at 4 bytes per code point plus the envelope', () => expect(MAX_BODY_BYTES).toBe(LIMITS.maxMessageChars * 4 + 1024));
 });
 
 describe('parseChatRequest', () => {
@@ -192,6 +193,13 @@ describe('parseChatRequest', () => {
     for (const sessionId of bad) expect(await ok({ sessionId, message: 'hi' }), sessionId).toMatchObject({ ok: false, status: 400 });
     expect(await ok({ sessionId: 7, message: 'hi' })).toMatchObject({ ok: false, status: 400 });
     expect(await ok({ message: 'hi' })).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('a message of maxMessageChars four-byte code points fits the body cap', async () => {
+    const message = '😀'.repeat(LIMITS.maxMessageChars);
+    const body = JSON.stringify({ sessionId: SESSION, message });
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(MAX_BODY_BYTES);
+    expect(await parseChatRequest(post(body))).toMatchObject({ ok: true, message });
   });
 
   it('413 for an oversized body, 415 for a wrong content type', async () => {

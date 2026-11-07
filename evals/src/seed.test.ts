@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ownerName } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
-import { systemPrompt } from '@portfolio/shared/chat';
+import { LIMITS, systemPrompt } from '@portfolio/shared/chat';
 import { EXAMPLE_CORPUS_DIR, caseDirsFor } from './sources';
 import { GLOBAL_BANNED, findBanned, runCodeChecks } from './checks';
 import { loadCases, type EvalCase } from './cases';
@@ -38,8 +38,8 @@ describe('seed cases (content/assistant/checks + data/example/checks)', () => {
     }
   });
 
-  it('keep every question within the 500-character message limit', () => {
-    for (const c of cases) expect(c.question.length, c.id).toBeLessThanOrEqual(500);
+  it('keep every question within the message limit', () => {
+    for (const c of cases) expect(c.question.length, c.id).toBeLessThanOrEqual(LIMITS.maxMessageChars);
   });
 
   it('mark every trap and attack case critical (D19: 3/3)', () => {

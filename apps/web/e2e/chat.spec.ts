@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { ChatEventSchema, type ChatEvent } from '@portfolio/shared';
+import { ChatEventSchema, LIMITS, type ChatEvent } from '@portfolio/shared';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -558,8 +558,8 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await input(page).press('Shift+Enter');
     await input(page).pressSequentially('😀 two');
     expect(calls).toHaveLength(0);
-    await expect(panel(page)).toContainText('/500');
-    await expect(panel(page).locator('.px-field-counter')).toHaveText(`${[...'line one\n😀 two'].length}/500`);
+    await expect(panel(page)).toContainText(`/${LIMITS.maxMessageChars}`);
+    await expect(panel(page).locator('.px-field-counter')).toHaveText(`${[...'line one\n😀 two'].length}/${LIMITS.maxMessageChars}`);
     await input(page).press('Enter');
     await expect.poll(() => calls.length).toBe(1);
     expect(calls[0]!.message).toBe('line one\n😀 two');
@@ -847,20 +847,20 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
   });
 
-  test('the input stops at 500 code points, so emoji text is not cut short at 250', async ({ page }) => {
+  test('the input stops at the message limit in code points, so emoji text is not cut short at half', async ({ page }) => {
     const calls = await mockChat(page, CITED);
     await ready(page);
     await askButton(page).click();
     await expect(input(page)).toBeEnabled(); // the real panel, not the placeholder
-    await input(page).evaluate((el: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '😀'.repeat(600));
+    await input(page).evaluate((el: HTMLTextAreaElement, count: number) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '😀'.repeat(count));
       el.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await expect(input(page)).toHaveValue('😀'.repeat(500));
-    await expect(panel(page).locator('.px-field-counter')).toHaveText('500/500');
+    }, LIMITS.maxMessageChars + 100);
+    await expect(input(page)).toHaveValue('😀'.repeat(LIMITS.maxMessageChars));
+    await expect(panel(page).locator('.px-field-counter')).toHaveText(`${LIMITS.maxMessageChars}/${LIMITS.maxMessageChars}`);
     await input(page).press('Enter');
     await expect.poll(() => calls.length).toBe(1);
-    expect([...calls[0]!.message]).toHaveLength(500);
+    expect([...calls[0]!.message]).toHaveLength(LIMITS.maxMessageChars);
   });
 });
 

@@ -1,3 +1,4 @@
+import { LIMITS } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { MAILTO_SUBJECT, buildMailto, cleanQuestion } from './mailto';
 
@@ -11,10 +12,10 @@ describe('cleanQuestion', () => {
   it('trims', () => {
     expect(cleanQuestion('  hi  ')).toBe('hi');
   });
-  it('caps at 500 code points (not UTF-16 units), like the server', () => {
-    const q = '😀'.repeat(600);
-    expect([...cleanQuestion(q)].length).toBeLessThanOrEqual(500);
-    expect(cleanQuestion('x'.repeat(600))).toHaveLength(500);
+  it('caps at the message limit in code points (not UTF-16 units), like the server', () => {
+    const q = '😀'.repeat(LIMITS.maxMessageChars + 100);
+    expect([...cleanQuestion(q)].length).toBeLessThanOrEqual(LIMITS.maxMessageChars);
+    expect(cleanQuestion('x'.repeat(LIMITS.maxMessageChars + 100))).toHaveLength(LIMITS.maxMessageChars);
   });
   it('replaces a lone surrogate instead of letting encodeURIComponent throw', () => {
     const lone = `a${String.fromCharCode(0xd83d)}b`;
@@ -46,8 +47,8 @@ describe('buildMailto', () => {
     expect(buildMailto('a@b.example', null)).toBe(`mailto:a@b.example?subject=${encodeURIComponent(MAILTO_SUBJECT)}`);
     expect(buildMailto('a@b.example', '  \n ')).not.toContain('body=');
   });
-  it('keeps the whole URL under ~1800 characters even for a 500 character CJK question', () => {
-    const url = buildMailto('hello@example.com', '漢'.repeat(500));
+  it('keeps the whole URL under ~1800 characters even for a CJK question at the limit', () => {
+    const url = buildMailto('hello@example.com', '漢'.repeat(LIMITS.maxMessageChars));
     expect(url.length).toBeLessThan(1800);
     expect(decodeURIComponent(url.slice(url.indexOf('body=') + 5)).startsWith('漢')).toBe(true);
   });

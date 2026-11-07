@@ -1,6 +1,6 @@
 // Every limit lives here (D32); SQL functions take these as parameters.
 export const LIMITS = {
-  maxMessageChars: 500, // D18: reject longer messages
+  maxMessageChars: 1000, // D18: reject longer messages
   nudgeAt: 6, // D16 case 2b: soft nudge, shown once on the 6th message (D32)
   sessionMax: 12, // D16 case 2c: hard stop
   ipPerHour: 20, // D18: per hashed IP

@@ -1,4 +1,4 @@
-import { SERVER_NOTICES } from '@portfolio/shared';
+import { LIMITS, SERVER_NOTICES } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { RETRY_HINT, noticeCopy } from './notices';
 
@@ -29,7 +29,7 @@ describe('noticeCopy: a message for EVERY ServerNotice (D2 third person, D16)', 
     for (const k of contact) expect(noticeCopy(k, 'Tan').text, k).toMatch(/Tan/);
   });
   it('too_long states the real limit', () => {
-    expect(noticeCopy('too_long', 'Tan').text).toContain('500');
+    expect(noticeCopy('too_long', 'Tan').text).toContain(String(LIMITS.maxMessageChars));
   });
   it('the retry hint says a retry uses one of the visitor messages (the server counts failed turns)', () => {
     expect(RETRY_HINT).toMatch(/counts as one of your messages/i);

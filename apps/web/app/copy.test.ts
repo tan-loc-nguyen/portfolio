@@ -1,3 +1,4 @@
+import { LIMITS } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { UI, askCopy, contactLine, footerLine, handoffCopy, headerAskLabel, noticeTexts, sourceLabel, sourceQuoteLabel } from './copy';
 
@@ -39,7 +40,7 @@ describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
 
   it('the notices carry the real message limit and every owner placeholder is filled', () => {
     const texts = noticeTexts('Alex');
-    expect(texts.too_long).toContain('500');
+    expect(texts.too_long).toContain(String(LIMITS.maxMessageChars));
     for (const [key, text] of Object.entries(texts)) expect(text, key).not.toMatch(/\{\{|\}\}/);
   });
 });

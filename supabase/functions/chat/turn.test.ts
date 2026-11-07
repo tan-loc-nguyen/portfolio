@@ -164,6 +164,17 @@ describe('a successful turn', () => {
     expect(reservedAmount(db)).toBeGreaterThanOrEqual(worstCaseUsd(CHAT_MODEL, estimateTokens(naive) * 2, LIMITS.maxTokens));
   });
 
+  it('a message at the limit reserves more than a half-length one (the estimate reads the question AS SENT)', async () => {
+    const reserved = async (message: string) => {
+      const { handler, db } = setup();
+      await (await handler(chatRequest({ sessionId: SESSION, message }))).text();
+      return reservedAmount(db);
+    };
+    const full = await reserved('word '.repeat(LIMITS.maxMessageChars / 5));
+    const half = await reserved('word '.repeat(LIMITS.maxMessageChars / 10));
+    expect(full).toBeGreaterThan(half);
+  });
+
   it('a safety-net handoff (a finished answer with no citation) reaches the client and does not log an unanswered question', async () => {
     const { handler, db } = setup({ steps: rawAnswer({ text: ['Hello! Ask me about Tan.'] }) });
     const { events } = await readEvents(await handler(chatRequest()));
@@ -201,7 +212,7 @@ describe('persistence (D30) and the unanswered log (D17)', () => {
 
   it('the unanswered question is truncated to the max message length AFTER redaction (redaction can lengthen it)', async () => {
     const { handler, db } = setup({ steps: fixture('handoff') });
-    const message = 'x@y.zz '.repeat(70).trim(); // 489 code points; "[email]" is one character longer than "x@y.zz"
+    const message = 'x@y.zz '.repeat(Math.floor(LIMITS.maxMessageChars / 7)).trim(); // just under the limit; "[email]" is one character longer than "x@y.zz"
     expect([...message].length).toBeLessThanOrEqual(LIMITS.maxMessageChars);
     await (await handler(chatRequest({ sessionId: SESSION, message }))).text();
     const question = db.calls.find((c) => c.method === 'logUnanswered')?.args[1] as string;
@@ -680,7 +691,7 @@ describe('every admitted path calls finish exactly once, and never for a request
 
   it.each([
     ['empty message', { sessionId: SESSION, message: '  ' }, ADMITTED],
-    ['too long', { sessionId: SESSION, message: 'x'.repeat(501) }, ADMITTED],
+    ['too long', { sessionId: SESSION, message: 'x'.repeat(LIMITS.maxMessageChars + 1) }, ADMITTED],
     ['busy', undefined, { allowed: false, notice: 'busy' } as const],
     ['rate_limited', undefined, { allowed: false, notice: 'rate_limited' } as const],
     ['session_limit', undefined, { allowed: false, notice: 'session_limit' } as const],
