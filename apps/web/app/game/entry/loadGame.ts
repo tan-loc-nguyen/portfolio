@@ -1,5 +1,5 @@
 // The game is its own chunk (Game.tsx and everything below it: physics, sprites, the fun facts). The page starts the download on
-// the first sign of intent (pointer over, keyboard focus on the slime button or the footer link); React.lazy joins the same promise
+// the first sign of intent (pointer over, keyboard focus on the slime button); React.lazy joins the same promise
 // when the game starts. Touch-only devices never download it.
 import { isTouchOnly } from './gameStore';
 

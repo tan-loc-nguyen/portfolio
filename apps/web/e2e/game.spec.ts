@@ -18,7 +18,6 @@ const shot = async (page: Page, name: string) => {
 
 const OWNER = 'Alex';
 const slimeButton = (page: Page) => page.getByRole('button', { name: 'Start the slime game (keyboard required)' });
-const footerLink = (page: Page) => page.getByRole('button', { name: /^play the game/ });
 const navAsk = (page: Page) => page.getByRole('banner').getByRole('button', { name: `Ask ${OWNER}'s assistant` });
 const input = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
 const liveRegion = (page: Page) => page.locator('[data-game-live]');
@@ -78,13 +77,13 @@ test.describe('lazy loading and entry points', () => {
     await req;
   });
 
-  test('keyboard focus on the slime button or the footer link prefetches the chunk too', async ({ page }) => {
+  test('keyboard focus on the slime button prefetches the chunk too', async ({ page }) => {
     const requested: string[] = [];
     page.on('request', (r) => gameChunk(r) && requested.push(r.url()));
     await ready(page);
     expect(requested).toEqual([]);
     const req = page.waitForRequest(gameChunk);
-    await footerLink(page).focus();
+    await slimeButton(page).focus();
     await req;
   });
 
@@ -303,15 +302,6 @@ test.describe('start, play, exit', () => {
     await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
   });
 
-  test('started from the footer link, Esc returns focus to the footer link', async ({ page }) => {
-    await ready(page);
-    await footerLink(page).click();
-    await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('html')).not.toHaveAttribute('data-game', /.*/);
-    await expect(footerLink(page)).toBeFocused();
-  });
-
   test('the page is untouched when the game is off: no canvas, no data-game, no game attributes', async ({ page }) => {
     await ready(page);
     await expect(page.locator('canvas')).toHaveCount(0);
@@ -526,7 +516,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     await play(page);
     const list = await platforms(page);
     const by = (label: string) => list.find((p) => p.label === label);
-    const texts = ['experience', 'Acme', 'Senior Software Engineer', 'Jan 2023 – present', 'Mar 2019 – Dec 2022', 'Globex', 'skills', 'projects', 'contact'];
+    const texts = ['experience', 'Acme', 'Senior Software Engineer', 'Jan 2023 – present', 'Mar 2019 – Dec 2022', 'Globex', 'projects', 'skills', 'contact'];
     for (const label of texts) {
       const p = by(label);
       expect(p, `platform "${label}" is missing; have ${list.map((x) => x.label).join(' | ')}`).toBeDefined();
@@ -540,7 +530,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     // "Acme" sits in a wide container: the platform is only as wide as the word
     const acme = (await ink(page, 'Acme'))!;
     expect(acme.boxWidth).toBeGreaterThan(by('Acme')!.w + 100);
-    // the dividers: one per section (ask, experience, skills, projects, contact), each as wide as its section
+    // the dividers: one per section (ask, experience, projects, skills, contact), each as wide as its section
     const dividers = list.filter((p) => p.label === 'divider');
     expect(dividers.length).toBeGreaterThanOrEqual(5);
     // links, buttons and chips are platforms too
@@ -558,7 +548,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(Math.abs(email.w - emailBox.w)).toBeLessThanOrEqual(2);
     expect(email.kind).toBe('box');
     // header, nav, the footer, the chat panel and the game's own UI are not
-    expect(list.filter((p) => /^(Switch to|Ask .*assistant|play the game|©|Skip to content)/.test(p.label))).toEqual([]);
+    expect(list.filter((p) => /^(Switch to|Ask .*assistant|©|Skip to content)/.test(p.label))).toEqual([]);
     const footerTop = await page.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().top + scrollY);
     expect(list.every((p) => p.y < footerTop)).toBe(true);
   });
@@ -728,7 +718,7 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
   test('the fixture page has one collectible per section, anchored to it (`${id}:0`), above a platform inside the column; N = 4', async ({ page }) => {
     await play(page);
     const list = await gems(page);
-    expect(list.map((g) => g.id)).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect(list.map((g) => g.id)).toEqual(['experience:0', 'projects:0', 'skills:0', 'contact:0']);
     expect((await snap(page)).total).toBe(4);
     for (const g of list) {
       const section = await page.evaluate((id) => {
@@ -805,7 +795,7 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
     await expect(card).toHaveCount(0);
     await expect.poll(async () => (await snap(page)).phase).toBe('playing');
     expect((await snap(page)).collected).toBe(0);
-    expect((await gems(page)).map((g) => g.id)).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect((await gems(page)).map((g) => g.id)).toEqual(['experience:0', 'projects:0', 'skills:0', 'contact:0']);
     expect((await snap(page)).total).toBe(4);
     expect(await page.evaluate(() => (window as unknown as W).__game!.state.world.stones.length)).toBe(0);
   });
@@ -817,7 +807,7 @@ test.describe('collectibles (D33, round B): one per content section, placed at r
     await expect(card).toBeVisible({ timeout: 8000 });
     await expect(card).toContainText('facts found'); // N = 4 on this page, nothing found: 0/4
     await page.evaluate(() => {
-      for (const id of ['experience', 'skills', 'projects', 'contact']) document.getElementById(id)!.id = `gone-${id}`;
+      for (const id of ['experience', 'projects', 'skills', 'contact']) document.getElementById(id)!.id = `gone-${id}`;
     });
     await card.getByRole('button', { name: 'play again' }).click(); // a restart measures the page again
     await expect.poll(async () => (await snap(page)).phase).toBe('playing');
@@ -966,9 +956,6 @@ test.describe('touch-only devices', () => {
     await shot(page, 'touch-note');
     await expect(page.locator('html')).not.toHaveAttribute('data-game', /.*/);
     await expect(page.locator('canvas')).toHaveCount(0);
-    await footerLink(page).scrollIntoViewIfNeeded();
-    await footerLink(page).tap();
-    await expect(page.locator('footer')).toContainText('This one needs a keyboard. Try it on desktop!');
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);
   });
@@ -1021,7 +1008,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('the slime and the page read in this theme at several scroll positions', async ({ page }) => {
       await play(page);
-      for (const [i, anchor] of ['experience', 'skills', 'projects'].entries()) {
+      for (const [i, anchor] of ['experience', 'projects', 'skills'].entries()) {
         const y = await page.evaluate((a) => document.getElementById(a)!.getBoundingClientRect().top + scrollY, anchor);
         await page.evaluate((v) => (window as unknown as W).__game!.teleport(160, v + 60), y);
         await page.waitForTimeout(900);

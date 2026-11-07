@@ -8,7 +8,7 @@ import { buildWorld } from './world';
 // D33 / round B: one collectible per content section, placed at RUNTIME from the measured page: floating about one jump above a
 // platform near the top of its section, anchored to the section id (a layout shift moves it, nothing is hand-tuned).
 
-const SECTIONS = ['experience', 'skills', 'projects', 'contact'];
+const SECTIONS = ['experience', 'projects', 'skills', 'contact'];
 
 /** The page with everything from `fromY` down moved by `dy` (a layout shift above the sections: more copy, another font). */
 function shift(l: LayoutFixture, fromY: number, dy: number): LayoutFixture {
@@ -89,7 +89,7 @@ describe.each(LAYOUTS)('$name', ({ layout }) => {
 
   it('is anchored to its section: a layout shift above it moves it by the same amount and keeps the ids', () => {
     const dy = 137;
-    const from = layout.anchors['skills']!.y; // sections from skills on move down; experience stays
+    const from = layout.anchors['projects']!.y; // sections from projects on move down; experience stays
     const moved = buildWorld(shift(layout, from, dy));
     expect(moved.collectibles.map((c) => c.id)).toEqual(world.collectibles.map((c) => c.id));
     for (const [i, c] of world.collectibles.entries()) {

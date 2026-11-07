@@ -47,7 +47,7 @@ export function checkCorpus(l: Layout, dataDir: string): { docs: CorpusDoc[]; pr
   if (!existsSync(dir)) return { docs: [], problems: [`${rel(l, dir)}/ is missing: it holds your documents, starting with profile.md.${hint}`] };
   const { docs, problems } = parseDocs(l, dir);
   if (!existsSync(join(dir, 'profile.md'))) {
-    problems.push(`${rel(l, dir)}/profile.md is missing: it holds the name, tagline, email, links and three example questions the site and the assistant need. Start from data/example/corpus/profile.md.`);
+    problems.push(`${rel(l, dir)}/profile.md is missing: it holds the name, tagline, email, links and 1 to 3 example questions the site and the assistant need. Start from data/example/corpus/profile.md.`);
   } else if (problems.length === 0) {
     // the rules that span documents; a file that does not parse is already reported above
     const checked = validateCorpus(docs);

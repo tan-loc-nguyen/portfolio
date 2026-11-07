@@ -48,8 +48,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   // Sections without content are left out, and so are their nav links (D29: hero and contact only).
   const nav: NavItem[] = [
     ...(hasExperience ? [{ href: '#experience', label: 'experience' }] : []),
-    ...(hasSkills ? [{ href: '#skills', label: 'skills' }] : []),
     ...(hasProjects ? [{ href: '#projects', label: 'projects' }] : []),
+    ...(hasSkills ? [{ href: '#skills', label: 'skills' }] : []),
     { href: '#contact', label: 'contact' },
   ];
 
@@ -66,8 +66,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         <Hero profile={profile} isEmpty={!hasExperience && !hasSkills && !hasProjects} />
         <AskSection profile={profile} chatEnabled={chat} />
         {hasExperience ? <Experience items={content.experience} /> : null}
-        {content.skills ? <Skills skills={content.skills} /> : null}
         {hasProjects ? <Projects items={content.projects} /> : null}
+        {content.skills ? <Skills skills={content.skills} /> : null}
         <Contact profile={profile} />
       </main>
       <div className="mx-auto max-w-4xl px-5 sm:px-8">

@@ -10,7 +10,7 @@ export const COLLECTIBLE = { w: 24, h: 24 } as const;
 export type Collectible = Rect & { id: string };
 
 /** In page order. */
-export const COLLECTIBLE_SECTIONS = ['experience', 'skills', 'projects', 'contact'] as const;
+export const COLLECTIBLE_SECTIONS = ['experience', 'projects', 'skills', 'contact'] as const;
 
 /** Gap above the platform: 0.8 jump heights (D31), so a normal jump reaches it. */
 export function collectibleRise(jumpHeight: number = JUMP_HEIGHT_PX): number {

@@ -19,13 +19,20 @@ const html = (chatOn: boolean) => renderToStaticMarkup(createElement(AskSection,
 
 describe('AskSection (prerendered: no JavaScript needed to see it)', () => {
   const out = html(true);
-  it('is a button styled like a prompt, the three profile chips and the expectation line, with the owner substituted', () => {
+  it('is a button styled like a prompt, the profile chips and the expectation line, with the owner substituted', () => {
     expect(out).toContain("ask anything about Alex&#x27;s work");
     expect(out).toMatch(/<button[^>]*data-chat-opener="ask"/);
     for (const q of profile.example_questions) expect(out).toContain(q);
     expect(out.match(/px-chip/g)).toHaveLength(3);
     expect(out).toContain('Answers come only from Alex&#x27;s resume and project notes, with sources.');
     expect(out).not.toContain('Tan'); // the owner comes from the profile
+  });
+  it('renders 1 or 2 chips without empty slots', () => {
+    for (const n of [1, 2]) {
+      const few = renderToStaticMarkup(createElement(AskSection, { profile: { ...profile, example_questions: profile.example_questions.slice(0, n) }, chatEnabled: true }));
+      expect(few.match(/px-chip/g)).toHaveLength(n);
+      expect(few.match(/<li/g)).toHaveLength(n);
+    }
   });
   it('starts in the idle state (the dashed "chat is open" state is the same markup, shown by data-open)', () => {
     expect(out).toContain('data-open="false"');

@@ -130,11 +130,17 @@ describe('validateCorpus', () => {
     expect(two.some((e) => e.message.includes('exactly one profile') && e.message.includes('profile-2'))).toBe(true);
   });
 
-  it('requires exactly 3 example_questions', () => {
-    for (const questions of [['one', 'two'], ['one', 'two', 'three', 'four']]) {
+  it('accepts 1 to 3 example_questions', () => {
+    for (const questions of [['one'], ['one', 'two'], ['one', 'two', 'three']]) {
+      expect(validateCorpus(mutate(alexDocs(), 'profile', { example_questions: questions })).ok).toBe(true);
+    }
+  });
+
+  it('rejects 0 or 4 example_questions', () => {
+    for (const questions of [[], ['one', 'two', 'three', 'four']]) {
       const errors = errorsOf(mutate(alexDocs(), 'profile', { example_questions: questions }));
       expect(errors).toEqual([
-        expect.objectContaining({ slug: 'profile', message: expect.stringContaining('exactly 3 example questions') }),
+        expect.objectContaining({ slug: 'profile', message: expect.stringContaining('must contain 1 to 3 example questions') }),
       ]);
     }
   });

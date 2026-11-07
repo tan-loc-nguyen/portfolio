@@ -1083,7 +1083,7 @@ test.describe('the ask button is in the header at EVERY width (D4)', () => {
     await ready(page);
     await expect(navAsk(page)).toHaveText('>_', { useInnerText: true });
     await expect(navAsk(page)).toHaveAttribute('title', `Ask ${OWNER}'s assistant`);
-    expect(await page.locator('header nav a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))).toEqual(['#experience', '#skills', '#projects', '#contact']);
+    expect(await page.locator('header nav a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))).toEqual(['#experience', '#projects', '#skills', '#contact']);
     await shot(page, 'header-390');
   });
 });

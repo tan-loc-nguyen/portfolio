@@ -8,10 +8,10 @@ import { Button } from '../ui/button';
 export type NavItem = { href: string; label: string };
 
 /**
- * Sticky header. Plain anchor links (they work without JS), the ask button (D4: the chat is reachable from anywhere, so
- * it is in the header at EVERY width; only when the chat is wired up) and the theme toggle.
- * From 768px: one row (brand, links, ask, toggle). Below that: row one has the brand (from 400px), the compact `>_` ask
- * button and the toggle, row two the links (no hamburger: nothing needs JS). Focus order stays links, ask, toggle at every
+ * Sticky header. Plain anchor links (they work without JS), the theme toggle and the ask button (D4: the chat is reachable
+ * from anywhere, so it is in the header at EVERY width, right-most; only when the chat is wired up).
+ * From 768px: one row (brand, links, toggle, ask). Below that: row one has the brand (from 400px), the toggle and the compact `>_`
+ * ask button, row two the links (no hamburger: nothing needs JS). Focus order stays links, toggle, ask at every
  * width; below 768px the links are only moved visually.
  */
 export function Header({ name, items, chatEnabled = false }: { name: string; items: NavItem[]; chatEnabled?: boolean }) {
@@ -40,6 +40,7 @@ export function Header({ name, items, chatEnabled = false }: { name: string; ite
           </ul>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-x-2 py-2 sm:gap-x-4 md:ml-0 md:py-0">
+          <ThemeToggle />
           {chatEnabled ? (
             <Button
               data-chat-opener="nav"
@@ -59,7 +60,6 @@ export function Header({ name, items, chatEnabled = false }: { name: string; ite
               </span>
             </Button>
           ) : null}
-          <ThemeToggle />
         </div>
       </div>
     </header>

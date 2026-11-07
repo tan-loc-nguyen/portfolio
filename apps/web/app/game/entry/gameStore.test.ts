@@ -2,7 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createGameStore, TOUCH_NOTE } from './gameStore';
-import { PlayGameLink } from './PlayGameLink';
 import { SlimeButton } from './SlimeButton';
 
 const el = {} as HTMLElement;
@@ -16,7 +15,7 @@ describe('gameStore', () => {
     expect(store.getSnapshot()).toMatchObject({ running: true, note: null });
     expect(store.getOpener()).toBe(el);
     expect(n).toBe(1);
-    store.start(el, 'footer'); // already running: nothing
+    store.start(el, 'ask'); // already running: nothing
     expect(n).toBe(1);
     store.stop();
     expect(store.getSnapshot().running).toBe(false);
@@ -24,12 +23,10 @@ describe('gameStore', () => {
     expect(n).toBe(2);
   });
 
-  it('on a touch-only device it never starts: it shows the keyboard note for the entry point that was pressed', () => {
+  it('on a touch-only device it never starts: it shows the keyboard note', () => {
     const store = createGameStore(() => true);
     store.start(el, 'ask');
     expect(store.getSnapshot()).toMatchObject({ running: false, note: 'ask' });
-    store.start(el, 'footer');
-    expect(store.getSnapshot()).toMatchObject({ running: false, note: 'footer' });
   });
 
   it('the touch note is ANNOUNCED through the always-present live region (a note inserted already filled is not spoken)', () => {
@@ -48,7 +45,6 @@ describe('gameStore', () => {
 
 describe('entry points (prerendered, no JavaScript needed to see them)', () => {
   const slime = renderToStaticMarkup(createElement(SlimeButton));
-  const footer = renderToStaticMarkup(createElement(PlayGameLink));
 
   it('the idle slime is a real button with an accessible name and the visible hint', () => {
     expect(slime).toMatch(/<button[^>]*type="button"[^>]*aria-label="Start the slime game \(keyboard required\)"/);
@@ -66,11 +62,5 @@ describe('entry points (prerendered, no JavaScript needed to see them)', () => {
   it('the touch note is not in the prerendered markup (it replaces the hint only after a press on a touch-only device)', () => {
     expect(slime).not.toContain(TOUCH_NOTE);
     expect(TOUCH_NOTE).toBe('This one needs a keyboard. Try it on desktop!');
-  });
-
-  it('the footer link is a button named "play the game"', () => {
-    expect(footer).toMatch(/<button[^>]*type="button"/);
-    expect(footer).toContain('play the game');
-    expect(footer).toContain('(keyboard required)');
   });
 });

@@ -14,7 +14,7 @@ Edit `data/personal`, never `data/example`. After copying, replace the example t
 
 | File | Required? | Needed when |
 | --- | --- | --- |
-| `personal/corpus/profile.md` | yes: `name`, `tagline`, `email`, `links.github`, `links.linkedin`, three `example_questions` | the site (hero, contact, chat chips, `{{name}}` in the prompt), `pnpm corpus import` and `release`, `pnpm content:check` |
+| `personal/corpus/profile.md` | yes: `name`, `tagline`, `email`, `links.github`, `links.linkedin`, 1 to 3 `example_questions` | the site (hero, contact, chat chips, `{{name}}` in the prompt), `pnpm corpus import` and `release`, `pnpm content:check` |
 | `personal/corpus/` at least one more document (`experience-*`, `skills`, `project-*`, `how-i-work`) | yes | the page sections and the assistant's answers; `pnpm content:check` |
 | `personal/corpus/how-i-work.md` | optional | questions about weaknesses (without it the assistant says it does not have that in the notes) |
 | `personal/checks/*.yaml` | warning while writing, required for `pnpm corpus release` | the release gate (`pnpm corpus release <draftId>` runs `pnpm content:check --release`, then the evals with `content/assistant/checks/` + these) |

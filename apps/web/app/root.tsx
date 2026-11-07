@@ -5,6 +5,7 @@ import { THEME_SCRIPT } from './theme/theme-script';
 
 // The two faces used above the fold (D5). The browser needs `crossorigin` even for same-origin font preloads.
 export const links: Route.LinksFunction = () => [
+  { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
   { rel: 'preload', href: '/fonts/vt323-latin-400-normal.woff2', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
   {
     rel: 'preload',

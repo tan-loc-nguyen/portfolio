@@ -21,6 +21,8 @@ const anchor = z
     error: `is reserved for a page section (${RESERVED_ANCHORS.join(', ')})`,
   });
 
+const EXAMPLE_QUESTIONS_MESSAGE = 'must contain 1 to 3 example questions';
+
 const profileSchema = z.strictObject({
   type: z.literal('profile'),
   title: text,
@@ -28,7 +30,7 @@ const profileSchema = z.strictObject({
   tagline: text,
   email: z.email(),
   links: z.strictObject({ github: httpUrl, linkedin: httpUrl }),
-  example_questions: z.array(text).length(3, 'must contain exactly 3 example questions'),
+  example_questions: z.array(text).min(1, EXAMPLE_QUESTIONS_MESSAGE).max(3, EXAMPLE_QUESTIONS_MESSAGE),
 });
 
 const experienceSchema = z

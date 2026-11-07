@@ -1,5 +1,4 @@
 import { footerLine } from '../copy';
-import { PlayGameLink } from '../game/entry/PlayGameLink';
 import { GroundLine } from '../ui/ground-line';
 
 export function Footer({ name, year }: { name: string; year: number }) {
@@ -9,7 +8,6 @@ export function Footer({ name, year }: { name: string; year: number }) {
       <p className="m-0 max-w-[62ch]">
         {footerLine(name, year)}
       </p>
-      <PlayGameLink />
     </footer>
   );
 }

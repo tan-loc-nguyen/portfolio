@@ -5,7 +5,7 @@
  },
  "panelOpen": true,
  "panelLeft": 608,
- "pageHeight": 3062,
+ "pageHeight": 3014,
  "content": {
   "x": 32,
   "w": 544
@@ -31,13 +31,13 @@
   },
   "skills": {
    "x": 32,
-   "y": 1487,
+   "y": 1951,
    "w": 544,
    "h": 588
   },
   "projects": {
    "x": 32,
-   "y": 2075,
+   "y": 1487,
    "w": 544,
    "h": 464
   },
@@ -57,7 +57,7 @@
    "x": 32,
    "y": 2910,
    "w": 544,
-   "h": 152
+   "h": 104
   }
  },
  "elements": [
@@ -262,11 +262,11 @@
   {
    "x": 70,
    "y": 1578,
-   "w": 115,
+   "w": 154,
    "h": 37,
    "kind": "text",
    "tag": "h2",
-   "label": "skills"
+   "label": "projects"
   },
   {
    "x": 32,
@@ -279,214 +279,7 @@
   },
   {
    "x": 32,
-   "y": 1665,
-   "w": 108,
-   "h": 23,
-   "kind": "text",
-   "tag": "h3",
-   "label": "Languages"
-  },
-  {
-   "x": 32,
-   "y": 1703,
-   "w": 110,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "TypeScript"
-  },
-  {
-   "x": 150,
-   "y": 1703,
-   "w": 110,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "JavaScript"
-  },
-  {
-   "x": 32,
-   "y": 1737,
-   "w": 49,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "SQL"
-  },
-  {
-   "x": 32,
-   "y": 1771,
-   "w": 226,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Python (scripting only)"
-  },
-  {
-   "x": 324,
-   "y": 1665,
-   "w": 96,
-   "h": 23,
-   "kind": "text",
-   "tag": "h3",
-   "label": "Frontend"
-  },
-  {
-   "x": 324,
-   "y": 1703,
-   "w": 66,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "React"
-  },
-  {
-   "x": 398,
-   "y": 1703,
-   "w": 128,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "React Router"
-  },
-  {
-   "x": 324,
-   "y": 1737,
-   "w": 252,
-   "h": 46,
-   "kind": "box",
-   "tag": "li",
-   "label": "CSS and accessibility basics"
-  },
-  {
-   "x": 324,
-   "y": 1791,
-   "w": 208,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Vitest and Playwright"
-  },
-  {
-   "x": 32,
-   "y": 1863,
-   "w": 192,
-   "h": 23,
-   "kind": "text",
-   "tag": "h3",
-   "label": "Backend and data"
-  },
-  {
-   "x": 32,
-   "y": 1901,
-   "w": 84,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Node.js"
-  },
-  {
-   "x": 124,
-   "y": 1901,
-   "w": 110,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "PostgreSQL"
-  },
-  {
-   "x": 32,
-   "y": 1935,
-   "w": 66,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Redis"
-  },
-  {
-   "x": 106,
-   "y": 1935,
-   "w": 155,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "REST API design"
-  },
-  {
-   "x": 324,
-   "y": 1863,
-   "w": 168,
-   "h": 23,
-   "kind": "text",
-   "tag": "h3",
-   "label": "Infrastructure"
-  },
-  {
-   "x": 324,
-   "y": 1901,
-   "w": 75,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Docker"
-  },
-  {
-   "x": 407,
-   "y": 1901,
-   "w": 146,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "AWS (ECS, RDS)"
-  },
-  {
-   "x": 324,
-   "y": 1935,
-   "w": 102,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "Terraform"
-  },
-  {
-   "x": 324,
-   "y": 1969,
-   "w": 146,
-   "h": 26,
-   "kind": "box",
-   "tag": "li",
-   "label": "GitHub Actions"
-  },
-  {
-   "x": 32,
-   "y": 2075,
-   "w": 544,
-   "h": 3,
-   "kind": "box",
-   "tag": "div",
-   "label": "divider"
-  },
-  {
-   "x": 70,
-   "y": 2166,
-   "w": 154,
-   "h": 37,
-   "kind": "text",
-   "tag": "h2",
-   "label": "projects"
-  },
-  {
-   "x": 32,
-   "y": 2166,
-   "w": 19,
-   "h": 37,
-   "kind": "text",
-   "tag": "span",
-   "label": ">"
-  },
-  {
-   "x": 32,
-   "y": 2254,
+   "y": 1666,
    "w": 245,
    "h": 27,
    "kind": "text",
@@ -495,7 +288,7 @@
   },
   {
    "x": 32,
-   "y": 2301,
+   "y": 1713,
    "w": 485,
    "h": 68,
    "kind": "text",
@@ -504,7 +297,7 @@
   },
   {
    "x": 32,
-   "y": 2388,
+   "y": 1800,
    "w": 110,
    "h": 26,
    "kind": "box",
@@ -513,7 +306,7 @@
   },
   {
    "x": 150,
-   "y": 2388,
+   "y": 1800,
    "w": 84,
    "h": 26,
    "kind": "box",
@@ -522,7 +315,7 @@
   },
   {
    "x": 242,
-   "y": 2388,
+   "y": 1800,
    "w": 110,
    "h": 26,
    "kind": "box",
@@ -531,7 +324,7 @@
   },
   {
    "x": 361,
-   "y": 2388,
+   "y": 1800,
    "w": 75,
    "h": 26,
    "kind": "box",
@@ -540,7 +333,7 @@
   },
   {
    "x": 32,
-   "y": 2439,
+   "y": 1851,
    "w": 121,
    "h": 17,
    "kind": "text",
@@ -549,12 +342,219 @@
   },
   {
    "x": 177,
-   "y": 2440,
+   "y": 1852,
    "w": 111,
    "h": 16,
    "kind": "text",
    "tag": "a",
    "label": "Source code"
+  },
+  {
+   "x": 32,
+   "y": 1951,
+   "w": 544,
+   "h": 3,
+   "kind": "box",
+   "tag": "div",
+   "label": "divider"
+  },
+  {
+   "x": 70,
+   "y": 2042,
+   "w": 115,
+   "h": 37,
+   "kind": "text",
+   "tag": "h2",
+   "label": "skills"
+  },
+  {
+   "x": 32,
+   "y": 2042,
+   "w": 19,
+   "h": 37,
+   "kind": "text",
+   "tag": "span",
+   "label": ">"
+  },
+  {
+   "x": 32,
+   "y": 2129,
+   "w": 108,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Languages"
+  },
+  {
+   "x": 32,
+   "y": 2167,
+   "w": 110,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "TypeScript"
+  },
+  {
+   "x": 150,
+   "y": 2167,
+   "w": 110,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "JavaScript"
+  },
+  {
+   "x": 32,
+   "y": 2201,
+   "w": 49,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "SQL"
+  },
+  {
+   "x": 32,
+   "y": 2235,
+   "w": 226,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Python (scripting only)"
+  },
+  {
+   "x": 324,
+   "y": 2129,
+   "w": 96,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Frontend"
+  },
+  {
+   "x": 324,
+   "y": 2167,
+   "w": 66,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "React"
+  },
+  {
+   "x": 398,
+   "y": 2167,
+   "w": 128,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "React Router"
+  },
+  {
+   "x": 324,
+   "y": 2201,
+   "w": 252,
+   "h": 46,
+   "kind": "box",
+   "tag": "li",
+   "label": "CSS and accessibility basics"
+  },
+  {
+   "x": 324,
+   "y": 2255,
+   "w": 208,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Vitest and Playwright"
+  },
+  {
+   "x": 32,
+   "y": 2327,
+   "w": 192,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Backend and data"
+  },
+  {
+   "x": 32,
+   "y": 2365,
+   "w": 84,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Node.js"
+  },
+  {
+   "x": 124,
+   "y": 2365,
+   "w": 110,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "PostgreSQL"
+  },
+  {
+   "x": 32,
+   "y": 2399,
+   "w": 66,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Redis"
+  },
+  {
+   "x": 106,
+   "y": 2399,
+   "w": 155,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "REST API design"
+  },
+  {
+   "x": 324,
+   "y": 2327,
+   "w": 168,
+   "h": 23,
+   "kind": "text",
+   "tag": "h3",
+   "label": "Infrastructure"
+  },
+  {
+   "x": 324,
+   "y": 2365,
+   "w": 75,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Docker"
+  },
+  {
+   "x": 407,
+   "y": 2365,
+   "w": 146,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "AWS (ECS, RDS)"
+  },
+  {
+   "x": 324,
+   "y": 2399,
+   "w": 102,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "Terraform"
+  },
+  {
+   "x": 324,
+   "y": 2433,
+   "w": 146,
+   "h": 26,
+   "kind": "box",
+   "tag": "li",
+   "label": "GitHub Actions"
   },
   {
    "x": 32,
@@ -586,7 +586,7 @@
   {
    "x": 32,
    "y": 2698,
-   "w": 405,
+   "w": 404,
    "h": 16,
    "kind": "text",
    "tag": "p",

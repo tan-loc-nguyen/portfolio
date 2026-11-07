@@ -1,16 +1,16 @@
 // The ONE thing the prerendered page and the lazy game chunk share (Task 9.4), like chat/openStore.ts: tiny, in the initial
-// chunk, no game code. The idle slime button and the footer link call `start`; GameHost mounts the lazy game while `running`;
+// chunk, no game code. The idle slime button calls `start`; GameHost mounts the lazy game while `running`;
 // the game announces through `announce` (the live region lives in GameHost so it exists before anything is said).
 
 export type GameSnapshot = {
   running: boolean;
   /** The polite live region's text. */
   announcement: string;
-  /** Which entry point shows "This one needs a keyboard": touch-only devices never start the game. */
-  note: 'ask' | 'footer' | null;
+  /** Set when the touch-only note shows ("This one needs a keyboard"): touch-only devices never start the game. */
+  note: 'ask' | null;
 };
 
-export type EntryPoint = 'ask' | 'footer';
+export type EntryPoint = 'ask';
 
 /** `(hover: none) and (pointer: coarse)`: a phone or tablet without a pointer or keyboard (D24: desktop only). */
 export const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';

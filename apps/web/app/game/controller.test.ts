@@ -527,7 +527,7 @@ describe('collecting and the ending', () => {
   it('the world has one collectible per content section (N = 4 on the fixture page), and the run deals a fact per id', () => {
     const { game } = started();
     const ids = game.state.world.collectibles.map((c) => c.id);
-    expect(ids).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect(ids).toEqual(['experience:0', 'projects:0', 'skills:0', 'contact:0']);
     expect(Object.keys(game.state.run.facts)).toEqual(ids);
     expect(new Set(Object.values(game.state.run.facts)).size).toBe(4);
   });
@@ -639,7 +639,7 @@ describe('the run flow with N collectibles (round B)', () => {
     }
     expect(toasts).toHaveLength(4);
     expect(new Set(toasts).size).toBe(4);
-    expect(game.state.run.collected).toEqual(['experience:0', 'skills:0', 'projects:0', 'contact:0']);
+    expect(game.state.run.collected).toEqual(['experience:0', 'projects:0', 'skills:0', 'contact:0']);
     finish(game);
     f.frames(endFrames);
     expect(summary).toMatchObject({ found: 4, total: 4 });
@@ -656,7 +656,7 @@ describe('the run flow with N collectibles (round B)', () => {
   });
 
   it('N = 0 (a page with no content sections): no facts dealt, the run plays and ends with total 0', () => {
-    const custom = withoutSections(LAYOUTS[2]!.layout, ['experience', 'skills', 'projects', 'contact']);
+    const custom = withoutSections(LAYOUTS[2]!.layout, ['experience', 'projects', 'skills', 'contact']);
     let summary: { found: number; total: number; facts: string[] } | null = null;
     const { f, game } = started({ custom }, { onRun: (_r, s) => s && (summary = s) });
     expect(game.state.world.collectibles).toEqual([]);

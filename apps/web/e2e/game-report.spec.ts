@@ -13,7 +13,7 @@ test('game:report loads the built page at every layout and prints platforms, gap
   expect(stdout).toMatch(/== 1024 px: \d+ platforms, \d+ gaps, 4 collectibles ==/);
   expect(stdout).toContain('Gaps (climb-back impossible');
   expect(stdout).toContain('Collectibles:');
-  for (const id of ['experience:0', 'skills:0', 'projects:0', 'contact:0']) expect(stdout).toContain(id);
+  for (const id of ['experience:0', 'projects:0', 'skills:0', 'contact:0']) expect(stdout).toContain(id);
   expect(stdout).toMatch(/\[experience\]\s+"Globex"/); // a known gap of the fixture page: section id, element text and page y
   expect(stdout).not.toContain('UNREACHABLE');
   expect(stdout).toContain('Summary: 5 layouts, 20 collectibles, 0 unreachable (--strict).');

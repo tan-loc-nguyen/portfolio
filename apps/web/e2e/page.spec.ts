@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 // Built with CORPUS_SOURCE=example (playwright.config.ts): the fictional "Alex Example" corpus.
-const SECTIONS = ['top', 'experience', 'skills', 'projects', 'contact'];
+const SECTIONS = ['top', 'experience', 'projects', 'skills', 'contact'];
 const ANCHORS = ['experience-acme', 'experience-globex', 'project-wishlists'];
 
 test.describe('prerendered HTML, JavaScript off (D22)', () => {
@@ -32,7 +32,7 @@ test.describe('prerendered HTML, JavaScript off (D22)', () => {
   test('the nav anchors scroll natively and stop below the sticky header', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Page sections' });
-    for (const section of ['experience', 'skills', 'projects', 'contact']) {
+    for (const section of ['experience', 'projects', 'skills', 'contact']) {
       await nav.getByRole('link', { name: section }).click();
       await expect(page).toHaveURL(new RegExp(`#${section}$`));
       const heading = page.locator(`#${section}-title`);
@@ -89,7 +89,7 @@ test.describe('structure and semantics', () => {
     expect(clip.every((c) => c === 'none')).toBe(true);
   });
 
-  test('keyboard order: skip link, the nav links, the ask button, then the theme toggle', async ({ page }) => {
+  test('keyboard order: skip link, the nav links, the theme toggle, then the ask button', async ({ page }) => {
     await page.goto('/');
     // wait for hydration: the toggle's name changes from "Switch theme" once the theme is known
     await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible();
@@ -98,9 +98,9 @@ test.describe('structure and semantics', () => {
       await page.keyboard.press('Tab');
       order.push(await page.evaluate(() => (document.activeElement as HTMLElement).getAttribute('aria-label') ?? document.activeElement!.textContent!.trim()));
     }
-    expect(order.slice(0, 5)).toEqual(['Skip to content', 'experience', 'skills', 'projects', 'contact']);
-    expect(order[5]).toBe("Ask Alex's assistant"); // Task 8.2: the header ask button (D4), at every width
-    expect(order[6]).toMatch(/^Switch to (light|dark) theme$/);
+    expect(order.slice(0, 5)).toEqual(['Skip to content', 'experience', 'projects', 'skills', 'contact']);
+    expect(order[5]).toMatch(/^Switch to (light|dark) theme$/);
+    expect(order[6]).toBe("Ask Alex's assistant"); // Task 8.2: the header ask button (D4), right-most at every width
   });
 
   test('the skip link is hidden until focused, then visible with a focus ring', async ({ page }) => {
