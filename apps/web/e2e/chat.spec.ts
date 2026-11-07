@@ -365,6 +365,7 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     await expect(ask).toContainText('chat is open in the panel');
     await expect(ask.getByRole('button', { name: 'go to chat' })).toBeVisible();
     expect(await ask.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('dashed');
+    await expect.poll(() => ask.evaluate((el) => getComputedStyle(el).outlineColor)).not.toMatch(/, 0\)$/); // not transparent
     await shot(page, 'desktop-open-empty');
   });
 
@@ -375,8 +376,9 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     await settled(page);
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await page.locator('main').boundingBox())!.width).toBeCloseTo(before, 0);
-    await expect(page.locator('#ask .ask-open')).toBeHidden();
-    await expect(page.locator('#ask .ask-idle')).toBeVisible();
+    await expect(page.locator('#ask .ask-go')).toBeHidden();
+    await expect(askButton(page)).toBeVisible();
+    await expect(chip(page)).toBeVisible();
     await expect(panel(page)).toBeHidden();
     expect(await page.locator('aside[aria-label]').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
   });
@@ -414,7 +416,7 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     await askButton(page).click();
     await expect(panel(page)).toBeVisible();
     expect(await panel(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
-    expect(await page.locator('.ask-arrow').evaluate((el) => el.getAnimations().length)).toBe(0);
+    expect(await page.locator('.ask-go-arrow').evaluate((el) => el.getAnimations().length)).toBe(0);
     expect(await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).length)).toBe(0);
   });
 
@@ -1027,6 +1029,110 @@ test.describe('mobile: the modal full-screen sheet with a history entry (D8, rul
     await sheet(page).getByRole('button', { name: 'Close chat' }).tap();
     await expect(sheet(page)).toBeHidden();
     expect(new URL(page.url()).hash).toBe('');
+  });
+});
+
+test.describe('ask section hand-off: the prompt moves to the panel, a dashed socket stays (D9)', () => {
+  const bar = (page: Page) => page.locator('#ask [data-chat-opener="ask"]');
+  const go = (page: Page) => page.locator('#ask [data-chat-opener="go"]');
+  const focusable = (page: Page, sel: string) => page.evaluate((q) => { const el = document.querySelector<HTMLElement>(q)!; el.focus(); return document.activeElement === el; }, sel);
+
+  test.describe('desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('open: "go to chat" is visible and focusable after the transition, the idle bar and the chips are not; the bar left to the right', async ({ page }) => {
+      await mockChat(page, CITED);
+      await ready(page);
+      await expect(go(page)).toBeHidden();
+      await bar(page).click();
+      await expect(go(page)).toBeVisible();
+      await expect(go(page)).toContainText('go to chat');
+      await expect(bar(page)).toBeHidden();
+      await expect(page.locator('#ask .px-chip').first()).toBeHidden();
+      expect(await focusable(page, '#ask [data-chat-opener="go"]')).toBe(true);
+      expect(await focusable(page, '#ask [data-chat-opener="ask"]')).toBe(false);
+      expect(await focusable(page, '#ask .px-chip')).toBe(false);
+      const t = await bar(page).evaluate((el) => new DOMMatrix(getComputedStyle(el).transform));
+      expect(t.m41).toBeGreaterThan(0);
+      expect(t.m42).toBe(0);
+    });
+
+    test('closing with Esc returns focus to the idle bar at once (the bar and chips are never hidden by a delayed transition)', async ({ page }) => {
+      await mockChat(page, CITED);
+      await ready(page);
+      await bar(page).click();
+      await expect(go(page)).toBeVisible();
+      await settled(page);
+      await page.evaluate(() => {
+        const w = window as unknown as { __t: { esc: number; focus: number } };
+        w.__t = { esc: 0, focus: 0 };
+        document.addEventListener('keydown', (e) => e.key === 'Escape' && (w.__t.esc = performance.now()), true);
+        document.addEventListener('focusin', (e) => (e.target as HTMLElement).dataset['chatOpener'] === 'ask' && !w.__t.focus && (w.__t.focus = performance.now()), true);
+      });
+      await page.keyboard.press('Escape');
+      await expect(bar(page)).toBeFocused();
+      const { esc, focus } = await page.evaluate(() => (window as unknown as { __t: { esc: number; focus: number } }).__t);
+      expect(focus - esc).toBeLessThan(150); // the exit transition is 400 ms: a delayed visibility flip would land after it
+    });
+
+    test('Tab never lands on the hidden chips or bar while the chat is open', async ({ page }) => {
+      await mockChat(page, CITED);
+      await ready(page);
+      await bar(page).click();
+      await expect(go(page)).toBeVisible();
+      await settled(page);
+      await go(page).focus();
+      const seen: string[] = [];
+      for (const key of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+        await page.keyboard.press(key);
+        seen.push(await page.evaluate(() => { const a = document.activeElement; return a?.closest('#ask .ask-prompt, #ask .px-chip') ? 'hidden-control' : (a?.tagName ?? ''); }));
+      }
+      expect(seen).not.toContain('hidden-control');
+    });
+
+    test('the section keeps its height after the transition (no jump at the end) and the slime stays', async ({ page }) => {
+      await ready(page);
+      await bar(page).click();
+      await expect(go(page)).toBeVisible();
+      await settled(page);
+      const h = async () => Math.round((await page.locator('#ask').boundingBox())!.height);
+      const first = await h();
+      await page.waitForTimeout(100); // a layout jump would show up later than the transitions end
+      expect(await h()).toBe(first);
+      await expect(page.locator('#ask .slime-btn')).toBeVisible();
+      await expect(page.locator('#ask .ground-line')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(chip(page)).toBeVisible();
+      await settled(page);
+      expect(await h()).toBeGreaterThan(first);
+    });
+  });
+
+  test.describe('below 1024px', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('the bar leaves DOWN, and the open row fits at 360px with the tag on one line', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await mockChat(page, CITED);
+      await ready(page);
+      await bar(page).tap();
+      await expect.poll(() => bar(page).evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+      const t = await bar(page).evaluate((el) => new DOMMatrix(getComputedStyle(el).transform));
+      expect(t.m42).toBeGreaterThan(0);
+      expect(t.m41).toBe(0);
+      const tag = await go(page).evaluate((el) => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }));
+      expect(tag.h).toBeLessThan(tag.lh * 2);
+    });
+  });
+
+  test('reduced motion: a plain swap, no transition or animation on the section', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ready(page);
+    await bar(page).click();
+    await expect(go(page)).toBeVisible();
+    expect(await page.locator('#ask').evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+    await expect(bar(page)).toBeHidden();
   });
 });
 

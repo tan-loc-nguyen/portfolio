@@ -83,7 +83,8 @@
   }
 
   /* The "[ask]" tag: an accent button face (D5: accent for button backgrounds, --on-accent text). */
-  .ask-cta {
+  .ask-cta,
+  .ask-go {
     flex: none;
     padding: 0.125rem 0.75rem;
     background: var(--accent);
@@ -110,7 +111,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.625rem;
-    margin: 1rem 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -121,41 +122,152 @@
     color: var(--fg-on-bg2);
   }
 
-  /* D9 hand-off cue: while the panel is open the section is a dashed placeholder pointing at it. */
+  /* D9 hand-off: the prompt bar travels to the panel and leaves a dashed empty socket. One stage clips the bar's exit
+     (clip, not hidden: a programmatic focus() can never scroll it); 10px of padding keeps the shadow and the focus ring.
+     All timing is in --frame units (40ms; 0 under reduced motion): open = fold 0-2, bar out 2-6, fill 6-8, text 7-10;
+     close = text 0-2, bar in 2-6, fill 6-8, unfold 8-10. Only the control of the current state is visible (and so focusable):
+     the old ones hide after the exit, the returning ones show at once (the Esc handler focuses the opener right then). */
+  .ask-stage {
+    overflow: clip;
+    margin: -10px;
+    padding: 10px;
+  }
+
+  .ask-row {
+    display: grid;
+  }
+
+  .ask-row > * {
+    grid-area: 1 / 1;
+    align-self: start;
+  }
+
+  .ask-prompt {
+    transition: transform calc(var(--frame) * 4) steps(4) calc(var(--frame) * 2);
+  }
+
+  .ask-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows calc(var(--frame) * 2) steps(2) calc(var(--frame) * 8);
+  }
+
+  .ask-fold-in {
+    min-height: 0;
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+    overflow: clip;
+  }
+
+  .ask-fold-body {
+    padding-top: 1rem;
+  }
+
   .ask-open {
-    display: none;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.875rem;
-  }
-
-  .ask[data-open='true'] {
-    --px-fill: transparent;
-    outline: 2px dashed var(--fg);
-    outline-offset: -2px;
-  }
-
-  .ask[data-open='true'] .ask-open {
     display: flex;
-  }
-
-  .ask[data-open='true'] .ask-idle {
-    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.875rem;
+    min-height: 3rem;
+    max-height: 3rem;
+    transition: max-height calc(var(--frame) * 2) steps(2) calc(var(--frame) * 8);
   }
 
   .ask-open-line {
     margin: 0;
     color: var(--fg-strong);
+    visibility: hidden;
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path calc(var(--frame) * 2) steps(var(--chars)), visibility 0s calc(var(--frame) * 2);
   }
 
-  /* The arrow nudges toward the panel 3 times (--nudge), then rests. */
-  .ask-arrow {
-    margin-left: auto;
+  .ask-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    margin: 0;
+    border: 0;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    visibility: hidden;
+  }
+
+  @media (hover: hover) {
+    .ask-go:hover {
+      background: var(--fg-strong);
+      color: var(--bg);
+    }
+  }
+
+  .ask-go-arrow {
     font-family: var(--font-heading);
-    font-size: 1.75rem;
+    font-size: 1.25rem;
     line-height: 1;
-    color: var(--fg-strong);
-    animation: ask-nudge var(--nudge);
+  }
+
+  /* The socket: the fill dissolves and the dashed outline appears in the same stepped beat. */
+  .ask[data-open]::before,
+  .ask[data-open]::after {
+    transition: opacity calc(var(--frame) * 2) steps(2) calc(var(--frame) * 6);
+  }
+
+  .ask[data-open] {
+    outline: 2px dashed transparent;
+    outline-offset: -2px;
+    transition: outline-color calc(var(--frame) * 2) steps(2) calc(var(--frame) * 6);
+  }
+
+  .ask[data-open='true'] {
+    outline-color: var(--fg);
+  }
+
+  .ask[data-open='true']::before,
+  .ask[data-open='true']::after {
+    opacity: 0;
+  }
+
+  .ask[data-open='true'] .ask-prompt {
+    transform: translateY(calc(100% + 4rem));
+    visibility: hidden;
+    transition: transform calc(var(--frame) * 4) steps(4) calc(var(--frame) * 2), visibility 0s calc(var(--frame) * 6);
+  }
+
+  /* >= 1024px the chat is a side panel (the bar leaves to the right); below it is the full-screen sheet (the bar leaves down). */
+  @media (min-width: 1024px) {
+    .ask[data-open='true'] .ask-prompt {
+      transform: translateX(calc(100% + 20px));
+    }
+  }
+
+  .ask[data-open='true'] .ask-fold {
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows calc(var(--frame) * 2) steps(2), visibility 0s calc(var(--frame) * 2);
+  }
+
+  .ask[data-open='true'] .ask-open {
+    max-height: 8rem;
+    transition: max-height calc(var(--frame) * 2) steps(2);
+  }
+
+  .ask[data-open='true'] .ask-open-line {
+    visibility: visible;
+    clip-path: inset(0);
+    transition: clip-path calc(var(--frame) * 3) steps(var(--chars)) calc(var(--frame) * 7), visibility 0s calc(var(--frame) * 7);
+  }
+
+  .ask[data-open='true'] .ask-go {
+    visibility: visible;
+    transition: visibility 0s calc(var(--frame) * 10);
+  }
+
+  /* The arrow nudges toward the panel 3 times (--nudge) once the row is typed, then rests. */
+  .ask[data-open='true'] .ask-go-arrow {
+    animation: ask-nudge var(--nudge) calc(var(--frame) * 10);
   }
 
   @keyframes ask-nudge {
@@ -265,9 +377,20 @@
     .chat-aside,
     .chat-aside > .chat-header,
     .px-sheet[data-chat-sheet] > header,
-    .ask-arrow,
+    .ask-go-arrow,
     .chat-cursor {
       animation: none !important;
+    }
+
+    .ask,
+    .ask::before,
+    .ask::after,
+    .ask-prompt,
+    .ask-fold,
+    .ask-open,
+    .ask-open-line,
+    .ask-go {
+      transition: none !important;
     }
   }
 
@@ -488,11 +611,16 @@
       border: 2px solid CanvasText;
     }
 
+    .ask[data-open] {
+      outline: none;
+    }
+
     .ask[data-open='true'] {
       border: 2px dashed CanvasText;
     }
 
-    .ask-cta {
+    .ask-cta,
+    .ask-go {
       border: 2px solid ButtonText;
       background: ButtonFace;
       color: ButtonText;

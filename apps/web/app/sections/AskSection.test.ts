@@ -34,10 +34,20 @@ describe('AskSection (prerendered: no JavaScript needed to see it)', () => {
       expect(few.match(/<li/g)).toHaveLength(n);
     }
   });
-  it('starts in the idle state (the dashed "chat is open" state is the same markup, shown by data-open)', () => {
+  it('starts in the idle state; the "go to chat" control and the open row are in the same markup, shown by data-open', () => {
     expect(out).toContain('data-open="false"');
-    expect(out).toContain('chat is open in the panel');
-    expect(out).toContain('go to chat');
+    expect(out).toMatch(/<p class="ask-open-line" style="--chars:\d+">[\s\S]*chat is open in the panel<\/p>/);
+  });
+  it('has two real buttons: the idle bar (opener "ask") and "go to chat" (opener "go", the arrow is decoration inside its tag)', () => {
+    expect(out.match(/data-chat-opener="ask"/g)).toHaveLength(1);
+    expect(out.match(/data-chat-opener="go"/g)).toHaveLength(1);
+    expect(out).toMatch(/<button[^>]*data-chat-opener="go"[^>]*class="ask-go"[^>]*>go to chat<span class="ask-go-arrow" aria-hidden="true">→<\/span><\/button>/);
+    expect(out).not.toContain('px-btn');
+    expect(out).not.toContain('ask-arrow');
+  });
+  it('sets --chars from the length of the typed line ("> " included)', () => {
+    const n = Number(/--chars:(\d+)/.exec(out)![1]);
+    expect(n).toBe('> chat is open in the panel'.length);
   });
   it('has no real text input in the page (D9: exactly one input, in the panel)', () => {
     expect(out).not.toMatch(/<(input|textarea)\b/);

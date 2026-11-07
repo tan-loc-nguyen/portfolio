@@ -9,13 +9,17 @@ describe('chat.css', () => {
   it('every animation uses a motion token (no ad-hoc durations), or is switched off', () => {
     const anims = decls('animation');
     expect(anims.length).toBeGreaterThan(5);
-    for (const a of anims) expect(a, a).toMatch(/^(none( !important)?|[\w-]+ var\(--(move|ping|blink|flash|nudge)\)( infinite)?(\s+both)?)$/);
+    for (const a of anims) expect(a, a).toMatch(/^(none( !important)?|[\w-]+ var\(--(move|ping|blink|flash|nudge)\)( calc\(var\(--frame\) \* \d+\))?( infinite)?(\s+both)?)$/);
   });
-  it('the only transition is the page push, on the --move token', () => {
-    expect(decls('transition')).toEqual(['padding-right var(--move)']);
+  it('every transition is the page push (--move) or counted in --frame units (0 under reduced motion), stepped, or switched off', () => {
+    const items = decls('transition').flatMap((t) => (t === 'none !important' ? [] : t.split(/,\s*(?![^(]*\))/)));
+    expect(items).toContain('padding-right var(--move)');
+    expect(items.length).toBeGreaterThan(10);
+    for (const i of items) expect(i, i).toMatch(/^([\w-]+ var\(--move\)|[\w-]+ (calc\(var\(--frame\) \* \d+\)|0s)( steps\((\d+|var\(--chars\))\))?( calc\(var\(--frame\) \* \d+\))?)$/);
+    for (const i of items.filter((x) => !/^(visibility|padding-right)/.test(x))) expect(i, i).toMatch(/steps\(/); // no smooth easing
   });
-  it('no literal durations anywhere', () => {
-    expect(css).not.toMatch(/\b\d+(\.\d+)?m?s\b(?![\w-])/);
+  it('no literal durations anywhere (a bare 0s for the instant visibility flip is fine)', () => {
+    expect(css).not.toMatch(/\b(?!0s\b)\d+(\.\d+)?m?s\b(?![\w-])/);
   });
   it('text on the --bg2 panel is only --fg-strong or --fg-on-bg2 (plain --fg and --muted fail AA in light), plus --on-accent/--bg on their own fills', () => {
     for (const c of decls('color')) expect(c, c).toMatch(/^(var\(--(fg-strong|fg-on-bg2|on-accent|bg)\)|inherit|ButtonText|GrayText)$/);
@@ -24,6 +28,22 @@ describe('chat.css', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none !important/);
     expect(css).toMatch(/\[data-chat-flash\][\s\S]*outline: 3px solid var\(--fg-strong\)/);
   });
+  it('reduced motion: the hand-off is a plain swap (no transitions on the bar, fold, socket, row, line or tag; no arrow nudge)', () => {
+    const start = css.indexOf('@media (prefers-reduced-motion: reduce)');
+    const block = css.slice(start, css.indexOf('/* ---------------- conversation'));
+    const sels = block.slice(block.indexOf('.ask,'), block.indexOf('transition: none !important'));
+    for (const sel of ['.ask,', '.ask::before', '.ask::after', '.ask-prompt', '.ask-fold', '.ask-open,', '.ask-open-line', '.ask-go']) expect(sels, sel).toContain(sel);
+    expect(block).toMatch(/\.ask-go-arrow,[\s\S]*animation: none !important/);
+  });
+  it('the hand-off clips with overflow: clip (never hidden), slides right from 1024px and down below, and shows the returning controls at once', () => {
+    expect(css).toMatch(/\.ask-stage \{[^}]*overflow: clip/);
+    expect(css).not.toMatch(/\.ask-stage \{[^}]*overflow: hidden/);
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.ask\[data-open='true'\] \.ask-prompt \{\s*transform: translateX/);
+    expect(css).toMatch(/\.ask\[data-open='true'\] \.ask-prompt \{\s*transform: translateY/);
+    // the base (closed) rules never delay a visibility flip, so the opener is focusable the moment the chat closes
+    const base = css.slice(0, css.indexOf(".ask[data-open='true']::before"));
+    expect(base.match(/\.ask-(prompt|fold) \{[^}]*visibility/g) ?? []).toEqual([]);
+  });
   it('the push and the panel agree on the width token and the 1024px breakpoint', () => {
     expect(css).toContain('--chat-w: 26rem');
     expect(css.match(/padding-right: var\(--chat-w\)/g)).toHaveLength(1);
@@ -31,7 +51,7 @@ describe('chat.css', () => {
   });
   it('forced colors: the ask prompt, the source buttons and the section keep a real border', () => {
     const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
-    for (const sel of ['.ask-prompt', '.chat-cite', '.ask {']) expect(forced).toContain(sel);
+    for (const sel of ['.ask-prompt', '.chat-cite', '.ask {', '.ask-go', "border: 2px dashed CanvasText"]) expect(forced).toContain(sel);
     expect(forced).toMatch(/border: 2px solid ButtonText/);
   });
 });
