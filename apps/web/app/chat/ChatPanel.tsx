@@ -9,7 +9,7 @@ import { chatCopy } from './copy';
  * D4/D8 desktop (>= 1024px): a NON-modal <aside>. The page is pushed left by chat.css and stays fully usable: no focus
  * trap, no scroll lock, no aria-hidden page. Closed, it is slid out, `inert` (out of the tab order and the a11y tree).
  */
-export function ChatPanel({ open, instant }: { open: boolean; instant: boolean }) {
+export function ChatPanel({ open, instant, noPing }: { open: boolean; instant: boolean; noPing: boolean }) {
   const chat = useChatApi();
   const c = chatCopy(chat.info.first);
 
@@ -25,6 +25,7 @@ export function ChatPanel({ open, instant }: { open: boolean; instant: boolean }
       data-state={open ? 'open' : 'closed'}
       data-mode="aside"
       {...(instant ? { 'data-instant': '' } : {})}
+      {...(noPing ? { 'data-no-ping': '' } : {})}
       inert={!open}
       className="chat-aside"
       onKeyDown={onKeyDown}

@@ -353,16 +353,21 @@
     color: inherit;
   }
 
-  /* D9: the header blinks the accent twice when the panel opens (--ping). */
-  .chat-aside[data-state='open']:not([data-instant]) > .chat-header,
-  .px-sheet[data-chat-sheet][data-state='open']:not([data-instant]) > header {
-    animation: chat-ping var(--ping);
+  /* D9: once the slide (6 frames) is done the header blinks the accent twice (--ping). The placeholder never does: the real header will. */
+  .chat-aside[data-state='open']:not([data-no-ping], [data-chat-placeholder]) > .chat-header,
+  .px-sheet[data-chat-sheet][data-state='open']:not([data-no-ping]) > header {
+    animation: chat-ping var(--ping) calc(var(--frame) * 6);
   }
 
   @keyframes chat-ping {
-    50% {
+    0% {
       background: var(--accent);
       color: var(--on-accent);
+    }
+
+    50% {
+      background: transparent;
+      color: var(--fg-strong);
     }
   }
 

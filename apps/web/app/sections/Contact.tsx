@@ -30,7 +30,7 @@ export function Contact({ profile }: { profile: ProfileFm }) {
           </TextLink>
         </li>
         <li>
-          <TextLink href="/resume.pdf">Resume (PDF)</TextLink>
+          <TextLink href="/resume.pdf">Resume<span className="sr-only"> (PDF)</span></TextLink>
         </li>
       </ul>
     </section>

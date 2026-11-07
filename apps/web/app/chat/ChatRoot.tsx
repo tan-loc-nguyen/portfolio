@@ -49,7 +49,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
 
   const [draft, setDraft] = useState('');
   const [openQuote, setOpenQuote] = useState<string | null>(null);
-  // After a cold open the real panel appears without replaying the slide (the placeholder already played it) - once.
+  // After a cold open the real panel appears without replaying the slide (the placeholder already played it) - once; it still blinks.
   const [firstOpen, setFirstOpen] = useState(true);
   if (!open && firstOpen) setFirstOpen(false);
   // Crossing 1024px while open remounts the panel in the other mode: no new slide, no new ping, no focus grab.
@@ -175,5 +175,5 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
 
   const api: ChatApi = { ...chat, info, draft, setDraft, announcement, requestClose, restoreFocus: doRestoreFocus, goToCitation, openQuote, toggleQuote, dismissQuote };
 
-  return <ChatContext value={api}>{mode === 'aside' ? <ChatPanel open={open} instant={(instant && firstOpen) || switchedOpen} /> : <ChatSheet open={open} instant={(instant && firstOpen) || switchedOpen} />}</ChatContext>;
+  return <ChatContext value={api}>{mode === 'aside' ? <ChatPanel open={open} instant={(instant && firstOpen) || switchedOpen} noPing={switchedOpen} /> : <ChatSheet open={open} instant={(instant && firstOpen) || switchedOpen} noPing={switchedOpen} />}</ChatContext>;
 }

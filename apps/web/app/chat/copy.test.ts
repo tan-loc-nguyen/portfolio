@@ -15,13 +15,10 @@ describe('firstName', () => {
 
 describe('chatCopy: the spec strings, with the owner substituted', () => {
   const c = chatCopy('Tan');
-  it('is verbatim D6/D9/D17/D30 for Tan', () => {
+  it('is verbatim D6/D9 for Tan', () => {
     expect(c.promptText).toBe("ask anything about Tan's work");
     expect(c.asideLabel).toBe("Chat with Tan's assistant");
     expect(c.expectation).toBe("Answers come only from Tan's resume and project notes, with sources.");
-    expect(c.disclosure).toBe(
-      'Chats are kept for 7 days and unanswered questions are saved anonymously so Tan can improve this assistant.',
-    );
     expect(c.chatOpenLine).toBe('chat is open in the panel');
   });
   it('substitutes the first name everywhere it appears', () => {
@@ -29,7 +26,6 @@ describe('chatCopy: the spec strings, with the owner substituted', () => {
     expect(a.promptText).toBe("ask anything about Alex's work");
     expect(a.asideLabel).toBe("Chat with Alex's assistant");
     expect(a.expectation).toContain("Alex's resume");
-    expect(a.disclosure).toContain('so Alex can improve');
     for (const v of Object.values(a)) expect(String(v)).not.toContain('Tan');
   });
 });

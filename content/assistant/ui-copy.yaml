@@ -1,5 +1,5 @@
 # Text the site and the chat panel show. Placeholders: {{name}} is the owner's first name (from data/*/corpus/profile.md),
-# {{fullName}} the whole name, {{year}} the build year, {{days}} the chat retention and {{maxChars}} the message limit (both from
+# {{fullName}} the whole name, {{year}} the build year, {{maxChars}} the message limit (from
 # the limits in code), {{n}} and {{slug}} a source's number and document. Every key is required; an unknown key is an error.
 
 site:
@@ -23,7 +23,6 @@ ask:
 chat:
   asideLabel: Chat with {{name}}'s assistant
   closeLabel: Close chat
-  disclosure: Chats are kept for {{days}} days and unanswered questions are saved anonymously so {{name}} can improve this assistant.
   empty: Ask anything about {{name}}'s experience, skills or projects.
   inputLabel: Your question
   placeholder: ask anything about {{name}}'s work

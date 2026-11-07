@@ -387,14 +387,14 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
   test('the header pings twice, the arrow nudges three times, the panel moves with --move (stepped)', async ({ page }) => {
     await ready(page);
     await page.evaluate(() => {
-      const w = window as unknown as { __anims: [string, number, string][] };
+      const w = window as unknown as { __anims: [string, number, string, number][] };
       w.__anims = [];
       document.addEventListener(
         'animationstart',
         (e) => {
           const a = (e.target as Element).getAnimations().find((x) => (x as CSSAnimation).animationName === e.animationName);
           const t = a?.effect?.getComputedTiming();
-          w.__anims.push([e.animationName, t?.iterations ?? 0, getComputedStyle(e.target as Element).animationTimingFunction]);
+          w.__anims.push([e.animationName, t?.iterations ?? 0, getComputedStyle(e.target as Element).animationTimingFunction, Number(t?.delay ?? 0)]);
         },
         true,
       );
@@ -402,11 +402,12 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     await askButton(page).click();
     await expect(panel(page)).toBeVisible();
     await settled(page);
-    const anims = await page.evaluate(() => (window as unknown as { __anims: [string, number, string][] }).__anims);
+    const anims = await page.evaluate(() => (window as unknown as { __anims: [string, number, string, number][] }).__anims);
     const by = (name: string) => anims.find((a) => a[0] === name);
     expect(by('chat-in')?.[1]).toBe(1);
     expect(by('chat-in')?.[2]).toMatch(/steps\(6/);
     expect(by('chat-ping')?.[1]).toBe(2);
+    expect(by('chat-ping')?.[3]).toBeGreaterThan(0); // the blinks wait for the slide to finish
     expect(by('ask-nudge')?.[1]).toBe(3);
     expect(by('ask-nudge')?.[2]).toMatch(/steps\(2/);
   });
@@ -564,12 +565,6 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     expect(calls[0]!.message).toBe('line one\n😀 two');
     await expect(input(page)).toHaveValue('');
     await expect(input(page)).toBeFocused();
-  });
-
-  test('the disclosure line and the aside name use the owner', async ({ page }) => {
-    await ready(page);
-    await askButton(page).click();
-    await expect(panel(page)).toContainText('Chats are kept for 7 days and unanswered questions are saved anonymously so Alex can improve this assistant.');
   });
 
   test('the conversation persists across close and reopen (D8) and a close during streaming does not abort the answer (ruling 2)', async ({ page }) => {

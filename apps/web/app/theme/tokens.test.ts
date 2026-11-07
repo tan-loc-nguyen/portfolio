@@ -87,7 +87,7 @@ describe('shared tokens', () => {
     expect(themes.root['--frame']).toBe('40ms');
     expect(themes.root['--move']).toBe('240ms steps(6)');
     expect(themes.root['--blink']).toBe('1s steps(1)');
-    expect(themes.root['--ping']).toBe('80ms steps(1) 2');
+    expect(themes.root['--ping']).toBe('240ms steps(1) 2');
     // Task 8.2: stepped like the rest, every animation of the chat UI uses one of the tokens
     expect(themes.root['--flash']).toBe('480ms steps(4)');
     expect(themes.root['--nudge']).toBe('320ms steps(2) 3');

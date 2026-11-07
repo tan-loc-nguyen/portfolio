@@ -105,7 +105,6 @@ export function ChatBody() {
         tabIndex={0}
         onScroll={onScroll}
       >
-        <p className="chat-small">{c.disclosure}</p>
         {chat.messages.length === 0 && !pending ? <p className="chat-small">{c.emptyChat}</p> : null}
         {/* the conversation was empty when a turn ended without messages (rate limited): its notice and card come first, answers follow */}
         {lastId === undefined ? noticeBlock : null}

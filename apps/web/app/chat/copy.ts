@@ -1,6 +1,6 @@
-// The strings of the ask section and the chat panel (D6, D9, D17, D30). The text is content/assistant/ui-copy.yaml; the
+// The strings of the ask section and the chat panel (D6, D9). The text is content/assistant/ui-copy.yaml; the
 // page uses whoever the profile says, so the owner's first name is a parameter.
-import { LIMITS, fillTemplate } from '@portfolio/shared';
+import { fillTemplate } from '@portfolio/shared';
 import { UI } from '../copy';
 
 export { firstName } from '@portfolio/shared';
@@ -14,8 +14,6 @@ export function chatCopy(first: string) {
     asideLabel: fillTemplate(UI.chat.asideLabel, name),
     /** D6: the expectation line under the chips. */
     expectation: fillTemplate(UI.ask.expectation, name),
-    /** D17 + D30 combined disclosure line, shown in the panel. */
-    disclosure: fillTemplate(UI.chat.disclosure, { name: first, days: LIMITS.retentionDays }),
     /** D9: the dashed placeholder while the panel is open. */
     chatOpenLine: UI.ask.openLine,
     emptyChat: fillTemplate(UI.chat.empty, name),

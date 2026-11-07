@@ -148,7 +148,7 @@ test.describe('motion tokens', () => {
       '--px': '3px',
       '--frame': '40ms',
       '--move': '240ms steps(6)',
-      '--ping': '80ms steps(1) 2',
+      '--ping': '240ms steps(1) 2',
       '--blink': '1000ms steps(1)',
     });
   });

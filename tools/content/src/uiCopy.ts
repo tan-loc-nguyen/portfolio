@@ -30,7 +30,6 @@ export const UiCopySchema = z.strictObject({
   chat: z.strictObject({
     asideLabel: copy(...NAME),
     closeLabel: copy(),
-    disclosure: copy('name', 'days'),
     empty: copy(...NAME),
     inputLabel: copy(),
     placeholder: copy(...NAME),
