@@ -412,6 +412,25 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     expect(by('ask-nudge')?.[2]).toMatch(/steps\(2/);
   });
 
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const width of [1280, 1440]) {
+      test(`the panel header's bottom rule sits on the site header's bottom border (${width}px, ${colorScheme})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.emulateMedia({ colorScheme });
+        await mockChat(page, CITED);
+        await ready(page);
+        await askButton(page).click();
+        await expect(input(page)).toBeEnabled(); // the real panel, not the placeholder
+        await settled(page);
+        const bottoms = await page.evaluate(() => ({
+          site: document.querySelector('body header')!.getBoundingClientRect().bottom,
+          panel: document.querySelector('aside > .chat-header')!.getBoundingClientRect().bottom,
+        }));
+        expect(bottoms.panel).toBe(bottoms.site);
+      });
+    }
+  }
+
   test('reduced motion: nothing animates on the panel, the arrow or the header', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await ready(page);

@@ -17,8 +17,8 @@ export type NavItem = { href: string; label: string };
 export function Header({ name, items, chatEnabled = false }: { name: string; items: NavItem[]; chatEnabled?: boolean }) {
   const label = headerAskLabel(firstName(name));
   return (
-    <header className="sticky top-0 z-10 border-b-2 border-line bg-bg">
-      <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8 md:h-14 md:flex-nowrap">
+    <header className="sticky top-0 z-10 border-b-2 border-line bg-bg md:h-[var(--site-header-h)]">
+      <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-2 px-4 sm:gap-x-4 sm:px-8 md:h-full md:flex-nowrap">
         <span className="site-brand hidden font-heading text-2xl text-fg-strong min-[400px]:inline">
           <span className="text-accent" aria-hidden="true">
             &gt;

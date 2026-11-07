@@ -351,6 +351,15 @@
     border-bottom: 2px dashed var(--fg);
   }
 
+  /* Beside the page the panel header is the site header's height, so the two bottom rules sit on one line. */
+  @media (min-width: 1024px) {
+    .chat-aside > .chat-header {
+      box-sizing: border-box;
+      height: var(--site-header-h);
+      padding-block: 0;
+    }
+  }
+
   .chat-title {
     margin: 0;
     font-family: var(--font-heading);

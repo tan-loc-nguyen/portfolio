@@ -69,6 +69,8 @@
   :root {
     /* Sticky header (3.5rem; 5.5rem on narrow screens, see below) plus breathing room: anchors never hide under it. */
     --header-h: 4.75rem;
+    /* The sticky header from 768px, its 2px bottom rule included; the chat panel header (from 1024px) reads it too, so the two rules line up. */
+    --site-header-h: calc(3.5rem + 2px);
   }
 
   /* Below 768px the header has two rows (brand/ask/toggle, then the links): see sections/Header.tsx. */
