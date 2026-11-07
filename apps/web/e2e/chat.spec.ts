@@ -454,7 +454,7 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await chip(page).click();
     await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
     const sources = panel(page).getByRole('list', { name: 'Sources' }).getByRole('button');
-    await expect(sources).toHaveCount(4);
+    await expect(sources).toHaveCount(1); // the recorded answer cites four passages of one section: one chip
     await expect(sources.first()).toHaveAccessibleName('Source 1: experience-acme');
     await shot(page, 'desktop-answer-citations');
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -466,6 +466,26 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await expect(panel(page)).toBeVisible(); // the panel stays open on desktop
     await shot(page, 'citation-flash');
     await expect(target).not.toHaveAttribute('data-chat-flash', '', { timeout: 4000 });
+  });
+
+  test('one chip per page section: three citations of one section and one of another show two chips, each scrolls to its own section', async ({ page }) => {
+    const text = (t: string): ChatEvent => ({ type: 'text', text: t });
+    const cite = (n: number, slug: string, anchor: string): ChatEvent => ({ type: 'citation', n, slug, anchor, citedText: `Passage ${n}.` });
+    await mockChat(page, frames([text('Alex worked at Acme and built Wishlists.'), cite(1, 'experience-acme', 'experience-acme'), cite(2, 'project-wishlists', 'project-wishlists'), cite(3, 'experience-acme', 'experience-acme'), cite(4, 'experience-acme', 'experience-acme'), done()]));
+    await ready(page);
+    await chip(page).click();
+    await expect(panel(page)).toContainText('Alex worked at Acme');
+    const sources = panel(page).getByRole('list', { name: 'Sources' }).getByRole('button');
+    await expect(sources).toHaveCount(2);
+    await expect(sources.nth(0)).toHaveText('[1]');
+    await expect(sources.nth(0)).toHaveAccessibleName('Source 1: experience-acme');
+    await expect(sources.nth(1)).toHaveText('[2]');
+    await expect(sources.nth(1)).toHaveAccessibleName('Source 2: project-wishlists');
+    await sources.nth(0).click();
+    await expect(page.locator('#experience-acme')).toHaveAttribute('data-chat-flash', '');
+    await sources.nth(1).click();
+    await expect(page.locator('#project-wishlists')).toHaveAttribute('data-chat-flash', '');
+    await expect.poll(async () => page.evaluate(() => Math.round(document.getElementById('project-wishlists')!.getBoundingClientRect().top))).toBeLessThan(200);
   });
 
   test('reduced motion: the flash is a static outline, scrolling is instant', async ({ page }) => {
@@ -577,7 +597,7 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await page.waitForTimeout(1200);
     await askButton(page).click();
     await expect(panel(page)).toContainText('Senior Software Engineer at Acme');
-    await expect(panel(page).getByRole('list', { name: 'Sources' }).getByRole('button')).toHaveCount(4);
+    await expect(panel(page).getByRole('list', { name: 'Sources' }).getByRole('button')).toHaveCount(1); // four citations of one section
     // a cancelled run would leave a cut-off or missing answer and an "unavailable" notice
     await expect(panel(page).locator('.chat-cut, .chat-notice')).toHaveCount(0);
     expect(calls).toHaveLength(1);
