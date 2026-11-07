@@ -24,6 +24,9 @@ describe('chat.css', () => {
   it('text on the --bg2 panel is only --fg-strong or --fg-on-bg2 (plain --fg and --muted fail AA in light), plus --on-accent/--bg on their own fills', () => {
     for (const c of decls('color')) expect(c, c).toMatch(/^(var\(--(fg-strong|fg-on-bg2|on-accent|bg)\)|inherit|ButtonText|GrayText)$/);
   });
+  it('the header ping skips the placeholder and the failed panel', () => {
+    expect(css).toMatch(/:not\(\[data-no-ping\], \[data-chat-placeholder\], \[data-chat-failed\]\) > \.chat-header/);
+  });
   it('reduced motion switches the animations off', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none !important/);
     expect(css).toMatch(/\[data-chat-flash\][\s\S]*outline: 3px solid var\(--fg-strong\)/);

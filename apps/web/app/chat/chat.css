@@ -368,8 +368,8 @@
     color: inherit;
   }
 
-  /* D9: once the slide (6 frames) is done the header blinks the accent twice (--ping). The placeholder never does: the real header will. */
-  .chat-aside[data-state='open']:not([data-no-ping], [data-chat-placeholder]) > .chat-header,
+  /* D9: once the slide (6 frames) is done the header blinks the accent twice (--ping). The placeholder and the failed panel never do. */
+  .chat-aside[data-state='open']:not([data-no-ping], [data-chat-placeholder], [data-chat-failed]) > .chat-header,
   .px-sheet[data-chat-sheet][data-state='open']:not([data-no-ping]) > header {
     animation: chat-ping var(--ping) calc(var(--frame) * 6);
   }

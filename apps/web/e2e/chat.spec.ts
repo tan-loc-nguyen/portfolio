@@ -431,6 +431,57 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     }
   }
 
+  test('the header ping never plays on the placeholder or the failed panel; a cold open pings once, on the real header', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __pings: string[] };
+      w.__pings = [];
+      document.addEventListener(
+        'animationstart',
+        (e) => {
+          if (e.animationName !== 'chat-ping') return;
+          const el = e.target as Element;
+          w.__pings.push(el.closest('[data-chat-placeholder]') ? 'placeholder' : el.closest('[data-chat-failed]') ? 'failed' : 'panel');
+        },
+        true,
+      );
+    });
+    const pings = () => page.evaluate(() => (window as unknown as { __pings: string[] }).__pings);
+    await mockChat(page, CITED);
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    await page.route('**/assets/ChatRoot-*.js', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await ready(page);
+    await chip(page).click();
+    const placeholder = page.locator('[data-chat-placeholder]');
+    await expect(placeholder).toBeVisible();
+    await settled(page);
+    expect(await pings()).toEqual([]); // the placeholder never blinks
+    release();
+    await expect(placeholder).toHaveCount(0);
+    await expect(input(page)).toBeEnabled();
+    await settled(page);
+    expect(await pings()).toEqual(['panel']);
+  });
+
+  test('the failed panel never pings', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __pings: number };
+      w.__pings = 0;
+      document.addEventListener('animationstart', (e) => void (e.animationName === 'chat-ping' && w.__pings++), true);
+    });
+    await mockChat(page, CITED);
+    await page.route('**/assets/ChatRoot-*.js', (route) => route.abort());
+    await ready(page);
+    await chip(page).click();
+    await expect(page.locator('[data-chat-failed]')).toBeVisible();
+    await settled(page);
+    expect(await page.evaluate(() => (window as unknown as { __pings: number }).__pings)).toBe(0);
+    expect(await page.locator('[data-chat-failed] > .chat-header').evaluate((el) => el.getAnimations().length)).toBe(0);
+  });
+
   test('reduced motion: nothing animates on the panel, the arrow or the header', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await ready(page);
