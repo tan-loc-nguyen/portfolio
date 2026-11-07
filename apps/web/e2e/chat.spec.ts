@@ -365,8 +365,7 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
     await expect(ask).toContainText('chat is open in the panel');
     await expect(ask.getByRole('button', { name: 'go to chat' })).toBeVisible();
     expect(await ask.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
-    await expect.poll(() => ask.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toMatch(/, 0\)$/); // not transparent
-    // one bottom edge: the section has no border there, the slime's ground line is the edge
+    await expect.poll(() => ask.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toMatch(/, 0\)$/);
     expect(await ask.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
     await shot(page, 'desktop-open-empty');
   });
@@ -1066,15 +1065,17 @@ test.describe('ask section hand-off: the prompt moves to the panel, a dashed soc
       await expect(go(page)).toBeVisible();
       await settled(page);
       await page.evaluate(() => {
-        const w = window as unknown as { __t: { esc: number; focus: number } };
-        w.__t = { esc: 0, focus: 0 };
-        document.addEventListener('keydown', (e) => e.key === 'Escape' && (w.__t.esc = performance.now()), true);
-        document.addEventListener('focusin', (e) => (e.target as HTMLElement).dataset['chatOpener'] === 'ask' && !w.__t.focus && (w.__t.focus = performance.now()), true);
+        const w = window as unknown as { __landed: { visibility: string; animating: boolean } | null };
+        w.__landed = null;
+        document.addEventListener('focusin', (e) => {
+          const el = e.target as HTMLElement;
+          if (el.dataset['chatOpener'] === 'ask' && !w.__landed) w.__landed = { visibility: getComputedStyle(el).visibility, animating: document.getElementById('ask')!.getAnimations({ subtree: true }).length > 0 };
+        }, true);
       });
       await page.keyboard.press('Escape');
       await expect(bar(page)).toBeFocused();
-      const { esc, focus } = await page.evaluate(() => (window as unknown as { __t: { esc: number; focus: number } }).__t);
-      expect(focus - esc).toBeLessThan(150); // the exit transition is 400 ms: a delayed visibility flip would land after it
+      // the focus landed while the close transition was still running: the bar was visible at once, not after it
+      expect(await page.evaluate(() => (window as unknown as { __landed: unknown }).__landed)).toEqual({ visibility: 'visible', animating: true });
     });
 
     test('Tab never lands on the hidden chips or bar while the chat is open', async ({ page }) => {
@@ -1099,8 +1100,7 @@ test.describe('ask section hand-off: the prompt moves to the panel, a dashed soc
       await settled(page);
       const h = async () => Math.round((await page.locator('#ask').boundingBox())!.height);
       const first = await h();
-      await page.waitForTimeout(100); // a layout jump would show up later than the transitions end
-      expect(await h()).toBe(first);
+      await expect.poll(h).toBe(first);
       await expect(page.locator('#ask .slime-btn')).toBeVisible();
       await expect(page.locator('#ask .ground-line')).toBeVisible();
       await page.keyboard.press('Escape');

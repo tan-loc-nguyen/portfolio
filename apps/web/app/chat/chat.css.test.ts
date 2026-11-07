@@ -16,7 +16,7 @@ describe('chat.css', () => {
     expect(items).toContain('padding-right var(--move)');
     expect(items.length).toBeGreaterThan(10);
     for (const i of items) expect(i, i).toMatch(/^([\w-]+ var\(--move\)|[\w-]+ (calc\(var\(--frame\) \* \d+\)|0s)( steps\((\d+|var\(--chars\))\))?( calc\(var\(--frame\) \* \d+\))?)$/);
-    for (const i of items.filter((x) => !/^(visibility|padding-right)/.test(x))) expect(i, i).toMatch(/steps\(/); // no smooth easing
+    for (const i of items.filter((x) => !/^(visibility|padding-right)/.test(x))) expect(i, i).toMatch(/steps\(/);
   });
   it('no literal durations anywhere (a bare 0s for the instant visibility flip is fine)', () => {
     expect(css).not.toMatch(/\b(?!0s\b)\d+(\.\d+)?m?s\b(?![\w-])/);
@@ -40,7 +40,6 @@ describe('chat.css', () => {
     expect(css).not.toMatch(/\.ask-stage \{[^}]*overflow: hidden/);
     expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.ask\[data-open='true'\] \.ask-prompt \{\s*transform: translateX/);
     expect(css).toMatch(/\.ask\[data-open='true'\] \.ask-prompt \{\s*transform: translateY/);
-    // the base (closed) rules never delay a visibility flip, so the opener is focusable the moment the chat closes
     const base = css.slice(0, css.indexOf(".ask[data-open='true']::before"));
     expect(base.match(/\.ask-(prompt|fold) \{[^}]*visibility/g) ?? []).toEqual([]);
   });

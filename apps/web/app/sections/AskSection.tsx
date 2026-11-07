@@ -8,6 +8,8 @@ import { prefetchProps } from '../chat/prefetch';
 import type { ProfileFm } from '../content/types';
 import { Chip } from '../ui/chip';
 
+const PROMPT_GLYPH = '> ';
+
 /**
  * D6/D9: the ask section right after the hero. STATIC (prerendered, initial chunk) and tiny: it only talks to the
  * open store, so no chat code, zod or dialog library is in the initial JS. The prompt is a <button> that opens the panel
@@ -61,8 +63,8 @@ export function AskSection({ profile, chatEnabled }: { profile: ProfileFm; chatE
             </span>
           </button>
           <div className="ask-open">
-            <p className="ask-open-line" style={{ '--chars': c.chatOpenLine.length + 2 } as CSSProperties}>
-              <span aria-hidden="true">&gt; </span>
+            <p className="ask-open-line" style={{ '--chars': PROMPT_GLYPH.length + c.chatOpenLine.length } as CSSProperties}>
+              <span aria-hidden="true">{PROMPT_GLYPH}</span>
               {c.chatOpenLine}
             </p>
             <button

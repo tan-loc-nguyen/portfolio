@@ -122,11 +122,7 @@
     color: var(--fg-on-bg2);
   }
 
-  /* D9 hand-off: the prompt bar travels to the panel and leaves a dashed empty socket. One stage clips the bar's exit
-     (clip, not hidden: a programmatic focus() can never scroll it); 10px of padding keeps the shadow and the focus ring.
-     All timing is in --frame units (40ms; 0 under reduced motion): open = fold 0-2, bar out 2-6, fill 6-8, text 7-10;
-     close = text 0-2, bar in 2-6, fill 6-8, unfold 8-10. Only the control of the current state is visible (and so focusable):
-     the old ones hide after the exit, the returning ones show at once (the Esc handler focuses the opener right then). */
+  /* D9 hand-off, timed in --frame units: the old controls hide after the exit, the returning ones show at once. */
   .ask-stage {
     overflow: clip;
     margin: -10px;
@@ -209,8 +205,7 @@
     line-height: 1;
   }
 
-  /* The socket: the fill dissolves and the dashed edges appear in the same stepped beat. No bottom edge: the slime's ground
-     line is it (one line, no layout shift: the 2px border is taken out of the padding, the fill layers grow back over it). */
+  /* No bottom edge: the slime's ground line is it; the 2px border comes out of the padding. */
   .ask[data-open]::before,
   .ask[data-open]::after {
     inset: -2px -2px 0;
@@ -245,7 +240,7 @@
     transition: transform calc(var(--frame) * 4) steps(4) calc(var(--frame) * 2), visibility 0s calc(var(--frame) * 6);
   }
 
-  /* >= 1024px the chat is a side panel (the bar leaves to the right); below it is the full-screen sheet (the bar leaves down). */
+  /* The panel is at the right from 1024px (the bar leaves right); below it is a sheet (down). */
   @media (min-width: 1024px) {
     .ask[data-open='true'] .ask-prompt {
       transform: translateX(calc(100% + 20px));
@@ -274,7 +269,7 @@
     transition: visibility 0s calc(var(--frame) * 10);
   }
 
-  /* The arrow nudges toward the panel 3 times (--nudge) once the row is typed, then rests. */
+  /* The arrow nudges 3 times once the row is typed, then rests. */
   .ask[data-open='true'] .ask-go-arrow {
     animation: ask-nudge var(--nudge) calc(var(--frame) * 10);
   }
