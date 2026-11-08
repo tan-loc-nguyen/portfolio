@@ -5,7 +5,7 @@
  },
  "panelOpen": false,
  "panelLeft": null,
- "pageHeight": 2684,
+ "pageHeight": 2664,
  "content": {
   "x": 304,
   "w": 832
@@ -57,7 +57,7 @@
    "x": 304,
    "y": 2580,
    "w": 832,
-   "h": 104
+   "h": 84
   }
  },
  "elements": [

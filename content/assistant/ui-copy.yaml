@@ -6,7 +6,7 @@ site:
   contact: Email is the quickest way to reach {{name}}.
   sayHello: Say hello?
   emptyProfile: The full profile is not published yet. For now, the links above are the best way to get in touch.
-  footer: © {{year}} {{fullName}}. The site code is MIT licensed; the writing, name and art are all rights reserved.
+  footer: © {{year}} {{fullName}}. All rights reserved.
 
 header:
   askLabel: Ask {{name}}'s assistant
