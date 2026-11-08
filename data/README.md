@@ -20,7 +20,7 @@ Edit `data/personal`, never `data/example`. After copying, replace the example t
 | `personal/checks/*.yaml` | warning while writing, required for `pnpm corpus release` | the release gate (`pnpm corpus release <draftId>` runs `pnpm content:check --release`, then the evals with `content/assistant/checks/` + these) |
 | `example/` | yes (committed) | `pnpm test` (`content:check --example`), CI, e2e, the layout fixtures of the game |
 
-Document format and rules: the frontmatter of each `type` is validated by `packages/shared/src/corpus/schema.ts`; look at `data/example/corpus/` for a working set. Eval case format: `tools/content/src/cases.ts` (strict: a misspelt key is an error).
+Document format and rules: the frontmatter of each `type` is validated by `packages/shared/src/corpus/schema.ts`; look at `data/example/corpus/` for a working set. An `experience` document may carry an optional `location` (for example `Sydney, Australia`): the page shows it under the dates and the assistant reads it too. Eval case format: `tools/content/src/cases.ts` (strict: a misspelt key is an error).
 
 How the data is used:
 

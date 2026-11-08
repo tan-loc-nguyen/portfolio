@@ -72,6 +72,7 @@ function factLines(doc: CorpusDoc): string[] {
       return [
         end(`Worked as ${fm.role} at ${fm.company}`),
         end(`The role started in ${fm.start} and ${fm.end === null ? 'is still ongoing (no end date)' : `ended in ${fm.end}`}`),
+        ...(fm.location !== undefined ? [end(`The role was based in ${fm.location}`)] : []),
         sentence('Summary', fm.summary),
       ];
     case 'skills':

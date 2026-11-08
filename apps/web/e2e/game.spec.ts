@@ -628,17 +628,20 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     await shot(page, 'd33-on-senior');
   });
 
-  test('dropping from the left-column date "Jan 2023 – present" lands on "Mar 2019 – Dec 2022"', async ({ page }) => {
+  test('dropping from the left-column date "Jan 2023 – present" lands on the location under it, and from there on "Mar 2019 – Dec 2022"', async ({ page }) => {
     await play(page);
     const list = await platforms(page);
     const jan = list.find((p) => p.label === 'Jan 2023 – present')!;
     const mar = list.find((p) => p.label === 'Mar 2019 – Dec 2022')!;
+    const where = list.filter((p) => p.label === 'Sydney, Australia').sort((a, b) => a.y - b.y)[0]!;
     await page.evaluate((a) => (window as unknown as W).__game!.teleport(a.x, a.y - 33 - 2), jan);
     await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - jan.y) < 1.5; }).toBe(true);
-    await page.keyboard.down('ArrowDown');
-    await page.waitForTimeout(80);
-    await page.keyboard.up('ArrowDown');
-    await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - mar.y) < 1.5; }, { timeout: 8000 }).toBe(true);
+    for (const target of [where, mar]) {
+      await page.keyboard.down('ArrowDown');
+      await page.waitForTimeout(80);
+      await page.keyboard.up('ArrowDown');
+      await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - target.y) < 1.5; }, { timeout: 8000 }).toBe(true);
+    }
   });
 
   test('the rule is generic: removing the divider element removes its platform, adding content or a marked element adds one, opt-outs work', async ({ page }) => {

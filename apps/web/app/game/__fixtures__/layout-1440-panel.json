@@ -179,6 +179,15 @@
    "label": "Jan 2023 – present"
   },
   {
+   "x": 96,
+   "y": 791,
+   "w": 150,
+   "h": 14,
+   "kind": "text",
+   "tag": "p",
+   "label": "Sydney, Australia"
+  },
+  {
    "x": 304,
    "y": 769,
    "w": 58,
@@ -213,6 +222,15 @@
    "kind": "text",
    "tag": "p",
    "label": "Mar 2019 – Dec 2022"
+  },
+  {
+   "x": 96,
+   "y": 972,
+   "w": 150,
+   "h": 14,
+   "kind": "text",
+   "tag": "p",
+   "label": "Sydney, Australia"
   },
   {
    "x": 304,

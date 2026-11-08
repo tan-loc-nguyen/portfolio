@@ -5,6 +5,7 @@ company: Globex
 role: Software Engineer
 start: 2019-03
 end: 2022-12
+location: Sydney, Australia
 anchor: experience-globex
 summary: Built dispatcher tools for a logistics SaaS and made the build pipeline much faster.
 ---

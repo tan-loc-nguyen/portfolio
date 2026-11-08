@@ -155,6 +155,16 @@ describe('validateCorpus', () => {
     ]);
   });
 
+  it('accepts an experience with or without a location, and rejects an empty one', () => {
+    expect(validateCorpus(mutate(alexDocs(), 'experience-acme', { location: 'Sydney, Australia' }))).toEqual({ ok: true });
+    expect(validateCorpus(alexDocs())).toEqual({ ok: true });
+    for (const location of ['', '   ']) {
+      expect(errorsOf(mutate(alexDocs(), 'experience-acme', { location }))).toEqual([
+        expect.objectContaining({ slug: 'experience-acme', message: expect.stringContaining('location') }),
+      ]);
+    }
+  });
+
   it('rejects malformed months', () => {
     const errors = errorsOf(mutate(alexDocs(), 'experience-acme', { start: '2023-13' }));
     expect(errors[0]?.message).toContain('YYYY-MM');

@@ -41,6 +41,7 @@ const experienceSchema = z
     role: text,
     start: month,
     end: month.nullable(),
+    location: text.optional(),
     anchor,
     summary: text,
   })

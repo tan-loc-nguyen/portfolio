@@ -5,6 +5,7 @@ company: Acme
 role: Senior Software Engineer
 start: 2023-01
 end: null
+location: Sydney, Australia
 anchor: experience-acme
 summary: Led the Wishlists migration and owns the shopper-facing saved-items features at a retail marketplace.
 ---

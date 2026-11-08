@@ -12,7 +12,10 @@ export function Experience({ items }: { items: ExperienceFm[] }) {
         {items.map((job) => (
           <li key={job.anchor}>
             <article id={job.anchor} className="grid gap-1 md:grid-cols-[11rem_1fr] md:gap-x-8">
-              <p className="m-0 text-sm text-muted md:pt-2">{formatDateRange(job.start, job.end)}</p>
+              <div className="text-sm text-muted md:pt-2">
+                <p className="m-0">{formatDateRange(job.start, job.end)}</p>
+                {job.location !== undefined && <p className="m-0">{job.location}</p>}
+              </div>
               <div>
                 <h3 className="text-3xl sm:text-4xl">{job.company}</h3>
                 <p className="m-0 mt-1 font-bold text-fg-strong">{job.role}</p>

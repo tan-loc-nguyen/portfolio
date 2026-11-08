@@ -27,6 +27,15 @@ test.describe('prerendered HTML, JavaScript off (D22)', () => {
     expect(ids).toEqual(['experience-acme', 'experience-globex', 'project-wishlists']);
     await expect(page.getByText('Jan 2023 – present')).toBeVisible();
     await expect(page.getByText('Mar 2019 – Dec 2022')).toBeVisible();
+    // the location is its own line directly under the date
+    for (const id of ['experience-acme', 'experience-globex']) {
+      const date = page.locator(`#${id} p`).first();
+      const location = page.locator(`#${id} p`).nth(1);
+      await expect(location).toHaveText('Sydney, Australia');
+      const [d, l] = await Promise.all([date.boundingBox(), location.boundingBox()]);
+      expect(l!.y).toBeGreaterThanOrEqual(d!.y + d!.height - 1);
+      expect(Math.abs(l!.x - d!.x)).toBeLessThan(1);
+    }
   });
 
   test('the nav anchors scroll natively and stop below the sticky header', async ({ page }) => {

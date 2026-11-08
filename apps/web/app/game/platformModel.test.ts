@@ -55,12 +55,16 @@ describe.each(LAYOUTS)('$name', ({ layout }) => {
     expect(r.body.x).toBeGreaterThan(acme.x + acme.w - SLIME.w); // it really walked off the edge
   });
 
-  it('dropping from the left-column date "Jan 2023 – present" lands on "Mar 2019 – Dec 2022", not on the right column', () => {
+  it('dropping from the left-column date "Jan 2023 – present" lands on the location under it, then on "Mar 2019 – Dec 2022", not on the right column', () => {
     const jan = find(w, 'Jan 2023 – present');
+    const where = w.platforms.filter((p) => p.label === 'Sydney, Australia').sort((a, b) => a.y - b.y)[0]!;
     const mar = find(w, 'Mar 2019 – Dec 2022');
-    const r = settle(w, standingOn(jan, jan.x), { ...IDLE_INPUT, down: true });
-    expect(r.left).toBe(true);
-    expect(r.body.y + SLIME.h).toBe(mar.y);
+    const first = settle(w, standingOn(jan, jan.x), { ...IDLE_INPUT, down: true });
+    expect(first.left).toBe(true);
+    expect(first.body.y + SLIME.h).toBe(where.y);
+    const second = settle(w, standingOn(where, where.x), { ...IDLE_INPUT, down: true });
+    expect(second.left).toBe(true);
+    expect(second.body.y + SLIME.h).toBe(mar.y);
   });
 
   it('the idle slime button is NOT a platform; the run starts where its sprite is: its x, feet on its bottom edge, on the ask ground line', () => {
