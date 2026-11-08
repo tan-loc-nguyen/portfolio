@@ -537,16 +537,16 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(list.some((p) => p.tag === 'a' && p.label === 'GitHub')).toBe(true);
     expect(list.some((p) => p.tag === 'button' && p.label.startsWith('What did'))).toBe(true);
     expect(list.some((p) => p.tag === 'li' && p.label === 'TypeScript' && p.kind === 'box')).toBe(true);
-    // a link styled as a pixel button paints its box with ::before/::after: the platform is that box, its top is the button's top (D7)
-    const email = list.find((p) => p.tag === 'a' && p.label === 'alex@example.com')!;
-    expect(email, 'the Contact email button').toBeDefined();
-    const emailBox = await page.locator('#contact a', { hasText: 'alex@example.com' }).evaluate((e) => {
+    // the Contact "Say hello?" button is a platform at its own box
+    const hello = list.find((p) => p.tag === 'button' && p.label.includes('Say hello?'))!;
+    expect(hello, 'the Contact "Say hello?" button').toBeDefined();
+    const helloBox = await page.locator('#contact button', { hasText: 'Say hello?' }).evaluate((e) => {
       const r = e.getBoundingClientRect();
       return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height };
     });
-    expect(Math.abs(email.y - emailBox.y)).toBeLessThanOrEqual(2);
-    expect(Math.abs(email.w - emailBox.w)).toBeLessThanOrEqual(2);
-    expect(email.kind).toBe('box');
+    expect(Math.abs(hello.y - helloBox.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(hello.w - helloBox.w)).toBeLessThanOrEqual(2);
+    expect(list.some((p) => p.tag === 'a' && p.label === 'Email')).toBe(true);
     // header, nav, the footer, the chat panel and the game's own UI are not
     expect(list.filter((p) => /^(Switch to|Ask .*assistant|©|Skip to content)/.test(p.label))).toEqual([]);
     const footerTop = await page.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().top + scrollY);

@@ -6,8 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 //  - the skip link is the first stop, and the nav also has "contact";
 //  - the header has the theme toggle and then the compact ask button (Task 8.2) AFTER the nav links (the header is a nav,
 //    then the actions, the ask button right-most);
-//  - the fictional project has two links (live project, source code); the contact section has the email button, GitHub,
-//    LinkedIn and the resume (the plan only says "contact links").
+//  - the fictional project has two links (live project, source code); the contact section has the "Say hello?" button, then
+//    GitHub, LinkedIn and Email (the plan only says "contact links"; the resume is in the hero only).
 const ORDER = [
   'Skip to content',
   'experience',
@@ -27,10 +27,10 @@ const ORDER = [
   'Start the slime game (keyboard required)',
   /^Live project/,
   /^Source code/,
-  /^alex@/,
+  /Say hello\?$/,
   'GitHub',
   'LinkedIn',
-  'Resume (PDF)',
+  'Email',
 ];
 
 type Stop = { name: string; tag: string; outlineStyle: string; outlineWidth: number; clipped: string[]; visible: boolean; inert: boolean; hiddenAncestor: boolean };
@@ -99,14 +99,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('Shift+Tab walks the same stops back', async ({ page }) => {
       await page.goto('/');
       await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible();
-      await page.getByRole('link', { name: 'Resume (PDF)' }).last().focus();
+      await page.locator('#contact').getByRole('link', { name: 'Email' }).focus();
       const back: string[] = [];
       for (let i = 0; i < 6; i++) {
         await page.keyboard.press('Shift+Tab');
         back.push((await stopInfo(page)).name);
       }
       expect(back.slice(0, 2)).toEqual(['LinkedIn', 'GitHub']);
-      expect(back[2]).toMatch(/^alex@/);
+      expect(back[2]).toMatch(/Say hello\?$/);
       expect(back[3]).toMatch(/^Source code/);
       expect(back[4]).toMatch(/^Live project/);
       expect(back[5]).toBe('Start the slime game (keyboard required)');

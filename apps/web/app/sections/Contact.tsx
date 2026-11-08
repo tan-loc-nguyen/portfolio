@@ -1,8 +1,8 @@
 import type { ProfileFm } from '../content/types';
 import { contactLine } from '../copy';
-import { Button } from '../ui/button';
 import { TextLink } from './ExternalLink';
 import { GroundLine } from '../ui/ground-line';
+import { SayHello } from './SayHello';
 import { SectionHeading } from './SectionHeading';
 
 export function Contact({ profile }: { profile: ProfileFm }) {
@@ -13,11 +13,9 @@ export function Contact({ profile }: { profile: ProfileFm }) {
       <SectionHeading id="contact-title">contact</SectionHeading>
       <p className="mt-10 max-w-[52ch]">{contactLine(first)}</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}
-      <p className="m-0 mt-6">
-        <Button href={`mailto:${profile.email}`} variant="primary" className="break-all">
-          {profile.email}
-        </Button>
-      </p>
+      <div className="mt-6">
+        <SayHello email={profile.email} first={first} />
+      </div>
       <ul className="m-0 mt-6 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
         <li>
           <TextLink href={profile.links.github} external>
@@ -30,7 +28,7 @@ export function Contact({ profile }: { profile: ProfileFm }) {
           </TextLink>
         </li>
         <li>
-          <TextLink href="/resume.pdf">Resume<span className="sr-only"> (PDF)</span></TextLink>
+          <TextLink href={`mailto:${profile.email}`}>Email</TextLink>
         </li>
       </ul>
     </section>

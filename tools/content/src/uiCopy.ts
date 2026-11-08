@@ -13,6 +13,7 @@ const NAME = ['name'];
 export const UiCopySchema = z.strictObject({
   site: z.strictObject({
     contact: copy(...NAME),
+    sayHello: copy(),
     emptyProfile: copy(),
     footer: copy('year', 'fullName'),
   }),

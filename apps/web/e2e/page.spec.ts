@@ -233,7 +233,7 @@ test.describe('sticky header (WCAG 2.4.11)', () => {
     await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
     const headerBottom = (await page.locator('header').boundingBox())!.height;
     await page.keyboard.press('End');
-    await page.locator('#contact').getByRole('link', { name: /@example\.com$/ }).focus();
+    await page.locator('#contact').getByRole('link', { name: 'Email' }).focus();
     for (let i = 0; i < 4; i++) {
       await page.keyboard.press('Shift+Tab');
       await page.waitForTimeout(400); // smooth scroll, if the focus scroll animates
