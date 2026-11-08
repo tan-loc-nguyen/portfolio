@@ -4,10 +4,7 @@ import { createCopier, statusText, type CopyStatus } from './contactCopy';
 
 const GLYPH = '> ';
 
-/**
- * Contact: an idle "> Say hello?" prompt. The first activation types the address out and copies it (in the click, so
- * the browser allows it). The address is not in the idle HTML at all; the Email link next to this is the no-JS fallback.
- */
+/** Idle "> Say hello?" prompt; the first click types the address out and copies it (the Email link is the no-JS fallback). */
 export function SayHello({ email, first }: { email: string; first: string }) {
   const c = handoffCopy(first);
   const [revealed, setRevealed] = useState(false);
@@ -49,7 +46,7 @@ export function SayHello({ email, first }: { email: string; first: string }) {
             <span ref={addressRef}>{email}</span>
           </p>
           <button ref={copyRef} type="button" className="say-copy" data-state={status === 'copied' ? 'copied' : 'ready'} onClick={copy}>
-            {status === 'copied' ? c.copied : c.copy}
+            {status === 'copied' ? UI.site.copied : UI.site.copy}
           </button>
         </div>
       ) : (

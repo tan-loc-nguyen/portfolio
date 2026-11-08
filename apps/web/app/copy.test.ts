@@ -8,6 +8,7 @@ describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
     expect(headerAskLabel('Alex')).toBe("Ask Alex's assistant");
     expect(contactLine('Alex')).toBe('Email is the quickest way to reach Alex.');
     expect(UI.site.sayHello).toBe('Say hello?');
+    expect([UI.site.copy, UI.site.copied]).toEqual(['copy', 'copied']);
     expect(footerLine('Alex Example', 2026)).toBe('© 2026 Alex Example. All rights reserved.');
   });
 

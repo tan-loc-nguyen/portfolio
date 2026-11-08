@@ -14,6 +14,8 @@ export const UiCopySchema = z.strictObject({
   site: z.strictObject({
     contact: copy(...NAME),
     sayHello: copy(),
+    copy: copy(),
+    copied: copy(),
     emptyProfile: copy(),
     footer: copy('year', 'fullName'),
   }),

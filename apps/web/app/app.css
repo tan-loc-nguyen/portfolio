@@ -209,9 +209,22 @@
     color: var(--fg-strong);
   }
 
+  .say-hello:focus-visible {
+    background: var(--fg-strong);
+    color: var(--bg);
+  }
+
+  .say-hello:focus-visible .say-glyph {
+    color: inherit;
+  }
+
+  .say-hello:focus-visible .cursor {
+    background: var(--bg);
+  }
+
   @media (hover: hover) {
-    .say-hello:hover,
-    .say-copy:hover {
+    .say-copy:hover,
+    .say-hello:hover {
       background: var(--fg-strong);
       color: var(--bg);
     }

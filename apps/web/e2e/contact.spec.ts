@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const EMAIL = 'alex@example.com';
 const section = (page: Page) => page.locator('#contact');
 const sayHello = (page: Page) => section(page).getByRole('button', { name: 'Say hello?' });
-const copyButton = (page: Page) => section(page).getByRole('button', { name: /^(copy email|Email address copied\.)$/ });
+const copyButton = (page: Page) => section(page).getByRole('button', { name: /^(copy|copied)$/ });
 const liveRegion = (page: Page) => section(page).getByRole('status');
 
 async function ready(page: Page) {
@@ -25,26 +25,26 @@ test.describe('contact: Say hello?', () => {
     await expect(section(page).getByRole('link', { name: 'Email' })).toHaveAttribute('href', `mailto:${EMAIL}`);
   });
 
-  test('click: the address is shown and copied, focus moves to the copy control, the live region says so, then it settles to "copy email"', async ({ page }) => {
+  test('click: the address is shown and copied, focus moves to the copy control, the live region says so, then it settles to "copy"', async ({ page }) => {
     await ready(page);
     await sayHello(page).click();
     await expect(section(page).getByText(EMAIL)).toBeVisible();
     await expect(sayHello(page)).toHaveCount(0);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EMAIL);
     await expect(copyButton(page)).toBeFocused();
-    await expect(copyButton(page)).toHaveText('Email address copied.');
+    await expect(copyButton(page)).toHaveText('copied');
     await expect(liveRegion(page)).toHaveText('Email address copied.');
-    await expect(copyButton(page)).toHaveText('copy email'); // after about 2 s
+    await expect(copyButton(page)).toHaveText('copy'); // after about 2 s
     await expect(liveRegion(page)).toHaveText('');
   });
 
-  test('"copy email" copies again', async ({ page }) => {
+  test('"copy" copies again', async ({ page }) => {
     await ready(page);
     await sayHello(page).click();
-    await expect(copyButton(page)).toHaveText('copy email');
+    await expect(copyButton(page)).toHaveText('copy');
     await page.evaluate(() => navigator.clipboard.writeText('something else'));
     await copyButton(page).click();
-    await expect(copyButton(page)).toHaveText('Email address copied.');
+    await expect(copyButton(page)).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EMAIL);
   });
 
@@ -77,9 +77,9 @@ test.describe('contact: Say hello?', () => {
       await sayHello(page).click();
       await expect(section(page).getByText(EMAIL)).toBeVisible();
       await expect(section(page).getByText('The address is selected')).toHaveCount(2); // the note and the live region
-      await expect(copyButton(page)).toHaveText('copy email');
+      await expect(copyButton(page)).toHaveText('copy');
       await expect(copyButton(page)).toBeFocused();
-      await expect(section(page).getByText('Email address copied.')).toHaveCount(0);
+      await expect(section(page).getByText(/copied/)).toHaveCount(0);
       expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(EMAIL);
     });
   }
@@ -88,10 +88,41 @@ test.describe('contact: Say hello?', () => {
     await ready(page);
     await sayHello(page).click();
     const line = section(page).locator('.say-line');
-    expect(await line.evaluate((e) => getComputedStyle(e).animationName)).toBe('say-type');
+    // a real stepped animation: a duration, a steps() timing and a stepped (not discrete) clip-path from/to
+    const anim = () =>
+      line.evaluate((e) => {
+        const cs = getComputedStyle(e);
+        return { name: cs.animationName, duration: parseFloat(cs.animationDuration), timing: cs.animationTimingFunction, count: e.getAnimations().length };
+      });
+    const running = await anim();
+    expect(running.name).toBe('say-type');
+    expect(running.duration).toBeGreaterThan(0);
+    expect(running.timing).toMatch(/^steps\(\d+/);
     expect(await line.evaluate((e) => getComputedStyle(e).userSelect)).not.toBe('none');
+    // halfway through, part of the line is clipped (a discrete flip would be all-or-nothing and fail here)
+    const halfway = await line.evaluate((e) => {
+      const a = e.getAnimations()[0]!;
+      a.pause();
+      a.currentTime = parseFloat(getComputedStyle(e).animationDuration) * 500;
+      return getComputedStyle(e).clipPath;
+    });
+    const hidden = Number(/inset\(\S+ ([\d.]+)%/.exec(halfway)?.[1]);
+    expect(hidden, halfway).toBeGreaterThan(0);
+    expect(hidden, halfway).toBeLessThan(100);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    expect(await line.evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+    const reduced = await anim();
+    expect(reduced.name).toBe('none');
+    expect(reduced.count).toBe(0);
+  });
+
+  test('375px: the "copied" tag stays on one line', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await ready(page);
+    await sayHello(page).click();
+    const tag = copyButton(page);
+    await expect(tag).toHaveText('copied');
+    const lineHeight = await tag.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.6);
+    expect((await tag.boundingBox())!.height).toBeLessThan(lineHeight * 1.6);
   });
 
   test('the line does not change height when the address appears', async ({ page }) => {
@@ -123,10 +154,10 @@ test.describe('contact: Say hello?', () => {
       };
       expect(await scan()).toEqual([]);
       await sayHello(page).click();
-      await expect(copyButton(page)).toHaveText('copy email'); // past the typing and the copied tag
+      await expect(copyButton(page)).toHaveText('copy'); // past the typing and the copied tag
       expect(await scan()).toEqual([]);
       await copyButton(page).click();
-      await expect(copyButton(page)).toHaveText('Email address copied.');
+      await expect(copyButton(page)).toHaveText('copied');
       expect(await scan()).toEqual([]);
     });
   }
