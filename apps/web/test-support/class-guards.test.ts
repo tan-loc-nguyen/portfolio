@@ -37,7 +37,6 @@ export function lineBorders(classList: string): string[] {
 // 3.05:1 on --bg but about 2.7:1 on --bg2). Add a file here only with a reason.
 const LINE_BORDER_EXCEPTIONS: Record<string, string> = {
   'app/sections/Header.tsx': 'decorative rule under the sticky header',
-  'app/sections/ChipList.tsx': 'non-interactive skill/tech tags (D7: no pixel corners, nothing to press)',
 };
 
 describe('class guards (detectors)', () => {

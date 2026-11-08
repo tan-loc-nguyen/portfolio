@@ -89,12 +89,17 @@ test.describe('structure and semantics', () => {
     for (const [href, rel] of external) expect(rel, String(href)).toMatch(/noopener[^"]*noreferrer|noreferrer[^"]*noopener/);
   });
 
-  test('pixel corners only on things you can press (D7)', async ({ page }) => {
+  test('pixel corners on things you can press (D7) and on the skill/tech tags, which stay plain list items', async ({ page }) => {
     await page.goto('/');
-    expect(await page.locator('.px-corners:not(a):not(button)').count()).toBe(0);
+    expect(await page.locator('.px-corners:not(a):not(button):not(li.px-tag)').count()).toBe(0);
     expect(await page.locator('.px-corners').count()).toBeGreaterThan(1); // the toggle and the email button
-    // chips and headings are plain
-    const clip = await page.locator('main li').evaluateAll((els) => els.map((e) => getComputedStyle(e, '::before').clipPath));
+    const tags = page.locator('li.px-tag');
+    expect(await tags.count()).toBeGreaterThan(0);
+    // the tags have the stepped corner but nothing to press: no tab stop, default cursor
+    const tagState = await tags.evaluateAll((els) => els.map((e) => [getComputedStyle(e, '::before').clipPath, getComputedStyle(e).cursor, e.getAttribute('tabindex')]));
+    expect(tagState.every(([clip, cursor, tab]) => clip !== 'none' && cursor === 'auto' && tab === null)).toBe(true);
+    // other list items (experience) are plain
+    const clip = await page.locator('main li:not(.px-tag)').evaluateAll((els) => els.map((e) => getComputedStyle(e, '::before').clipPath));
     expect(clip.every((c) => c === 'none')).toBe(true);
   });
 

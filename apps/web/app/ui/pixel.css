@@ -194,6 +194,16 @@
     cursor: not-allowed;
   }
 
+  /* ---- Tag: the skill/tech label. Not interactive (no hover, focus or cursor): only the corner look of the chip, at a
+     1px border with a 1px notch. The padding grows by the border width, so the box is the size of a plain 1px border. ---- */
+  .px-tag {
+    --bw: 1px;
+    --px: 1px;
+    --px-fill: var(--bg);
+    --px-border: var(--line);
+    padding: calc(0.125rem + var(--bw)) calc(0.625rem + var(--bw));
+  }
+
   /* ---- Field (input / textarea): the wrapper carries corners and border, the control inside takes the focus ---- */
   .px-field {
     --bw: 2px;
@@ -360,6 +370,11 @@
       border: 2px solid ButtonText;
       background: ButtonFace;
       color: ButtonText;
+    }
+
+    .px-tag {
+      border: 1px solid CanvasText;
+      padding: 0.125rem 0.625rem;
     }
 
     /* primary = a heavier border (3px). A Highlight fill is not an option: the UA draws a Canvas backplate behind the

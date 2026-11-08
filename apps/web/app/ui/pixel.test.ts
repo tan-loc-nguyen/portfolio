@@ -82,7 +82,8 @@ describe.each(['light', 'dark'] as const)('%s: control colours (WCAG 1.4.3 text 
     for (const [name, s] of Object.entries(states)) {
       expect(['var(--fg)', 'var(--fg-strong)', 'var(--muted)'], name).toContain(s['--px-border']);
     }
-    expect(CSS).not.toMatch(/var\(--line\)/);
+    // --line is for the non-interactive .px-tag only
+    expect(CSS.replace(/\.px-tag\s*\{[^{}]*\}/, '')).not.toMatch(/var\(--line\)/);
   });
 
   it('shadow is the border colour and one --px offset (D7); only the primary and default buttons have one', () => {
@@ -134,6 +135,34 @@ describe('forced colors (Windows High Contrast, WCAG 1.4.11)', () => {
 
   it('uses system colour keywords only (no hex, no colour functions)', () => {
     expect(FORCED).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(|var\(--/);
+  });
+});
+
+describe('tag (the non-interactive skill/tech label)', () => {
+  const tag = rule('.px-tag');
+
+  it('is the chip corner at a 1px border: the notch is one pixel, the fill sits inside the border', () => {
+    expect(tag['--bw']).toBe('1px');
+    expect(tag['--px']).toBe('1px');
+    expect(tag['--px-fill']).toBe('var(--bg)');
+  });
+
+  it('keeps the box size of a plain 1px border and 0.125rem / 0.625rem padding (no layout shift)', () => {
+    expect(tag['padding']).toBe('calc(0.125rem + var(--bw)) calc(0.625rem + var(--bw))');
+  });
+
+  it('has nothing to press: no hover, focus, active or cursor rule', () => {
+    expect(CSS).not.toMatch(/\.px-tag[^{}]*:(hover|active|focus)/);
+    expect(tag['cursor']).toBeUndefined();
+  });
+
+  it.each(['light', 'dark'] as const)('%s: its --line border is at least 3:1 on --bg (a boundary, as before)', (theme) => {
+    const m = themes[theme];
+    expect(contrastRatio(colour(theme, tag['--px-border'], '--px-border'), resolve(m, '--bg'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('forced colors: a real 1px system-colour border and the original padding', () => {
+    expect(FORCED).toMatch(/\.px-tag\s*\{[^{}]*border:\s*1px solid CanvasText[^{}]*padding:\s*0\.125rem 0\.625rem/);
   });
 });
 
