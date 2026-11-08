@@ -9,7 +9,9 @@
   },
   "scripts": {
     "pretest": "node --import tsx tools/content/src/cli.ts build",
-    "test": "pnpm env:check --template-only && pnpm content:check --example && pnpm -r --if-present test",
+    "test": "pnpm env:check --template-only && pnpm content:check --example && pnpm icons:check && pnpm -r --if-present test",
+    "icons": "pnpm --filter @portfolio/web icons",
+    "icons:check": "pnpm --filter @portfolio/web icons:check",
     "prelint": "node --import tsx tools/content/src/cli.ts build",
     "lint": "eslint .",
     "pretypecheck": "node --import tsx tools/content/src/cli.ts build",

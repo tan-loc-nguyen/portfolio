@@ -22,7 +22,9 @@
     "pregame:measure:check": "node --import tsx ../../tools/content/src/cli.ts build",
     "game:measure:check": "node scripts/game-measure.ts --check",
     "pregame:report": "node --import tsx ../../tools/content/src/cli.ts build",
-    "game:report": "node scripts/game-report.ts"
+    "game:report": "node scripts/game-report.ts",
+    "icons": "node scripts/icons.ts",
+    "icons:check": "node scripts/icons.ts --check"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
@@ -32,6 +34,7 @@
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "pixelarticons": "2.4.2",
     "tailwindcss": "4.3.5",
     "vite": "8.3.8",
     "vitest": "5.1.0"

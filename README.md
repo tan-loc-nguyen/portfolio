@@ -90,6 +90,7 @@ CORPUS_SOURCE=example pnpm -F @portfolio/web build           # prerendered site 
 pnpm -F @portfolio/web preview                               # serve that build
 pnpm -F @portfolio/web size                                  # gzipped initial JS of index.html vs the 130 KB budget (after a build)
 pnpm -F @portfolio/web game:measure                          # regenerate the game's layout fixtures from the built example page (game:measure:check: fail when stale)
+pnpm icons                                                   # regenerate apps/web/public/icons.svg (the icon sprite) from app/ui/icons/icons.config.ts (icons:check: fail when stale; `pnpm test` runs it)
 pnpm -F @portfolio/web game:report [--strict]                # the game's gap report (below)
 pnpm exec playwright install chromium                        # once (from apps/web, or `pnpm -F @portfolio/web exec ...`)
 pnpm e2e                                                     # builds with CORPUS_SOURCE=example, serves it, runs Playwright + axe
