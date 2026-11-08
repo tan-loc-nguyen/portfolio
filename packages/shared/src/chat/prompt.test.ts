@@ -240,10 +240,13 @@ describe('buildMessagesRequest: shape', () => {
 
   it('puts the experience location in the citable data, so "where did Alex work at Acme" can be answered', () => {
     const acme = documentBlocks(build()).find((b) => b.title === 'experience-acme') as { source: { data: string } };
-    expect(acme.source.data).toContain('The role was based in Sydney, Australia.');
+    expect(acme.source.data).toContain('Location of the role: Sydney, Australia.');
     const without = docs.map((d) => (d.slug === 'experience-acme' ? { ...d, frontmatter: { ...d.frontmatter, location: undefined } } : d)) as CorpusDoc[];
     const bare = documentBlocks(build({ docs: without })).find((b) => b.title === 'experience-acme') as { source: { data: string } };
-    expect(bare.source.data).not.toContain('based in');
+    expect(bare.source.data).not.toContain('Location of the role');
+    const remote = docs.map((d) => (d.slug === 'experience-acme' ? { ...d, frontmatter: { ...d.frontmatter, location: 'Remote' } } : d)) as CorpusDoc[];
+    const r = documentBlocks(build({ docs: remote })).find((b) => b.title === 'experience-acme') as { source: { data: string } };
+    expect(r.source.data).toContain('Location of the role: Remote.');
   });
 
   it('the fact lines are whole sentences (Citations chunks plain text by sentence)', () => {

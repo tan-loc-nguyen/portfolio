@@ -637,8 +637,10 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     await page.evaluate((a) => (window as unknown as W).__game!.teleport(a.x, a.y - 33 - 2), jan);
     await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - jan.y) < 1.5; }).toBe(true);
     for (const target of [where, mar]) {
+      const from = (await snap(page)).y;
       await page.keyboard.down('ArrowDown');
-      await page.waitForTimeout(80);
+      // hold until the slime has left its platform, then release
+      await expect.poll(async () => { const s = await snap(page); return !s.onGround || s.y > from + 1; }, { timeout: 8000 }).toBe(true);
       await page.keyboard.up('ArrowDown');
       await expect.poll(async () => { const s = await snap(page); return s.onGround && Math.abs(s.y + 33 - target.y) < 1.5; }, { timeout: 8000 }).toBe(true);
     }

@@ -194,8 +194,7 @@
     cursor: not-allowed;
   }
 
-  /* ---- Tag: the skill/tech label. Not interactive (no hover, focus or cursor): only the corner look of the chip, at a
-     1px border with a 1px notch. The padding grows by the border width, so the box is the size of a plain 1px border. ---- */
+  /* Tag: non-interactive skill/tech label, the chip corner at a 1px border; padding grows by --bw so the box size is unchanged. */
   .px-tag {
     --bw: 1px;
     --px: 1px;

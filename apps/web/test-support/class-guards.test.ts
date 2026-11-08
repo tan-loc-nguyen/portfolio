@@ -33,8 +33,7 @@ export function lineBorders(classList: string): string[] {
   return tokens(classList).filter((c) => /(^|:)(border|divide|ring|outline)(-[a-z]+)?-line(\/\d+)?$/.test(c));
 }
 
-// Decorative rules and non-interactive tags only (WCAG 1.4.11 needs 3:1 for the boundary of CONTROLS; --line is
-// 3.05:1 on --bg but about 2.7:1 on --bg2). Add a file here only with a reason.
+// Decorative rules only (--line is 3.05:1 on --bg but about 2.7:1 on --bg2). Add a file here only with a reason.
 const LINE_BORDER_EXCEPTIONS: Record<string, string> = {
   'app/sections/Header.tsx': 'decorative rule under the sticky header',
 };

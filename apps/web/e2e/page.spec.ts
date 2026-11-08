@@ -38,6 +38,23 @@ test.describe('prerendered HTML, JavaScript off (D22)', () => {
     }
   });
 
+  test('a long location wraps inside the date column: no overlap with the title, no horizontal overflow', async ({ page }) => {
+    const long = 'Auckland, New Zealand (remote) and Wellington, New Zealand (hybrid, two days a week)';
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/');
+      await page.locator('#experience-acme p').nth(1).evaluate((el, text) => { el.textContent = text; }, long);
+      const date = await page.locator('#experience-acme p').first().boundingBox();
+      const location = await page.locator('#experience-acme p').nth(1).boundingBox();
+      const title = await page.locator('#experience-acme h3').boundingBox();
+      // beside the title (desktop) the location stays left of it; above it (mobile) the location ends above it
+      if (width >= 768) expect(location!.x + location!.width).toBeLessThanOrEqual(title!.x);
+      else expect(location!.y + location!.height).toBeLessThanOrEqual(title!.y + 1);
+      expect(location!.y).toBeGreaterThanOrEqual(date!.y + date!.height - 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    }
+  });
+
   test('the nav anchors scroll natively and stop below the sticky header', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Page sections' });
