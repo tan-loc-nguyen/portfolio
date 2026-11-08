@@ -7,23 +7,22 @@ groups:
       - TypeScript
       - JavaScript
       - SQL
-      - Python (scripting only)
-  - name: Frontend
+      - Python
+  - name: Frameworks and platforms
     items:
       - React
-      - React Router
-      - CSS and accessibility basics
-      - Vitest and Playwright
-  - name: Backend and data
-    items:
       - Node.js
       - PostgreSQL
       - Redis
-      - REST API design
-  - name: Infrastructure
-    items:
       - Docker
-      - AWS (ECS, RDS)
+      - AWS ECS
+  - name: Practices and tools
+    items:
+      - React Router
+      - CSS and accessibility basics
+      - Vitest and Playwright
+      - REST API design
+      - AWS RDS
       - Terraform
       - GitHub Actions
 ---

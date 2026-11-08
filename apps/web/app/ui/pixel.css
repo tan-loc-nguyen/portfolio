@@ -203,6 +203,16 @@
     padding: calc(0.125rem + var(--bw)) calc(0.625rem + var(--bw));
   }
 
+  /* Tag of a group that has icons: 24px icon, 4px above and below (the border included), 8px gap. Every tag of the group
+     gets the same 32px, so wrapped rows line up and a tag without an icon keeps its text centred. */
+  .px-tag-icon {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding-block: 0.25rem;
+  }
+
   /* ---- Field (input / textarea): the wrapper carries corners and border, the control inside takes the focus ---- */
   .px-field {
     --bw: 2px;
@@ -374,6 +384,11 @@
     .px-tag {
       border: 1px solid CanvasText;
       padding: 0.125rem 0.625rem;
+    }
+
+    /* the real border takes the pixel the pseudo-element border had */
+    .px-tag-icon {
+      padding-block: calc(0.25rem - 1px);
     }
 
     /* primary = a heavier border (3px). A Highlight fill is not an option: the UA draws a Canvas backplate behind the

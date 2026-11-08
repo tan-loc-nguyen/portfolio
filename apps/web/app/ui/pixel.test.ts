@@ -166,6 +166,24 @@ describe('tag (the non-interactive skill/tech label)', () => {
   });
 });
 
+describe('tag with an icon', () => {
+  const icon = rule('.px-tag-icon');
+
+  it('is a 32px flex row: 24px icon, 4px above and below, 8px gap, items centred', () => {
+    expect(icon).toMatchObject({ display: 'flex', 'align-items': 'center', gap: '0.5rem', 'min-height': '2rem', 'padding-block': '0.25rem' });
+  });
+  it('comes after .px-tag, so its block padding wins over the shorthand', () => {
+    expect(CSS.indexOf('.px-tag-icon {')).toBeGreaterThan(CSS.indexOf('.px-tag {'));
+  });
+  it('has nothing to press either', () => {
+    expect(CSS).not.toMatch(/\.px-tag-icon[^{}]*:(hover|active|focus)/);
+  });
+  it('forced colors: the real 1px border gives back the pixel, so the box stays 32px, after the .px-tag rule', () => {
+    expect(FORCED).toMatch(/\.px-tag-icon\s*\{[^{}]*padding-block:\s*calc\(0\.25rem - 1px\)/);
+    expect(FORCED!.indexOf('.px-tag-icon')).toBeGreaterThan(FORCED!.indexOf('.px-tag {'));
+  });
+});
+
 describe('touch: no sticky hover', () => {
   it('every :hover rule is inside @media (hover: hover)', () => {
     let rest = ALL;

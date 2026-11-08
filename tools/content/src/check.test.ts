@@ -130,3 +130,26 @@ describe('content:check (personal)', () => {
     expect(checkContent(l, { data: 'personal', release: true }).errors.join('\n')).toContain('has no .yaml');
   });
 });
+
+describe('mixed icon groups (a warning)', () => {
+  const withGroups = (groups: string) => {
+    const { l } = temp();
+    const file = join(l.example, 'corpus/skills.md');
+    const text = readFileSync(file, 'utf8');
+    writeFileSync(file, text.replace(/groups:[\s\S]*?\n---\n/, `groups:\n${groups}---\n`));
+    return checkContent(l, example);
+  };
+
+  it('warns for a group where some tags have an icon and others do not, naming the file, group and tags', () => {
+    const { errors, warnings } = withGroups('  - name: Languages\n    items:\n      - TypeScript\n      - Rust\n      - Go\n');
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([expect.stringMatching(/^data\/example\/corpus\/skills\.md: mixed icon group "Languages": Rust, Go have no icon/)]);
+  });
+  it('uses the singular for one tag', () => {
+    expect(withGroups('  - name: L\n    items:\n      - Docker\n      - Go\n').warnings[0]).toContain('Go has no icon');
+  });
+  it('is quiet for a group with all icons, a group with none, and the committed example', () => {
+    expect(withGroups('  - name: A\n    items:\n      - TypeScript\n      - react\n  - name: B\n    items:\n      - WebSocket\n      - SSE\n').warnings).toEqual([]);
+    expect(checkContent(temp().l, example).warnings).toEqual([]);
+  });
+});

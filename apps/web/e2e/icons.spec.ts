@@ -168,3 +168,81 @@ test('the sprite is one static svg file and no icon is inlined in the JavaScript
   const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]!);
   for (const src of scripts) expect(await (await request.get(src)).text(), src).not.toContain('<symbol');
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`skill tag icons, ${colorScheme} theme`, () => {
+    test.use({ colorScheme });
+
+    test('an icon tag is one 32px box: 24px icon left of the text, 8px gap, 4px above and below; its group is as tall everywhere', async ({ page }) => {
+      await page.goto('/');
+      const groups = page.locator('#skills ul');
+      const iconed = groups.filter({ has: page.locator('svg') });
+      await expect(iconed).toHaveCount(2);
+      for (const li of await iconed.locator('li').all()) expect((await li.boundingBox())!.height, await li.innerText()).toBe(32);
+      // a group without icons keeps today's 26px tag
+      for (const li of await groups.filter({ hasNot: page.locator('svg') }).locator('li').all()) expect((await li.boundingBox())!.height, await li.innerText()).toBe(26);
+      const ts = iconed.locator('li').first();
+      await expect(ts).toHaveText('TypeScript');
+      const m = await ts.evaluate((li) => {
+        const svg = li.querySelector('svg')!.getBoundingClientRect();
+        const r = document.createRange();
+        r.selectNodeContents([...li.childNodes].find((n) => n.nodeType === 3)!);
+        const text = r.getBoundingClientRect();
+        const box = li.getBoundingClientRect();
+        return { svg, text, box, fontSize: getComputedStyle(li).fontSize };
+      });
+      expect([m.svg.width, m.svg.height]).toEqual([24, 24]);
+      expect(m.text.x - (m.svg.x + m.svg.width)).toBeCloseTo(8, 0);
+      expect(m.svg.y - m.box.y).toBe(4);
+      expect(m.box.y + m.box.height - (m.svg.y + m.svg.height)).toBe(4);
+      expect(Math.abs(m.svg.y + 12 - (m.text.y + m.text.height / 2))).toBeLessThanOrEqual(1);
+      expect(m.fontSize).toBe('14px');
+      expect(await ts.locator('use').evaluate((u) => (u as SVGGraphicsElement).getBBox().width)).toBeGreaterThan(0);
+      // the text-only tags of the group centre their text on the same line
+      const plain = page.locator('#skills li').filter({ hasText: 'React Router' });
+      expect((await plain.boundingBox())!.height).toBe(26);
+    });
+
+    test('tags stay non-interactive; project tech tags have no icon', async ({ page }) => {
+      await page.goto('/');
+      expect(await page.locator('#skills li a, #skills li button, #skills li [tabindex]').count()).toBe(0);
+      await expect(page.locator('#skills li svg')).toHaveCount(10);
+      await expect(page.locator('#projects li svg')).toHaveCount(0);
+      const tag = page.locator('#skills li').filter({ has: page.locator('svg') }).first();
+      const before = await style(tag, ['color', 'background-color', 'cursor']);
+      await tag.hover();
+      expect(await style(tag, ['color', 'background-color', 'cursor'])).toEqual(before);
+    });
+
+    test('axe: no violations with the icon tags', async ({ page }) => {
+      await page.goto('/');
+      const results = await new AxeBuilder({ page }).include('#skills').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+      expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    });
+
+    test('forced colors: the tag icon follows the text colour and the box stays 32px', async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      await page.goto('/');
+      for (const li of await page.locator('#skills li').filter({ has: page.locator('svg') }).all()) {
+        const m = await li.evaluate((el) => ({ color: getComputedStyle(el).color, fill: getComputedStyle(el.querySelector('svg')!).fill, h: el.getBoundingClientRect().height }));
+        expect(m.fill).toBe(m.color);
+        expect(m.h).toBe(32);
+      }
+    });
+  });
+}
+
+test('at 375px the skill tags wrap in even 32px rows inside the page', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/');
+  const group = page.locator('#skills ul').first();
+  const boxes = await Promise.all((await group.locator('li').all()).map((l) => l.boundingBox()));
+  for (const b of boxes) {
+    expect(b!.x + b!.width).toBeLessThanOrEqual(375);
+    expect(b!.height).toBe(32);
+  }
+  const rows = [...new Set(boxes.map((b) => Math.round(b!.y)))];
+  expect(rows.length, 'the languages wrap at 375px').toBeGreaterThan(1);
+  for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBe(40); // 32px tag + 8px gap: the rows line up
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});

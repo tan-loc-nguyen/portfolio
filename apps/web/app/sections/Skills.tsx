@@ -12,7 +12,7 @@ export function Skills({ skills }: { skills: SkillsFm }) {
         {skills.groups.map((group) => (
           <div key={group.name}>
             <h3 className="mb-3 text-2xl sm:text-3xl">{group.name}</h3>
-            <ChipList items={group.items} label={group.name} />
+            <ChipList items={group.items} label={group.name} icons />
           </div>
         ))}
       </div>

@@ -81,7 +81,7 @@ describe('loadSiteContent: example', () => {
     const content = await loadSiteContent('example', { warn: quiet(), env: LOCAL });
     expect(content.profile?.name).toBe('Alex Example');
     expect(content.experience.map((e) => e.company)).toEqual(['Acme', 'Globex']);
-    expect(content.skills?.groups.map((g) => g.name)).toEqual(['Languages', 'Frontend', 'Backend and data', 'Infrastructure']);
+    expect(content.skills?.groups.map((g) => g.name)).toEqual(['Languages', 'Frameworks and platforms', 'Practices and tools']);
     expect(content.projects.map((p) => p.anchor)).toEqual(['project-wishlists']);
     expect(content.versionId).toBeNull();
   });

@@ -55,7 +55,7 @@ describe('icon config', () => {
     expect(() => buildSprite({ lib: [], custom: ['nope'] }, () => undefined)).toThrow(/custom icon "nope": file not found/);
   });
   it('fails the sprite build for a custom icon that breaks the lint', () => {
-    const svg = '<svg viewBox="0 0 24 24"><path d="M0 0h1z"/></svg>';
+    const svg = '<svg viewBox="0 0 16 16"><path d="M0 0h1z"/></svg>';
     expect(() => buildSprite({ lib: [], custom: ['x'] }, () => svg)).toThrow(/custom icon "x": viewBox/);
   });
 });
@@ -70,15 +70,15 @@ describe('sprite', () => {
     expect(sprite).not.toMatch(/\b(fill|stroke|style|color|transform|opacity)=/);
   });
   it('credits pixelarticons and lists the custom icons', () => {
-    const svg = '<svg viewBox="0 0 16 16"><path d="M1 1h2v2H1z"/></svg>';
+    const svg = '<svg viewBox="0 0 24 24"><path d="M1 1h2v2H1z"/></svg>';
     const out = buildSprite({ lib: ['mail'], custom: ['dot'] }, (source) => (source === 'lib' ? readFileSync(`${WEB}node_modules/pixelarticons/svg/mail.svg`, 'utf8') : svg));
     expect(out).toMatch(/<!-- Pixel icons from pixelarticons \(c\) Gerrit Halfmann, MIT.*Custom icons.*: dot\./);
-    expect(out).toContain('<symbol id="dot" viewBox="0 0 16 16"><path d="M1 1h2v2H1z"/></symbol>');
+    expect(out).toContain('<symbol id="dot" viewBox="0 0 24 24"><path d="M1 1h2v2H1z"/></symbol>');
   });
 });
 
 describe('custom icon lint', () => {
-  const svg = (d: string, attrs = '', root = 'viewBox="0 0 16 16" fill="currentColor"') => `<svg xmlns="http://www.w3.org/2000/svg" ${root}><path ${attrs} d="${d}"/></svg>`;
+  const svg = (d: string, attrs = '', root = 'viewBox="0 0 24 24" fill="currentColor"') => `<svg xmlns="http://www.w3.org/2000/svg" ${root}><path ${attrs} d="${d}"/></svg>`;
   const OK = 'M2 2h4v2H2zM8 8H4V6h4z';
 
   it('every file in custom/ passes', () => {
@@ -88,18 +88,18 @@ describe('custom icon lint', () => {
   });
   it('accepts a rectilinear integer path, with or without a fill attribute', () => {
     expect(lintCustomIcon(svg(OK))).toEqual([]);
-    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 16 16"'))).toEqual([]);
+    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 24 24"'))).toEqual([]);
     expect(lintCustomIcon(svg(OK, 'fill="currentColor"'))).toEqual([]);
   });
-  it('requires the 16x16 viewBox', () => {
-    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 24 24"'))[0]).toMatch(/viewBox must be exactly "0 0 16 16"/);
+  it('requires the 24x24 viewBox', () => {
+    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 16 16"'))[0]).toMatch(/viewBox must be exactly "0 0 24 24"/);
     expect(lintCustomIcon(svg(OK, '', 'width="16"'))[0]).toMatch(/viewBox/);
   });
   it('requires exactly one path and nothing else drawn', () => {
-    expect(lintCustomIcon('<svg viewBox="0 0 16 16"></svg>')).toContain('exactly one <path> is required (found 0)');
-    expect(lintCustomIcon('<svg viewBox="0 0 16 16"><path d="M1 1h1v1H1z"/><path d="M3 3h1v1H3z"/></svg>')).toContain('exactly one <path> is required (found 2)');
-    expect(lintCustomIcon('<svg viewBox="0 0 16 16"><rect width="1" height="1"/><path d="M1 1h1v1H1z"/></svg>')[0]).toMatch(/only <svg> and one <path>/);
-    expect(lintCustomIcon('<svg viewBox="0 0 16 16"><g><path d="M1 1h1v1H1z"/></g></svg>')[0]).toMatch(/<g/);
+    expect(lintCustomIcon('<svg viewBox="0 0 24 24"></svg>')).toContain('exactly one <path> is required (found 0)');
+    expect(lintCustomIcon('<svg viewBox="0 0 24 24"><path d="M1 1h1v1H1z"/><path d="M3 3h1v1H3z"/></svg>')).toContain('exactly one <path> is required (found 2)');
+    expect(lintCustomIcon('<svg viewBox="0 0 24 24"><rect width="1" height="1"/><path d="M1 1h1v1H1z"/></svg>')[0]).toMatch(/only <svg> and one <path>/);
+    expect(lintCustomIcon('<svg viewBox="0 0 24 24"><g><path d="M1 1h1v1H1z"/></g></svg>')[0]).toMatch(/<g/);
   });
   it('allows only M m H h V v Z z', () => {
     for (const d of ['M0 0L4 4z', 'M0 0l4 4z', 'M0 0C1 1 2 2 3 3z', 'M0 0Q1 1 2 2z', 'M0 0A1 1 0 0 0 2 2z', 'M0 0S1 1 2 2z', 'M0 0T1 1z']) {
@@ -113,27 +113,29 @@ describe('custom icon lint', () => {
     expect(lintCustomIcon(svg('M0.5 0h2v2H0z')).join()).toMatch(/not an integer/);
     expect(lintCustomIcon(svg('M0 0h2.5v2H0z')).join()).toMatch(/not an integer/);
   });
-  it('keeps every coordinate within 0..16', () => {
-    expect(lintCustomIcon(svg('M0 0h17v2H0z')).join()).toMatch(/outside 0\.\.16/);
-    expect(lintCustomIcon(svg('M1 1h-2v2H1z')).join()).toMatch(/outside 0\.\.16/);
-    expect(lintCustomIcon(svg('M-1 0h2v2H0z')).join()).toMatch(/outside 0\.\.16/);
-    expect(lintCustomIcon(svg('M0 0h16v16H0z'))).toEqual([]);
+  it('keeps every coordinate within 0..24 and allows odd values', () => {
+    expect(lintCustomIcon(svg('M0 0h25v2H0z')).join()).toMatch(/outside 0\.\.24/);
+    expect(lintCustomIcon(svg('M1 1h-2v2H1z')).join()).toMatch(/outside 0\.\.24/);
+    expect(lintCustomIcon(svg('M-1 0h2v2H0z')).join()).toMatch(/outside 0\.\.24/);
+    expect(lintCustomIcon(svg('M0 0h24v24H0z'))).toEqual([]);
+    expect(lintCustomIcon(svg('M3 5h1v3H3zM7 9h5v1H7z'))).toEqual([]);
   });
   it('starts with an absolute M', () => {
     expect(lintCustomIcon(svg('m1 1h2v2H1z')).join()).toMatch(/absolute M/);
   });
   it('allows no hard-coded colour, stroke, transform or style', () => {
-    expect(lintCustomIcon(svg(OK, 'fill="black"')).join()).toMatch(/fill must be currentColor/);
+    expect(lintCustomIcon(svg(OK, 'fill="black"')).join()).toMatch(/fill must be currentColor or none/);
+    expect(lintCustomIcon(svg(OK, 'fill="none"'))).toEqual([]);
     expect(lintCustomIcon(svg(OK, 'fill="red"')).join()).toMatch(/fill must be currentColor/);
-    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 16 16" fill="blue"')).join()).toMatch(/fill must be currentColor/);
+    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 24 24" fill="blue"')).join()).toMatch(/fill must be currentColor/);
     expect(lintCustomIcon(svg(OK, 'stroke="currentColor"')).join()).toMatch(/must not have stroke/);
     expect(lintCustomIcon(svg(OK, 'stroke-width="1"')).join()).toMatch(/must not have stroke-width/);
     expect(lintCustomIcon(svg(OK, 'transform="scale(2)"')).join()).toMatch(/must not have transform/);
     expect(lintCustomIcon(svg(OK, 'style="fill:red"')).join()).toMatch(/must not have style/);
-    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 16 16" transform="scale(2)"')).join()).toMatch(/must not have transform/);
+    expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 24 24" transform="scale(2)"')).join()).toMatch(/must not have transform/);
   });
   it('pathProblems tracks relative moves across subpaths', () => {
-    expect(pathProblems('M2 2h4v2H2zm4 4h2v2H6z', 16)).toEqual([]);
-    expect(pathProblems('M2 2h4zm14 0h4z', 16).join()).toMatch(/outside/);
+    expect(pathProblems('M2 2h4v2H2zm4 4h2v2H6z', 24)).toEqual([]);
+    expect(pathProblems('M2 2h4zm22 0h4z', 24).join()).toMatch(/outside/);
   });
 });

@@ -12,3 +12,4 @@ export type { LogEvent, LogFields } from './log';
 export { redactPii } from './redact';
 export { PROMPT_PLACEHOLDERS, fillTemplate, placeholderProblems, placeholdersOf } from './template';
 export { firstName, ownerName } from './owner';
+export { TECH_ICONS, techIconId } from './icons';

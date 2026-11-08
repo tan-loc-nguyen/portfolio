@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { CorpusParseError, parseMarkdownDoc, validateCorpus } from '@portfolio/shared';
+import { CorpusParseError, parseMarkdownDoc, techIconId, validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { loadCases } from './cases.ts';
 import { funFactsSourceProblems, readFunFacts, readSystemPrompt, readUiCopy, rel, type Problem } from './files.ts';
@@ -59,6 +59,18 @@ export function checkCorpus(l: Layout, dataDir: string): { docs: CorpusDoc[]; pr
   return { docs, problems };
 }
 
+/** A skills group where only some tags have an icon looks unfinished on the page: warn (add icons to all or none). */
+function mixedIconGroups(l: Layout, dataDir: string, docs: CorpusDoc[]): Problem[] {
+  return docs.flatMap((doc) => {
+    if (doc.frontmatter.type !== 'skills') return [];
+    return doc.frontmatter.groups.flatMap((group) => {
+      const without = group.items.filter((item) => techIconId(item) === undefined);
+      if (without.length === 0 || without.length === group.items.length) return [];
+      return [`${rel(l, corpusDir(dataDir))}/${doc.slug}.md: mixed icon group "${group.name}": ${without.join(', ')} ha${without.length === 1 ? 's' : 've'} no icon while the other tags do. Give every tag in a group an icon, or none.`];
+    });
+  });
+}
+
 function checkChecks(l: Layout, dataDir: string, docs: CorpusDoc[], required: boolean): CheckResult {
   const dir = checksDir(dataDir);
   const where = `${rel(l, dir)}/`;
@@ -105,6 +117,7 @@ export function checkContent(l: Layout = LAYOUT, mode: CheckMode): CheckResult {
 
   const corpus = checkCorpus(l, dataDir);
   errors.push(...corpus.problems);
+  warnings.push(...mixedIconGroups(l, dataDir, corpus.docs));
   const checks = checkChecks(l, dataDir, corpus.docs, !personal || mode.release === true);
   errors.push(...checks.errors);
   warnings.push(...checks.warnings);
