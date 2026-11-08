@@ -21,6 +21,9 @@ const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const SUPABASE_BIN = join(REPO_ROOT, 'node_modules/.bin/supabase');
 const USAGE = 'usage: pnpm db:seed-local [--personal]  (no flag: the fixture corpus; --personal: your data/personal/corpus)';
 const NOT_RUNNING = 'The local Supabase stack is not running: run `pnpm db:start` first.';
+const NOT_JSON = '`supabase status` did not return JSON; update the Supabase CLI or report this.';
+// The CLI picks its default format from the environment (agent shells get JSON, terminals a table), so ask for JSON explicitly.
+const JSON_OUT = ['--output-format', 'json'];
 
 export type SeedSource = 'fixture' | 'personal';
 
@@ -43,6 +46,15 @@ function jsonFrom(text: string): Record<string, unknown> {
   return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
 }
 
+function hasJson(text: string): boolean {
+  try {
+    jsonFrom(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** True when `supabase status` (JSON) reports a reachable, running stack. */
 export function isStackRunning(statusStdout: string): boolean {
   try {
@@ -59,7 +71,7 @@ export function parseStackEnv(statusEnvStdout: string): { apiUrl: string; servic
   try {
     env = jsonFrom(statusEnvStdout);
   } catch {
-    throw new Error(NOT_RUNNING);
+    throw new Error(NOT_JSON);
   }
   const apiUrl = env['API_URL'];
   const serviceKey = env['SERVICE_ROLE_KEY'];
@@ -98,16 +110,24 @@ async function supabase(args: string[]): Promise<{ code: number | null; stdout: 
   return { code: result.code, stdout: result.stdout };
 }
 
+/** The API URL and service key of the running local stack; throws NOT_RUNNING / NOT_JSON (no values) otherwise. */
+export async function readLocalStack(): Promise<{ apiUrl: string; serviceKey: string }> {
+  const status = await supabase(['status', ...JSON_OUT]);
+  if (status.code !== 0) throw new Error(NOT_RUNNING);
+  if (!hasJson(status.stdout)) throw new Error(NOT_JSON);
+  if (!isStackRunning(status.stdout)) throw new Error(NOT_RUNNING);
+  const statusEnv = await supabase(['status', '--env', ...JSON_OUT]);
+  if (statusEnv.code !== 0) throw new Error(NOT_RUNNING);
+  const stack = parseStackEnv(statusEnv.stdout);
+  assertLocalSupabaseUrl(stack.apiUrl);
+  return stack;
+}
+
 async function main(): Promise<void> {
   const source = parseSeedArgs(process.argv.slice(2));
   const { dir, label } = SOURCES[source];
   const note = seedNote(source, readCorpusFiles(REPO_ROOT, source));
-  const status = await supabase(['status']);
-  if (status.code !== 0 || !isStackRunning(status.stdout)) throw new Error(NOT_RUNNING);
-  const statusEnv = await supabase(['status', '--env']);
-  if (statusEnv.code !== 0) throw new Error(NOT_RUNNING);
-  const { apiUrl, serviceKey } = parseStackEnv(statusEnv.stdout);
-  assertLocalSupabaseUrl(apiUrl);
+  const { apiUrl, serviceKey } = await readLocalStack();
 
   const response = await fetch(`${apiUrl}/rest/v1/corpus_versions?status=eq.active&select=id,note`, {
     headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` },

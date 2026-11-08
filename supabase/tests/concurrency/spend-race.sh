@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 
-STATUS_JSON="$(pnpm --silent exec supabase status --env 2>/dev/null)"
+STATUS_JSON="$(pnpm --silent exec supabase status --env --output-format json 2>/dev/null)"
 json() { node -e 'const o=JSON.parse(process.argv[1]);console.log(o[process.argv[2]]??"")' "$STATUS_JSON" "$1"; }
 REST_URL="$(json REST_URL)"
 KEY="$(json SERVICE_ROLE_KEY)"
@@ -23,7 +23,7 @@ HOLD_ID="00000000-0000-0000-0000-00000000f3b3" # the row inserted by the lock ho
 HOLDER_RUNNING=0
 lock_held() { # 0 when some session holds a month lock (classid 18018)
   local n
-  n="$(pnpm --silent exec supabase db query "select count(*) as n from pg_locks where locktype = 'advisory' and classid = 18018 and granted" 2>/dev/null | grep -o '"n": [0-9]*' | grep -o '[0-9]*$')"
+  n="$(pnpm --silent exec supabase db query -o json "select count(*) as n from pg_locks where locktype = 'advisory' and classid = 18018 and granted" 2>/dev/null | grep -o '"n": [0-9]*' | grep -o '[0-9]*$')"
   [[ "${n:-0}" -ge 1 ]]
 }
 # Ids are read from response files so an interrupted run is cleaned too

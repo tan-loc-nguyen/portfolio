@@ -26,6 +26,8 @@ export const ALLOWED_ORIGIN = 'http://localhost:5173';
 const SUPABASE_BIN = join(REPO_ROOT, 'node_modules/.bin/supabase');
 // Explicit for every Supabase CLI call: it must never search upward for another project.
 const WORKDIR = ['--workdir', REPO_ROOT];
+// The CLI's default output format depends on the environment (agent shell: JSON, terminal: table), so ask for JSON explicitly.
+const JSON_OUT = ['--output-format', 'json'];
 
 /** Per-command timeouts (ms). `db:start` may download the native binaries on a first run. */
 export const TIMEOUTS = { command: 180_000, stackStart: 600_000, query: 60_000, status: 30_000 } as const;
@@ -61,12 +63,20 @@ function jsonFrom(text: string): Record<string, unknown> {
 }
 
 // ------------------------------------------------------------------------------------------------------------ database
+/** A terminal (not an agent shell) prints the rows as a bare JSON array instead of the `boundary` envelope. */
+export function rowsArray<T>(stdout: string): T[] {
+  const start = /^\[/m.exec(stdout);
+  const end = stdout.lastIndexOf(']');
+  if (start === null || end < start.index) return [];
+  return JSON.parse(stdout.slice(start.index, end + 1)) as T[];
+}
+
 /** Runs SQL as the database owner on the LOCAL stack (`supabase db query`, local by default) and returns the rows. TEST ONLY. */
 export async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
   const result = await run(SUPABASE_BIN, ['db', 'query', '-o', 'json', ...WORKDIR, query], TIMEOUTS.query);
   if (result.code !== 0) throw new Error(`db query failed (exit ${result.code}): ${scrub(result.stderr || result.stdout).slice(-400)}`);
   const match = /\{\s*"boundary"/.exec(result.stdout);
-  if (match === null) return [];
+  if (match === null) return rowsArray<T>(result.stdout);
   const parsed = jsonFrom(result.stdout.slice(match.index)) as { rows?: T[] };
   return parsed.rows ?? [];
 }
@@ -83,8 +93,8 @@ export type Harness = {
   stop(): Promise<void>;
 };
 
-async function stackRunning(): Promise<boolean> {
-  const result = await run(SUPABASE_BIN, ['status', ...WORKDIR], TIMEOUTS.status);
+export async function stackRunning(): Promise<boolean> {
+  const result = await run(SUPABASE_BIN, ['status', ...JSON_OUT, ...WORKDIR], TIMEOUTS.status);
   if (result.code !== 0) return false;
   try {
     const status = jsonFrom(result.stdout);
@@ -94,8 +104,8 @@ async function stackRunning(): Promise<boolean> {
   }
 }
 
-async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
-  const result = await run(SUPABASE_BIN, ['status', '--env', ...WORKDIR], TIMEOUTS.status);
+export async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
+  const result = await run(SUPABASE_BIN, ['status', '--env', ...JSON_OUT, ...WORKDIR], TIMEOUTS.status);
   if (result.code !== 0) throw new Error('supabase status --env failed: is the local stack running?');
   const env = jsonFrom(result.stdout);
   const apiUrl = env['API_URL'];

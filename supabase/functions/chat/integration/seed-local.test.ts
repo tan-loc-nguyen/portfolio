@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const runCommand = vi.hoisted(() => vi.fn());
 vi.mock('./proc.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('./proc.ts')>()), runCommand }));
 
-import { alreadySeededId, isStackRunning, parseSeedArgs, parseStackEnv, readCorpusFiles, seedNote } from './seed-local.ts';
+import { alreadySeededId, isStackRunning, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedNote } from './seed-local.ts';
 import { NonLocalDatabaseError, assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
 describe('parseStackEnv', () => {
@@ -17,8 +17,10 @@ describe('parseStackEnv', () => {
     expect(parseStackEnv(out)).toEqual({ apiUrl: 'http://127.0.0.1:1', serviceKey: 'k' });
   });
 
-  it('says to run pnpm db:start when there is no JSON', () => {
-    expect(() => parseStackEnv('failed to inspect container')).toThrow('pnpm db:start');
+  it('says the CLI did not return JSON for KEY=value output, without echoing values', () => {
+    const run = () => parseStackEnv('API_URL="http://127.0.0.1:1"\nSERVICE_ROLE_KEY="secret-value"\n');
+    expect(run).toThrow('did not return JSON');
+    expect(run).not.toThrow(/secret-value/);
   });
 
   it('names the missing variables without echoing values', () => {
@@ -34,6 +36,37 @@ describe('isStackRunning', () => {
     expect(isStackRunning('{"owner":"reachable","lifecycle":"stopped"}')).toBe(false);
     expect(isStackRunning('{"owner":"unreachable","lifecycle":"running"}')).toBe(false);
     expect(isStackRunning('not json')).toBe(false);
+  });
+});
+
+describe('readLocalStack', () => {
+  const statusJson = JSON.stringify({ owner: 'reachable', lifecycle: 'running' });
+  const envJson = JSON.stringify({ API_URL: 'http://127.0.0.1:1', SERVICE_ROLE_KEY: 'k' });
+  afterEach(() => runCommand.mockReset());
+
+  it('asks for JSON explicitly on both status calls', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' }).mockResolvedValueOnce({ code: 0, stdout: envJson, stderr: '' });
+    await expect(readLocalStack()).resolves.toEqual({ apiUrl: 'http://127.0.0.1:1', serviceKey: 'k' });
+    const calls = runCommand.mock.calls as Array<[string, string[]]>;
+    expect(calls[0]![1]).toEqual(expect.arrayContaining(['status', '--output-format', 'json']));
+    expect(calls[1]![1]).toEqual(expect.arrayContaining(['status', '--env', '--output-format', 'json']));
+  });
+
+  it('reports a pretty table as non-JSON, not as a stopped stack', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: '| Service | URL |\n| API | http://127.0.0.1:1 |', stderr: '' });
+    await expect(readLocalStack()).rejects.toThrow('did not return JSON');
+  });
+
+  it('reports KEY=value output from `status --env` as non-JSON', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' }).mockResolvedValueOnce({ code: 0, stdout: 'API_URL="http://127.0.0.1:1"', stderr: '' });
+    await expect(readLocalStack()).rejects.toThrow('did not return JSON');
+  });
+
+  it('says to run pnpm db:start when the stack is stopped or the command fails', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: '{"owner":"reachable","lifecycle":"stopped"}', stderr: '' });
+    await expect(readLocalStack()).rejects.toThrow('pnpm db:start');
+    runCommand.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'failed' });
+    await expect(readLocalStack()).rejects.toThrow('pnpm db:start');
   });
 });
 
