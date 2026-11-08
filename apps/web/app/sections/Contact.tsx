@@ -18,17 +18,17 @@ export function Contact({ profile }: { profile: ProfileFm }) {
       </div>
       <ul className="m-0 mt-6 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
         <li>
-          <TextLink href={profile.links.github} external>
+          <TextLink href={profile.links.github} external icon="github">
             GitHub
           </TextLink>
         </li>
         <li>
-          <TextLink href={profile.links.linkedin} external>
+          <TextLink href={profile.links.linkedin} external icon="linkedin-2">
             LinkedIn
           </TextLink>
         </li>
         <li>
-          <TextLink href={`mailto:${profile.email}`}>Email</TextLink>
+          <TextLink href={`mailto:${profile.email}`} icon="mail">Email</TextLink>
         </li>
       </ul>
     </section>

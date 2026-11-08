@@ -23,20 +23,20 @@ export function Hero({ profile, isEmpty }: { profile: ProfileFm; isEmpty: boolea
       <p className="mt-6 max-w-[34ch] text-xl text-fg-strong sm:text-2xl">{profile.tagline}</p>
       <ul className="m-0 mt-8 flex list-none flex-wrap gap-x-6 gap-y-3 p-0">
         <li>
-          <TextLink href="/resume.pdf">Resume<span className="sr-only"> (PDF)</span></TextLink>
+          <TextLink href="/resume.pdf" icon="file-text">Resume<span className="sr-only"> (PDF)</span></TextLink>
         </li>
         <li>
-          <TextLink href={profile.links.github} external>
+          <TextLink href={profile.links.github} external icon="github">
             GitHub
           </TextLink>
         </li>
         <li>
-          <TextLink href={profile.links.linkedin} external>
+          <TextLink href={profile.links.linkedin} external icon="linkedin-2">
             LinkedIn
           </TextLink>
         </li>
         <li>
-          <TextLink href={`mailto:${profile.email}`}>Email</TextLink>
+          <TextLink href={`mailto:${profile.email}`} icon="mail">Email</TextLink>
         </li>
       </ul>
       {isEmpty ? (

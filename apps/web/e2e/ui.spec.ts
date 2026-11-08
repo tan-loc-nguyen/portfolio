@@ -288,6 +288,30 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(await area.evaluate((el: HTMLTextAreaElement) => el.tagName)).toBe('TEXTAREA');
     });
 
+    test('a button with an icon behaves like one without: the icon follows the label colour at rest, on hover and disabled', async ({ page }) => {
+      const read = (loc: Locator) =>
+        loc.evaluate((el) => ({ color: getComputedStyle(el).color, fill: getComputedStyle(el.querySelector('svg')!).fill, fillLayer: getComputedStyle(el, '::before').backgroundColor }));
+      const plain = page.getByRole('button', { name: 'Default', exact: true });
+      const withIcon = page.getByRole('button', { name: 'Icon default', exact: true });
+      await expect(withIcon.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+      await page.mouse.move(0, 0);
+      const rest = await read(withIcon);
+      expect(rest.fill).toBe(rest.color);
+      await withIcon.hover();
+      const hovered = await read(withIcon);
+      expect(hovered.fill).toBe(hovered.color);
+      expect(hovered.color).not.toBe(rest.color);
+      await plain.hover();
+      expect(hovered.color).toBe((await plain.evaluate((el) => getComputedStyle(el).color)));
+      const disabled = page.getByRole('button', { name: 'Icon disabled' });
+      const d = await read(disabled);
+      expect(d.fill).toBe(d.color);
+      expect(d.color).toBe(await page.getByRole('button', { name: 'Default disabled' }).evaluate((el) => getComputedStyle(el).color));
+      expect((await withIcon.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+      const linkButton = page.getByRole('link', { name: 'Icon link' });
+      await expect(linkButton.locator('svg')).toHaveCount(1);
+    });
+
     test('hit areas are at least 24x24 (WCAG 2.5.8) and the chip and buttons are 40px tall', async ({ page }) => {
       for (const loc of [
         page.getByRole('button', { name: 'Primary', exact: true }),
@@ -368,6 +392,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(c.style, c.what).toBe('solid');
         expect(c.border, `${c.what}: border colour is not the surface`).not.toBe(c.surface);
         expect(c.pseudo, c.what).toEqual(['none', 'none']); // the pseudo layers are off: nothing double-draws
+      }
+      // an icon follows its label colour here too, so it stays visible
+      for (const name of ['Icon primary', 'Icon default', 'Icon disabled']) {
+        const [color, fill] = await page.getByRole('button', { name }).evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.querySelector('svg')!).fill]);
+        expect(fill, name).toBe(color);
       }
       // disabled is told apart by more than opacity: a different (GrayText) border and text colour
       expect(info.disabled.border).not.toBe(info.def.border);

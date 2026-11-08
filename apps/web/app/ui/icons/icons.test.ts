@@ -65,6 +65,10 @@ describe('sprite', () => {
     const fresh = buildSprite({ lib: LIB_ICONS, custom: CUSTOM_ICONS }, fileReader(WEB));
     expect(readFileSync(`${WEB}public/icons.svg`, 'utf8')).toBe(fresh);
   });
+  it('sets no colour, stroke or style on any symbol, so every icon follows the text colour (also in forced-colors mode)', () => {
+    const sprite = readFileSync(`${WEB}public/icons.svg`, 'utf8');
+    expect(sprite).not.toMatch(/\b(fill|stroke|style|color|transform|opacity)=/);
+  });
   it('credits pixelarticons and lists the custom icons', () => {
     const svg = '<svg viewBox="0 0 16 16"><path d="M1 1h2v2H1z"/></svg>';
     const out = buildSprite({ lib: ['mail'], custom: ['dot'] }, (source) => (source === 'lib' ? readFileSync(`${WEB}node_modules/pixelarticons/svg/mail.svg`, 'utf8') : svg));
@@ -119,7 +123,7 @@ describe('custom icon lint', () => {
     expect(lintCustomIcon(svg('m1 1h2v2H1z')).join()).toMatch(/absolute M/);
   });
   it('allows no hard-coded colour, stroke, transform or style', () => {
-    expect(lintCustomIcon(svg(OK, 'fill="#000"')).join()).toMatch(/fill must be currentColor/);
+    expect(lintCustomIcon(svg(OK, 'fill="black"')).join()).toMatch(/fill must be currentColor/);
     expect(lintCustomIcon(svg(OK, 'fill="red"')).join()).toMatch(/fill must be currentColor/);
     expect(lintCustomIcon(svg(OK, '', 'viewBox="0 0 16 16" fill="blue"')).join()).toMatch(/fill must be currentColor/);
     expect(lintCustomIcon(svg(OK, 'stroke="currentColor"')).join()).toMatch(/must not have stroke/);

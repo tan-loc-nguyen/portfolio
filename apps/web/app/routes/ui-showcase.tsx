@@ -95,6 +95,26 @@ export default function UiShowcase() {
         <Input aria-label="Panel message" placeholder="ask anything" />
       </section>
 
+      <section id="icon-buttons" aria-labelledby="icon-buttons-title" className="space-y-5 p-3">
+        <h2 id="icon-buttons-title" className="text-3xl">
+          Button with icon
+        </h2>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
+          <Button variant="primary" icon="mail">
+            Icon primary
+          </Button>
+          <Button variant="default" icon="github">
+            Icon default
+          </Button>
+          <Button variant="default" icon="github" disabled>
+            Icon disabled
+          </Button>
+          <Button href="#showcase" variant="default" icon="file-text">
+            Icon link
+          </Button>
+        </div>
+      </section>
+
       <section id="sheets" aria-labelledby="sheets-title" className="space-y-5 p-3">
         <h2 id="sheets-title" className="text-3xl">
           Sheet

@@ -25,9 +25,13 @@ describe('Contact, idle (what the prerendered page and a crawler see)', () => {
     expect(out).toContain('href="mailto:alex@example.com"');
   });
   it('the links are GitHub, LinkedIn and Email, in that order, and not Resume', () => {
-    const links = [...out.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]);
+    const links = [...out.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]!.replace(/<svg[\s\S]*?<\/svg>/g, ''));
     expect(links).toEqual(['GitHub', 'LinkedIn', 'Email']);
     expect(out).not.toContain('resume');
+  });
+  it('each link leads with its pixel icon, decorative and inside the same <a>', () => {
+    const icons = [...out.matchAll(/<a [^>]*>(<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#([a-z0-9-]+)"[\s\S]*?<\/svg>)/g)].map((m) => m[2]);
+    expect(icons).toEqual(['github', 'linkedin-2', 'mail']);
   });
   it('has an empty polite live region and no failure note', () => {
     expect(out).toMatch(/<p role="status" class="sr-only"><\/p>/);
