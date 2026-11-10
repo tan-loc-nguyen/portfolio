@@ -37,8 +37,11 @@ describe('Contact, idle (what the prerendered page and a crawler see)', () => {
     const icons = [...out.matchAll(/<a [^>]*>(<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#([a-z0-9-]+)"[\s\S]*?<\/svg>)/g)].map((m) => m[2]);
     expect(icons).toEqual(['github', 'linkedin-2', 'mail']);
   });
-  it('reserves room above the button for the bubble', () => {
-    expect(out).toContain('class="say"');
+  it('the order is the button, then the sentence, then the links', () => {
+    const at = (needle: string) => out.indexOf(needle);
+    expect(at('Say hello?')).toBeGreaterThan(-1);
+    expect(at('Say hello?')).toBeLessThan(at('Email is the quickest way'));
+    expect(at('Email is the quickest way')).toBeLessThan(at('>GitHub<'));
     expect(out).not.toContain('say-bubble');
   });
   it('has an empty polite live region and no failure note', () => {

@@ -784,8 +784,9 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     expect(Math.abs(tail.y + tail.height - button.y)).toBeLessThanOrEqual(1);
     expect(tail.x).toBeGreaterThanOrEqual(button.x + button.width - 8);
     expect(tail.x + 4).toBeLessThanOrEqual(button.x + button.width + 1);
-    const lead = (await card.locator('.chat-card-lead').boundingBox())!;
-    expect(box.y).toBeGreaterThan(lead.y + lead.height);
+    const rule = (await card.boundingBox())!; // the dashed rule is the card's top border (2px)
+    expect(box.y).toBeGreaterThan(rule.y + 2 + 2);
+    expect(box.y + box.height).toBeLessThan(button.y + 1);
     await shot(page, 'handoff-card-open');
 
     // no clipboard API (insecure context / denied): never silent
@@ -796,6 +797,37 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(card.getByRole('status')).toContainText('The address is selected');
     await expect(card.locator('.say-bubble')).toHaveCount(0);
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('alex@example.com');
+  });
+
+  test('the card order is the button, the lead under it, then the links; the gap under the rule equals the gap above the links; the open bubble overlaps nothing and moves nothing', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Google?');
+    const card = panel(page).getByTestId('handoff-card');
+    const button = card.getByRole('button', { name: 'Say hello?' });
+    const lead = card.locator('.chat-card-lead');
+    const actions = card.locator('.chat-card-actions');
+    const order = await card.evaluate((root) => {
+      const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const [btn, lead, links] = [root.querySelector('.say-btn')!, root.querySelector('.chat-card-lead')!, root.querySelector('.chat-card-actions')!];
+      return [before(btn, lead), before(lead, links)];
+    });
+    expect(order).toEqual([true, true]);
+    const rule = (await card.boundingBox())!; // the dashed rule is the card's top border (2px)
+    const geometry = async (b: typeof button) => ({ btn: (await b.boundingBox())!, lead: (await lead.boundingBox())!, actions: (await actions.boundingBox())! });
+    const before = await geometry(button);
+    expect(Math.abs(before.btn.y - (rule.y + 2) - (before.actions.y - (before.lead.y + before.lead.height)))).toBeLessThanOrEqual(1);
+    expect(before.lead.y - (before.btn.y + before.btn.height)).toBeGreaterThanOrEqual(12);
+    await button.click();
+    const open = card.locator('.say-bubble');
+    await expect(open).toHaveText('copied');
+    const after = await geometry(card.getByRole('button', { name: 'alex@example.com' }));
+    expect({ y: after.btn.y, lead: after.lead, actions: after.actions }).toEqual({ y: before.btn.y, lead: before.lead, actions: before.actions });
+    const bubbleBox = (await open.boundingBox())!;
+    expect(bubbleBox.y).toBeGreaterThan(rule.y + 2 + 2); // clear of the dashed rule
+    expect(bubbleBox.y + bubbleBox.height).toBeLessThan(before.btn.y + 1);
   });
 
   test('the card belongs to the turn that triggered it: Q1 handoff, then Q2 answered normally -> the card stays under Q1 with Q1 in the mailto, Q2 has no card', async ({ page }) => {

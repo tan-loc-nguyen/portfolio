@@ -20,8 +20,8 @@ export function HandoffCard({
   const c = handoffCopy(first);
   return (
     <div className="chat-card" data-testid="handoff-card">
-      <p className="chat-card-lead">{lead ?? c.lead}</p>
       <SayHello email={email} first={first} />
+      <p className="chat-card-lead">{lead ?? c.lead}</p>
       <div className="chat-card-actions">
         <TextLink href={linkedin} external icon="linkedin-2">
           {c.linkedin}

@@ -79,7 +79,8 @@ describe('without a chat endpoint (no functions base at build time): honest degr
   });
   it('shows the contact card: the "Say hello?" button, LinkedIn, and the Email mailto link', () => {
     expect(out).toContain('href="mailto:alex@example.com?subject=Question%20from%20your%20portfolio"');
-    expect(out).toContain('Say hello?');
+    expect(out.indexOf('Say hello?')).toBeLessThan(out.indexOf('Reach Alex directly')); // the button, then the lead under it, then the links
+    expect(out.indexOf('Reach Alex directly')).toBeLessThan(out.indexOf('LinkedIn'));
     expect(out).toContain('LinkedIn');
     expect(out).not.toContain('copy email');
     expect(out).not.toContain('Email Alex');

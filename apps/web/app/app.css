@@ -123,11 +123,7 @@
     }
   }
 
-  /* Contact "Say hello?": one Button. The top padding is the room for the "copied" bubble (33px above the box), so the bubble never shifts or overlaps anything. */
-  .say {
-    padding-top: 2.25rem;
-  }
-
+  /* Contact "Say hello?": one Button; the bubble hangs 33px above it into the 2.5rem the callers leave above. */
   .say-slot {
     position: relative;
     display: block;

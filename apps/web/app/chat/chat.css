@@ -547,16 +547,16 @@
     margin: 0 0 0.625rem;
   }
 
-  /* ---------------- hand-off card (D16): a ground line and the contact options, no box ---------------- */
+  /* ---------------- hand-off card (D16): a ground line and the contact options, no box; 2.5rem above the button (room for the bubble) and above the links ---------------- */
   .chat-card {
     margin: 0 0 1.25rem;
-    padding-top: 0.875rem;
+    padding-top: 2.5rem;
     border-top: 2px dashed var(--fg);
     color: var(--fg-strong);
   }
 
   .chat-card-lead {
-    margin: 0 0 0.75rem;
+    margin: 1rem 0 0;
     font-weight: 700;
   }
 
@@ -565,7 +565,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem 1.5rem;
-    margin-top: 0.75rem;
+    margin-top: 2.5rem;
   }
 
   /* ---------------- composer ---------------- */

@@ -8,6 +8,8 @@ const section = (page: Page) => page.locator('#contact');
 const sayHello = (page: Page) => section(page).getByRole('button', { name: 'Say hello?' });
 const openButton = (page: Page) => section(page).getByRole('button', { name: EMAIL });
 const bubble = (page: Page) => section(page).locator('.say-bubble');
+const heading = (page: Page) => section(page).locator('h2');
+const sentence = (page: Page) => section(page).getByText('Email is the quickest way');
 const liveRegion = (page: Page) => section(page).getByRole('status');
 const widthOf = async (button: ReturnType<typeof sayHello>) => (await button.boundingBox())!.width;
 
@@ -163,9 +165,8 @@ test.describe('contact: Say hello?', () => {
     test(`${width}px: the bubble body extends right of the tail, the tail tip touches the button's top-right corner, nothing moves`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await ready(page);
-      const paragraph = section(page).locator('p').first();
       const links = section(page).getByRole('list');
-      const before = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())!, b: (await sayHello(page).boundingBox())! };
+      const before = { h: (await heading(page).boundingBox())!, p: (await sentence(page).boundingBox())!, l: (await links.boundingBox())!, b: (await sayHello(page).boundingBox())! };
       await sayHello(page).click();
       await expect(bubble(page)).toHaveText('copied');
       await expect(bubble(page)).toHaveAttribute('data-side', 'right');
@@ -173,8 +174,8 @@ test.describe('contact: Say hello?', () => {
       const b = (await bubble(page).boundingBox())!;
       const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
       const box = (await openButton(page).boundingBox())!;
-      const after = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
-      expect(after).toEqual({ p: before.p, l: before.l });
+      const after = { h: (await heading(page).boundingBox())!, p: (await sentence(page).boundingBox())!, l: (await links.boundingBox())! };
+      expect(after).toEqual({ h: before.h, p: before.p, l: before.l });
       expect(box.y).toBe(before.b.y);
       expect(b.x).toBeGreaterThanOrEqual(box.x + box.width - 16); // the body starts at the corner and goes right
       expect(b.x + b.width).toBeGreaterThan(box.x + box.width);
@@ -182,8 +183,29 @@ test.describe('contact: Say hello?', () => {
       expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1); // the tip rests on the top border
       expect(tail.x).toBeGreaterThanOrEqual(box.x + box.width - 8); // one pixel step in from the corner notch
       expect(tail.x + 4).toBeLessThanOrEqual(box.x + box.width + 1);
-      expect(b.y).toBeGreaterThan(before.p.y + before.p.height); // below the sentence, not on it
+      expect(b.y).toBeGreaterThan(before.h.y + before.h.height + 2); // clear of the heading above, the sentence is under the button
       expect(await bubble(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    });
+  }
+
+  for (const [width, height] of [[1280, 800], [375, 800]] as const) {
+    test(`${width}px: the button, the sentence under it, then the links; the gap above the button equals the gap above the links`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await ready(page);
+      const order = await section(page).evaluate((root) => {
+        const pos = (sel: string) => root.querySelector(sel)!;
+        const [btn, sentence, list] = [pos('.say-btn'), [...root.querySelectorAll('p')].find((p) => p.textContent?.startsWith('Email is'))!, pos('ul')];
+        const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return [before(btn, sentence), before(sentence, list)];
+      });
+      expect(order).toEqual([true, true]);
+      const h = (await heading(page).boundingBox())!;
+      const btn = (await sayHello(page).boundingBox())!;
+      const text = (await sentence(page).boundingBox())!;
+      const list = (await section(page).getByRole('list').boundingBox())!;
+      expect(Math.abs(btn.y - (h.y + h.height) - (list.y - (text.y + text.height)))).toBeLessThanOrEqual(1);
+      expect(text.y - (btn.y + btn.height)).toBeGreaterThanOrEqual(12); // a tight gap under the button, clear of its 3px shadow
+      expect(text.y - (btn.y + btn.height)).toBeLessThanOrEqual(20);
     });
   }
 

@@ -5,7 +5,7 @@
  },
  "panelOpen": false,
  "panelLeft": null,
- "pageHeight": 2812,
+ "pageHeight": 2800,
  "content": {
   "x": 32,
   "w": 704
@@ -45,7 +45,7 @@
    "x": 32,
    "y": 2348,
    "w": 704,
-   "h": 380
+   "h": 368
   },
   "start": {
    "x": 672,
@@ -55,7 +55,7 @@
   },
   "footer": {
    "x": 32,
-   "y": 2728,
+   "y": 2716,
    "w": 704,
    "h": 84
   }
@@ -621,16 +621,7 @@
   },
   {
    "x": 32,
-   "y": 2506,
-   "w": 404,
-   "h": 16,
-   "kind": "text",
-   "tag": "p",
-   "label": "Email is the quickest way to reach Alex."
-  },
-  {
-   "x": 32,
-   "y": 2569,
+   "y": 2500,
    "w": 165,
    "h": 40,
    "kind": "box",
@@ -639,7 +630,16 @@
   },
   {
    "x": 32,
-   "y": 2633,
+   "y": 2562,
+   "w": 404,
+   "h": 16,
+   "kind": "text",
+   "tag": "p",
+   "label": "Email is the quickest way to reach Alex."
+  },
+  {
+   "x": 32,
+   "y": 2621,
    "w": 93,
    "h": 24,
    "kind": "box",
@@ -648,7 +648,7 @@
   },
   {
    "x": 149,
-   "y": 2633,
+   "y": 2621,
    "w": 113,
    "h": 24,
    "kind": "box",
@@ -657,7 +657,7 @@
   },
   {
    "x": 286,
-   "y": 2633,
+   "y": 2621,
    "w": 83,
    "h": 24,
    "kind": "box",
