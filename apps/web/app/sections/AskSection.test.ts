@@ -77,11 +77,12 @@ describe('without a chat endpoint (no functions base at build time): honest degr
     expect(out).not.toContain('ask-prompt');
     expect(out).toContain('not switched on');
   });
-  it('shows the contact card: mailto, copy email, LinkedIn', () => {
+  it('shows the contact card: the "Say hello?" button, LinkedIn, and the Email mailto link', () => {
     expect(out).toContain('href="mailto:alex@example.com?subject=Question%20from%20your%20portfolio"');
-    expect(out).toContain('copy email');
+    expect(out).toContain('Say hello?');
     expect(out).toContain('LinkedIn');
-    expect(out).toContain('alex@example.com');
+    expect(out).not.toContain('copy email');
+    expect(out).not.toContain('Email Alex');
   });
   it('the nav drops the ask button too', () => {
     const header = (on: boolean) => renderToStaticMarkup(createElement(Header, { name: 'Alex Example', items: [{ href: '#contact', label: 'contact' }], chatEnabled: on }));

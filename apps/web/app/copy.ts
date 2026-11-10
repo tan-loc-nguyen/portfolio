@@ -16,8 +16,7 @@ export const askCopy = (first: string) => ({
 
 export const handoffCopy = (first: string) => ({
   lead: fillTemplate(UI.handoff.lead, { name: first }),
-  email: fillTemplate(UI.handoff.email, { name: first }),
-  copy: UI.handoff.copy,
+  email: UI.handoff.email,
   linkedin: UI.handoff.linkedin,
   copied: UI.handoff.copied,
   copyFailed: UI.handoff.copyFailed,

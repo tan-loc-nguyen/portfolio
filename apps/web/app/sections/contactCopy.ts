@@ -1,7 +1,8 @@
 // The "Say hello?" copy logic, DOM-free so it can be unit tested with a fake clipboard.
 export type CopyStatus = 'ready' | 'copied' | 'failed';
 
-export const COPIED_MS = 2000;
+/** How long the address and the copied bubble stay before the button returns. */
+export const HOLD_MS = 3500;
 
 type Clipboard = { writeText(text: string): Promise<void> };
 
@@ -22,7 +23,7 @@ type Deps = {
   onStatus: (status: CopyStatus) => void;
 };
 
-/** `copied` settles back to `ready` after COPIED_MS; copying again restarts that; `failed` stays until the next try. */
+/** `copied` settles back to `ready` after HOLD_MS (the cue to start the return); copying again restarts that; `failed` stays until the next try. */
 export function createCopier({ text, getClipboard, onStatus }: Deps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -33,10 +34,38 @@ export function createCopier({ text, getClipboard, onStatus }: Deps) {
       const ok = await done;
       if (disposed) return;
       onStatus(ok ? 'copied' : 'failed');
-      if (ok) timer = setTimeout(() => onStatus('ready'), COPIED_MS);
+      if (ok) timer = setTimeout(() => onStatus('ready'), HOLD_MS);
     },
     dispose() {
       disposed = true;
+      clearTimeout(timer);
+    },
+  };
+}
+
+export type Phase = 'idle' | 'open' | 'deleting' | 'retyping';
+
+/** The `--frame` token ("40ms", "0.04s") as milliseconds; 0 for anything else. */
+export function parseFrameMs(value: string): number {
+  const m = /^\s*([\d.]+)(ms|s)\s*$/.exec(value);
+  return m ? parseFloat(m[1]!) * (m[2] === 's' ? 1000 : 1) : 0;
+}
+
+type ReturnDeps = { addressLength: number; labelLength: number; frameMs: () => number; onPhase: (phase: Phase) => void };
+
+/** The stepped return: one frame per deleted character, then one per typed label character (a frame of slack each, so the CSS steps have finished). */
+export function createReturner({ addressLength, labelLength, frameMs, onPhase }: ReturnDeps) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    start() {
+      const frame = frameMs();
+      onPhase('deleting');
+      timer = setTimeout(() => {
+        onPhase('retyping');
+        timer = setTimeout(() => onPhase('idle'), (labelLength + 1) * frame);
+      }, (addressLength + 1) * frame);
+    },
+    dispose() {
       clearTimeout(timer);
     },
   };

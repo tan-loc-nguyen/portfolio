@@ -8,7 +8,7 @@ describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
     expect(headerAskLabel('Alex')).toBe("Ask Alex's assistant");
     expect(contactLine('Alex')).toBe('Email is the quickest way to reach Alex.');
     expect(UI.site.sayHello).toBe('Say hello?');
-    expect([UI.site.copy, UI.site.copied]).toEqual(['copy', 'copied']);
+    expect(UI.site.copied).toBe('copied');
     expect(footerLine('Alex Example', 2026)).toBe('© 2026 Alex Example. All rights reserved.');
   });
 
@@ -25,8 +25,7 @@ describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
   it('the hand-off card strings', () => {
     expect(handoffCopy('Alex')).toEqual({
       lead: 'Reach Alex directly',
-      email: 'Email Alex',
-      copy: 'copy email',
+      email: 'Email',
       linkedin: 'LinkedIn',
       copied: 'Email address copied.',
       copyFailed: 'Could not copy automatically. The address is selected: press Ctrl+C (Cmd+C on a Mac).',

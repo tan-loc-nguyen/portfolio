@@ -16,9 +16,13 @@ const profile: ProfileFm = {
 const out = renderToStaticMarkup(createElement(Contact, { profile }));
 
 describe('Contact, idle (what the prerendered page and a crawler see)', () => {
-  it('has the "Say hello?" button with the cursor, and no filled primary button', () => {
-    expect(out).toMatch(/<button[^>]*type="button"[^>]*class="say-hello"[^>]*>[\s\S]*Say hello\?<span class="cursor" aria-hidden="true"><\/span><\/button>/);
-    expect(out).not.toContain('px-btn');
+  it('has one primary "Say hello?" button with the mail icon, and no glyph or cursor', () => {
+    const btn = /<button data-slot="button" type="button" class="([^"]*)">([\s\S]*?)<\/button>/.exec(out);
+    expect(btn).not.toBeNull();
+    expect(btn![1]).toContain('px-btn-primary');
+    expect(btn![2]).toMatch(/^<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#mail"[\s\S]*?<\/svg><span class="say-label"[^>]*>Say hello\?<\/span>$/);
+    expect(out).not.toContain('class="cursor"');
+    expect(out).not.toContain('copied');
   });
   it('shows the address nowhere except in the mailto href (the no-JS fallback)', () => {
     expect(out.match(/alex@example\.com/g)).toHaveLength(1);
@@ -32,6 +36,10 @@ describe('Contact, idle (what the prerendered page and a crawler see)', () => {
   it('each link leads with its pixel icon, decorative and inside the same <a>', () => {
     const icons = [...out.matchAll(/<a [^>]*>(<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#([a-z0-9-]+)"[\s\S]*?<\/svg>)/g)].map((m) => m[2]);
     expect(icons).toEqual(['github', 'linkedin-2', 'mail']);
+  });
+  it('reserves room above the button for the bubble', () => {
+    expect(out).toContain('class="say"');
+    expect(out).not.toContain('say-bubble');
   });
   it('has an empty polite live region and no failure note', () => {
     expect(out).toMatch(/<p role="status" class="sr-only"><\/p>/);

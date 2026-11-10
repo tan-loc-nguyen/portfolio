@@ -1,12 +1,15 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-// The contact section's "Say hello?" reveal (fictional "Alex Example" corpus). Production build.
+// The contact section's "Say hello?" morph button (fictional "Alex Example" corpus). Production build.
 const EMAIL = 'alex@example.com';
+const RETURN = { timeout: 12_000 }; // the 3.5 s hold plus the stepped return, on a slow machine
 const section = (page: Page) => page.locator('#contact');
 const sayHello = (page: Page) => section(page).getByRole('button', { name: 'Say hello?' });
-const copyButton = (page: Page) => section(page).getByRole('button', { name: /^(copy|copied)$/ });
+const openButton = (page: Page) => section(page).getByRole('button', { name: EMAIL });
+const bubble = (page: Page) => section(page).locator('.say-bubble');
 const liveRegion = (page: Page) => section(page).getByRole('status');
+const widthOf = async (button: ReturnType<typeof sayHello>) => (await button.boundingBox())!.width;
 
 async function ready(page: Page) {
   await page.goto('/');
@@ -17,44 +20,80 @@ async function ready(page: Page) {
 test.describe('contact: Say hello?', () => {
   test.beforeEach(({ context }) => context.grantPermissions(['clipboard-read', 'clipboard-write']));
 
-  test('idle: only the prompt and the links; the address is not on screen', async ({ page }) => {
+  test('idle: one primary button with the mail icon, no address on screen, then the links', async ({ page }) => {
     await ready(page);
     await expect(sayHello(page)).toBeVisible();
+    await expect(sayHello(page)).toHaveClass(/px-btn-primary/);
+    await expect(sayHello(page).locator('svg use')).toHaveAttribute('href', '/icons.svg#mail');
+    await expect(section(page).locator('.cursor')).toHaveCount(0);
     await expect(section(page).getByText(EMAIL)).toHaveCount(0);
+    await expect(bubble(page)).toHaveCount(0);
     await expect(section(page).getByRole('link')).toHaveText(['GitHub', 'LinkedIn', 'Email']);
     await expect(section(page).getByRole('link', { name: 'Email' })).toHaveAttribute('href', `mailto:${EMAIL}`);
   });
 
-  test('click: the address is shown and copied, focus moves to the copy control, the live region says so, then it settles to "copy"', async ({ page }) => {
+  test('click: copies, the same button shows the address, the bubble says copied and stays; after the hold everything steps back, focus never leaves the button', async ({ page }) => {
     await ready(page);
+    const idleWidth = await widthOf(sayHello(page));
     await sayHello(page).click();
-    await expect(section(page).getByText(EMAIL)).toBeVisible();
-    await expect(sayHello(page)).toHaveCount(0);
+    await expect(openButton(page)).toBeVisible();
+    await expect(openButton(page)).toHaveClass(/px-btn-default/);
+    await expect(openButton(page).locator('svg use')).toHaveAttribute('href', '/icons.svg#mail'); // the icon stays
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EMAIL);
-    await expect(copyButton(page)).toBeFocused();
-    await expect(copyButton(page)).toHaveText('copied');
+    await expect(openButton(page)).toBeFocused();
+    await expect(bubble(page)).toHaveText('copied');
+    await expect(bubble(page)).toHaveAttribute('aria-hidden', 'true');
     await expect(liveRegion(page)).toHaveText('Email address copied.');
-    await expect(copyButton(page)).toHaveText('copy'); // after about 2 s
+    // the box never shrinks below the idle width while it types
+    expect(await widthOf(openButton(page))).toBeGreaterThanOrEqual(idleWidth - 0.5);
+
+    await expect(bubble(page)).toHaveCount(0, RETURN);
+    await expect(sayHello(page)).toBeVisible(RETURN);
+    await expect(sayHello(page)).toHaveClass(/px-btn-primary/);
+    await expect(sayHello(page)).toBeFocused();
     await expect(liveRegion(page)).toHaveText('');
+    await expect.poll(() => sayHello(page).evaluate((e) => e.style.minWidth)).toBe(''); // the held width is released once the label has typed back
+    expect(Math.abs((await widthOf(sayHello(page))) - idleWidth)).toBeLessThanOrEqual(0.5);
   });
 
-  test('"copy" copies again', async ({ page }) => {
+  test('a second click while open copies again, shows the bubble again and restarts the 3.5 s hold', async ({ page }) => {
+    await page.clock.install();
     await ready(page);
     await sayHello(page).click();
-    await expect(copyButton(page)).toHaveText('copy');
+    await expect(bubble(page)).toHaveText('copied');
+    await page.clock.fastForward(3000);
     await page.evaluate(() => navigator.clipboard.writeText('something else'));
-    await copyButton(page).click();
-    await expect(copyButton(page)).toHaveText('copied');
+    await openButton(page).click();
+    await expect(bubble(page)).toHaveText('copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EMAIL);
+    await page.clock.fastForward(3000); // 6 s after the first click, 3 s after the second: still open
+    await expect(openButton(page)).toBeVisible();
+    await expect(bubble(page)).toHaveText('copied');
+    await page.clock.fastForward(600);
+    await expect(sayHello(page)).toBeVisible(RETURN);
+    await expect(bubble(page)).toHaveCount(0);
+  });
+
+  test('a click during the return is ignored and leaves a clean state', async ({ page }) => {
+    await page.clock.install();
+    await ready(page);
+    await sayHello(page).click();
+    await expect(bubble(page)).toHaveText('copied');
+    await page.clock.fastForward(3600);
+    await expect(bubble(page)).toHaveAttribute('data-state', 'out');
+    await openButton(page).click({ force: true });
+    await expect(sayHello(page)).toBeVisible(RETURN);
+    await expect(bubble(page)).toHaveCount(0);
+    await expect(sayHello(page)).toHaveClass(/px-btn-primary/);
   });
 
   for (const key of ['Enter', 'Space']) {
-    test(`keyboard: ${key} on the focused prompt reveals and copies`, async ({ page }) => {
+    test(`keyboard: ${key} on the focused button copies and opens it`, async ({ page }) => {
       await ready(page);
       await sayHello(page).focus();
       await page.keyboard.press(key);
-      await expect(section(page).getByText(EMAIL)).toBeVisible();
-      await expect(copyButton(page)).toBeFocused();
+      await expect(openButton(page)).toBeFocused();
+      await expect(bubble(page)).toHaveText('copied');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EMAIL);
     });
   }
@@ -62,90 +101,98 @@ test.describe('contact: Say hello?', () => {
   test('a reload starts idle again', async ({ page }) => {
     await ready(page);
     await sayHello(page).click();
-    await expect(section(page).getByText(EMAIL)).toBeVisible();
+    await expect(openButton(page)).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
     await expect(sayHello(page)).toBeVisible();
   });
 
   for (const how of ['rejects', 'is missing'] as const) {
-    test(`the clipboard ${how}: the address is shown and selected, the failure is said, "copied" never appears`, async ({ page }) => {
+    test(`the clipboard ${how}: the address is shown and selected, the failure is said, no bubble, it stays open`, async ({ page }) => {
       await page.addInitScript((mode) => {
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: mode === 'rejects' ? { writeText: () => Promise.reject(new Error('denied')) } : undefined });
+        const w = window as unknown as { __clipOk?: boolean };
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: mode === 'rejects' ? { writeText: () => (w.__clipOk ? Promise.resolve() : Promise.reject(new Error('denied'))) } : undefined,
+        });
       }, how);
+      await page.clock.install();
       await ready(page);
       await sayHello(page).click();
-      await expect(section(page).getByText(EMAIL)).toBeVisible();
+      await expect(openButton(page)).toBeVisible();
       await expect(section(page).getByText('The address is selected')).toHaveCount(2); // the note and the live region
-      await expect(copyButton(page)).toHaveText('copy');
-      await expect(copyButton(page)).toBeFocused();
-      await expect(section(page).getByText(/copied/)).toHaveCount(0);
+      await expect(openButton(page)).toBeFocused();
+      await expect(bubble(page)).toHaveCount(0);
       expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(EMAIL);
+      await page.clock.fastForward(10_000);
+      await expect(openButton(page)).toBeVisible(); // never returns on its own
+      await expect(section(page).getByText('The address is selected')).toHaveCount(2);
+      if (how === 'rejects') {
+        await page.evaluate(() => ((window as unknown as { __clipOk?: boolean }).__clipOk = true));
+        await openButton(page).click();
+        await expect(bubble(page)).toHaveText('copied'); // the next click retries
+        await expect(section(page).getByText('The address is selected')).toHaveCount(0);
+      }
     });
   }
 
-  test('the typed line is stepped and the text stays selectable; reduced motion has no animation', async ({ page }) => {
+  test('the address types in as a stepped animation; reduced motion has none and still returns', async ({ page }) => {
     await ready(page);
     await sayHello(page).click();
-    const line = section(page).locator('.say-line');
-    // a real stepped animation: a duration, a steps() timing and a stepped (not discrete) clip-path from/to
+    const label = openButton(page).locator('.say-label');
     const anim = () =>
-      line.evaluate((e) => {
+      label.evaluate((e) => {
         const cs = getComputedStyle(e);
-        return { name: cs.animationName, duration: parseFloat(cs.animationDuration), timing: cs.animationTimingFunction, count: e.getAnimations().length };
+        return { name: cs.animationName, duration: parseFloat(cs.animationDuration), timing: cs.animationTimingFunction };
       });
     const running = await anim();
     expect(running.name).toBe('say-type');
     expect(running.duration).toBeGreaterThan(0);
-    expect(running.timing).toMatch(/^steps\(\d+/);
-    expect(await line.evaluate((e) => getComputedStyle(e).userSelect)).not.toBe('none');
-    // halfway through, part of the line is clipped (a discrete flip would be all-or-nothing and fail here)
-    const halfway = await line.evaluate((e) => {
-      const a = e.getAnimations()[0]!;
-      a.pause();
-      a.currentTime = parseFloat(getComputedStyle(e).animationDuration) * 500;
-      return getComputedStyle(e).clipPath;
-    });
-    const hidden = Number(/inset\(\S+ ([\d.]+)%/.exec(halfway)?.[1]);
-    expect(hidden, halfway).toBeGreaterThan(0);
-    expect(hidden, halfway).toBeLessThan(100);
+    expect(running.timing).toBe(`steps(${EMAIL.length})`);
+    expect(await label.evaluate((e) => getComputedStyle(e).userSelect)).not.toBe('none');
+    await expect(sayHello(page)).toBeVisible(RETURN);
+
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const reduced = await anim();
-    expect(reduced.name).toBe('none');
-    expect(reduced.count).toBe(0);
-  });
-
-  test('375px: the "copied" tag stays on one line', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await ready(page);
     await sayHello(page).click();
-    const tag = copyButton(page);
-    await expect(tag).toHaveText('copied');
-    const lineHeight = await tag.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.6);
-    expect((await tag.boundingBox())!.height).toBeLessThan(lineHeight * 1.6);
+    await expect(openButton(page)).toBeVisible();
+    expect((await anim()).duration).toBe(0);
+    await expect(sayHello(page)).toBeVisible(RETURN);
   });
 
-  test('the line does not change height when the address appears', async ({ page }) => {
+  test('the bubble sits at the top right, above the box, and nothing moves when it appears', async ({ page }) => {
     await ready(page);
-    const before = (await sayHello(page).boundingBox())!;
+    const paragraph = section(page).locator('p').first();
+    const links = section(page).getByRole('list');
+    const before = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
+    const idle = (await sayHello(page).boundingBox())!;
     await sayHello(page).click();
-    await expect(section(page).getByText(EMAIL)).toBeVisible();
-    const after = (await section(page).locator('.say-row').boundingBox())!;
-    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(8);
+    await expect(bubble(page)).toHaveText('copied');
+    const b = (await bubble(page).boundingBox())!;
+    const box = (await openButton(page).boundingBox())!;
+    const after = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
+    expect(after).toEqual(before);
+    expect(box.y).toBe(idle.y);
+    expect(b.y + b.height).toBeLessThan(box.y); // above the box (the tail reaches down to it)
+    expect(b.y).toBeGreaterThan(before.p.y + before.p.height); // below the sentence, not on it
+    expect(Math.abs(b.x + b.width - (box.x + box.width + 10))).toBeLessThanOrEqual(1); // 10px past the right edge
+    expect(await bubble(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
   });
 
-  test('375px: no horizontal scroll, idle or revealed', async ({ page }) => {
+  test('375px: no horizontal scroll, idle or with the bubble open; the bubble stays on screen', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await ready(page);
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(await overflow()).toBeLessThanOrEqual(0);
     await sayHello(page).click();
-    await expect(section(page).getByText(EMAIL)).toBeVisible();
+    await expect(bubble(page)).toHaveText('copied');
     expect(await overflow()).toBeLessThanOrEqual(0);
+    const b = (await bubble(page).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(375);
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`axe: the section is clean, idle and revealed (${colorScheme})`, async ({ page }) => {
+    test(`axe: the section is clean, idle, open with the bubble and returning (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await ready(page);
       const scan = async () => {
@@ -154,10 +201,10 @@ test.describe('contact: Say hello?', () => {
       };
       expect(await scan()).toEqual([]);
       await sayHello(page).click();
-      await expect(copyButton(page)).toHaveText('copy'); // past the typing and the copied tag
+      await expect(bubble(page)).toHaveText('copied');
+      await expect.poll(() => openButton(page).locator('.say-label').evaluate((e) => e.getAnimations().length)).toBe(0); // typed out
       expect(await scan()).toEqual([]);
-      await copyButton(page).click();
-      await expect(copyButton(page)).toHaveText('copied');
+      await expect(sayHello(page)).toBeVisible(RETURN);
       expect(await scan()).toEqual([]);
     });
   }

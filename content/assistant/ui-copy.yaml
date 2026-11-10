@@ -5,7 +5,6 @@
 site:
   contact: Email is the quickest way to reach {{name}}.
   sayHello: Say hello?
-  copy: copy
   copied: copied
   emptyProfile: The full profile is not published yet. For now, the links above are the best way to get in touch.
   footer: © {{year}} {{fullName}}. All rights reserved.
@@ -46,8 +45,7 @@ chat:
 
 handoff:
   lead: Reach {{name}} directly
-  email: Email {{name}}
-  copy: copy email
+  email: Email
   linkedin: LinkedIn
   copied: Email address copied.
   copyFailed: "Could not copy automatically. The address is selected: press Ctrl+C (Cmd+C on a Mac)."

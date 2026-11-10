@@ -1,36 +1,11 @@
-import { useRef, useState } from 'react';
 import { handoffCopy } from '../copy';
+import { SayHello } from '../sections/SayHello';
 import { TextLink } from '../sections/ExternalLink';
-import { Button } from '../ui/button';
 import { buildMailto } from './mailto';
 
-type CopyStatus = 'idle' | 'copied' | 'failed';
-
-/** Clipboard API first; without it (insecure context, denied) select the visible address so the visitor can copy it. */
-async function copyText(text: string, fallbackEl: HTMLElement | null): Promise<'copied' | 'failed'> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'copied';
-  } catch {
-    /* fall through to the selection fallback */
-  }
-  if (!fallbackEl) return 'failed';
-  const selection = window.getSelection();
-  const range = document.createRange();
-  range.selectNodeContents(fallbackEl);
-  selection?.removeAllRanges();
-  selection?.addRange(range);
-  try {
-    if (document.execCommand('copy')) return 'copied';
-  } catch {
-    /* the address stays selected */
-  }
-  return 'failed';
-}
-
 /**
- * D16 option A: "Email <first>" (a mailto with the subject and the visitor's last question), "Copy email" for visitors
- * without a mail app, and LinkedIn. Static (initial chunk): the page uses it alone when the chat is not configured.
+ * D16 option A: the lead, the "Say hello?" button (copies the address) and LinkedIn / Email links (the mailto carries the
+ * subject and the visitor's last question). Static (initial chunk): the page uses it alone when the chat is not configured.
  * The question is plain text for the mailto body only (encoded in mailto.ts); it is never rendered as markup.
  */
 export function HandoffCard({
@@ -46,33 +21,19 @@ export function HandoffCard({
   question: string | null;
   lead?: string;
 }) {
-  const [status, setStatus] = useState<CopyStatus>('idle');
-  const addressRef = useRef<HTMLElement>(null);
   const c = handoffCopy(first);
-
-  async function copy() {
-    setStatus(await copyText(email, addressRef.current));
-  }
-
   return (
     <div className="chat-card" data-testid="handoff-card">
       <p className="chat-card-lead">{lead ?? c.lead}</p>
+      <SayHello email={email} first={first} />
       <div className="chat-card-actions">
-        <Button href={buildMailto(email, question)} variant="primary">
-          {c.email}
-        </Button>
-        <Button onClick={copy}>{c.copy}</Button>
-        <TextLink href={linkedin} external>
+        <TextLink href={linkedin} external icon="linkedin-2">
           {c.linkedin}
         </TextLink>
+        <TextLink href={buildMailto(email, question)} icon="mail">
+          {c.email}
+        </TextLink>
       </div>
-      <p className="chat-card-email">
-        <code ref={addressRef}>{email}</code>
-      </p>
-      <p role="status" className="chat-card-status">
-        {status === 'copied' ? c.copied : null}
-        {status === 'failed' ? c.copyFailed : null}
-      </p>
     </div>
   );
 }

@@ -123,56 +123,94 @@
     }
   }
 
-  /* Contact "Say hello?": plain pixel text you "run"; the revealed line types out in stepped characters (--chars set inline). */
-  .say-hello,
-  .say-line {
-    font-family: var(--font-heading);
-    font-size: 1.75rem;
-    line-height: 1.2;
-    color: var(--fg-strong);
+  /* Contact "Say hello?": one Button. The top padding is the room for the "copied" bubble (34px above the box), so the bubble never shifts or overlaps anything. */
+  .say {
+    padding-top: 2.5rem;
   }
 
-  @media (min-width: 640px) {
-    .say-hello,
-    .say-line {
-      font-size: 2.5rem;
-    }
+  .say-slot {
+    position: relative;
+    display: block;
+    width: fit-content;
+    max-width: 100%;
   }
 
-  .say-hello {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    margin: 0;
-    padding: 0.125rem 0.5rem;
-    border: 0;
-    background: none;
-    cursor: pointer;
+  /* Left-pinned content: the icon stays put while the label types and deletes. */
+  .say-btn {
+    justify-content: flex-start;
+    max-width: 100%;
+    white-space: nowrap;
   }
 
-  .say-glyph {
-    color: var(--accent);
-  }
-
-  .say-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 1rem;
-  }
-
-  .say-line {
-    margin: 0;
-    padding: 0.125rem 0;
+  /* Atkinson Mono: every character is 1ch, so the typed width is exact (--n characters, one per frame). */
+  .say-label {
+    display: inline-block;
     min-width: 0;
-    overflow-wrap: anywhere;
-    word-break: break-all;
-    animation: say-type calc(var(--frame) * 15) steps(var(--chars)) backwards;
+    width: calc(var(--n) * 1ch);
+    overflow: clip;
+    white-space: nowrap;
+  }
+
+  .say-label[data-anim='type'] {
+    animation: say-type calc(var(--frame) * var(--n)) steps(var(--n)) backwards;
+  }
+
+  .say-label[data-anim='delete'] {
+    animation: say-untype calc(var(--frame) * var(--n)) steps(var(--n)) forwards;
   }
 
   @keyframes say-type {
     from {
-      clip-path: inset(0 100% 0 0);
+      width: 0;
+    }
+  }
+
+  @keyframes say-untype {
+    to {
+      width: 0;
+    }
+  }
+
+  /* The "copied" bubble: accent face, pixel corners, a stepped tail pointing down at the box. */
+  .say-bubble {
+    --bw: 2px;
+    --sd: 0px;
+    --px-fill: var(--accent);
+    --px-border: var(--fg-strong);
+    position: absolute;
+    top: -34px;
+    right: -10px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 0.6rem;
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+
+  .say-tail {
+    position: absolute;
+    top: 100%;
+    left: 12px;
+    width: 12px;
+    height: 9px;
+    margin-top: -2px;
+    shape-rendering: crispEdges;
+  }
+
+  .say-bubble[data-state='in'] {
+    animation: say-pop calc(var(--frame) * 4) steps(4) backwards;
+  }
+
+  .say-bubble[data-state='out'] {
+    animation: say-pop-out calc(var(--frame) * 4) steps(4) forwards;
+  }
+
+  @keyframes say-pop {
+    from {
+      clip-path: inset(100% 0 0 0);
     }
 
     to {
@@ -180,27 +218,14 @@
     }
   }
 
-  .say-copy {
-    min-height: 2rem;
-    margin: 0;
-    padding: 0.125rem 0.5rem;
-    border: 0;
-    background: none;
-    color: var(--fg-strong);
-    font-family: var(--font-body);
-    font-size: 1rem;
-    font-weight: 700;
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
-    cursor: pointer;
-  }
+  @keyframes say-pop-out {
+    from {
+      clip-path: inset(0 0 0 0);
+    }
 
-  /* The "copied" tag: the accent button face (D5), like the ask section's tag. */
-  .say-copy[data-state='copied'] {
-    background: var(--accent);
-    color: var(--on-accent);
-    text-decoration: none;
+    to {
+      clip-path: inset(100% 0 0 0);
+    }
   }
 
   .say-note {
@@ -209,46 +234,15 @@
     color: var(--fg-strong);
   }
 
-  .say-hello:focus-visible {
-    background: var(--fg-strong);
-    color: var(--bg);
-  }
-
-  .say-hello:focus-visible .say-glyph {
-    color: inherit;
-  }
-
-  .say-hello:focus-visible .cursor {
-    background: var(--bg);
-  }
-
-  @media (hover: hover) {
-    .say-copy:hover,
-    .say-hello:hover {
-      background: var(--fg-strong);
-      color: var(--bg);
-    }
-
-    .say-hello:hover .say-glyph {
-      color: inherit;
-    }
-
-    .say-hello:hover .cursor {
-      background: var(--bg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .say-line {
-      animation: none;
-    }
-  }
-
   @media (forced-colors: active) {
-    .say-copy[data-state='copied'] {
+    .say-bubble {
       border: 2px solid ButtonText;
       background: ButtonFace;
       color: ButtonText;
+    }
+
+    .say-tail {
+      display: none;
     }
   }
 

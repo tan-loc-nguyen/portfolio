@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { COPIED_MS, createCopier, statusText, writeToClipboard, type CopyStatus } from './contactCopy';
+import { HOLD_MS, createCopier, createReturner, parseFrameMs, statusText, writeToClipboard, type CopyStatus, type Phase } from './contactCopy';
 
 const setup = (writeText: (t: string) => Promise<void>, clipboard = true) => {
   const seen: CopyStatus[] = [];
@@ -32,13 +32,17 @@ describe('createCopier', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('holds copied for 3.5 s', () => {
+    expect(HOLD_MS).toBe(3500);
+  });
+
   it('copies once, shows copied, settles to ready after the delay', async () => {
     const writeText = vi.fn(async () => undefined);
     const { seen, copier } = setup(writeText);
     await copier.copy();
     expect(writeText).toHaveBeenCalledExactlyOnceWith('alex@example.com');
     expect(seen).toEqual(['copied']);
-    vi.advanceTimersByTime(COPIED_MS - 1);
+    vi.advanceTimersByTime(HOLD_MS - 1);
     expect(seen).toEqual(['copied']);
     vi.advanceTimersByTime(1);
     expect(seen).toEqual(['copied', 'ready']);
@@ -48,20 +52,20 @@ describe('createCopier', () => {
     const writeText = vi.fn(async () => undefined);
     const { seen, copier } = setup(writeText);
     await copier.copy();
-    vi.advanceTimersByTime(COPIED_MS);
+    vi.advanceTimersByTime(HOLD_MS);
     await copier.copy();
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(seen).toEqual(['copied', 'ready', 'copied']);
-    vi.advanceTimersByTime(COPIED_MS);
+    vi.advanceTimersByTime(HOLD_MS);
     expect(seen.at(-1)).toBe('ready');
   });
 
   it('a copy during the copied window restarts the window', async () => {
     const { seen, copier } = setup(async () => undefined);
     await copier.copy();
-    vi.advanceTimersByTime(COPIED_MS - 100);
+    vi.advanceTimersByTime(HOLD_MS - 100);
     await copier.copy();
-    vi.advanceTimersByTime(COPIED_MS - 1);
+    vi.advanceTimersByTime(HOLD_MS - 1);
     expect(seen).not.toContain('ready');
     vi.advanceTimersByTime(1);
     expect(seen.at(-1)).toBe('ready');
@@ -70,7 +74,7 @@ describe('createCopier', () => {
   it('a rejecting clipboard is failed, never copied, and does not settle', async () => {
     const { seen, copier } = setup(() => Promise.reject(new Error('denied')));
     await copier.copy();
-    vi.advanceTimersByTime(COPIED_MS * 3);
+    vi.advanceTimersByTime(HOLD_MS * 3);
     expect(seen).toEqual(['failed']);
   });
 
@@ -84,9 +88,56 @@ describe('createCopier', () => {
     const { seen, copier } = setup(async () => undefined);
     await copier.copy();
     copier.dispose();
-    vi.advanceTimersByTime(COPIED_MS * 2);
+    vi.advanceTimersByTime(HOLD_MS * 2);
     await copier.copy();
     expect(seen).toEqual(['copied']);
+  });
+});
+
+describe('parseFrameMs (the --frame token)', () => {
+  it('reads ms and s values, and is 0 for anything else', () => {
+    expect(parseFrameMs('40ms')).toBe(40);
+    expect(parseFrameMs(' 0ms ')).toBe(0);
+    expect(parseFrameMs('0.04s')).toBe(40);
+    expect(parseFrameMs('')).toBe(0);
+    expect(parseFrameMs('nope')).toBe(0);
+  });
+});
+
+describe('createReturner (the stepped return to "Say hello?")', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const setup = (frame = 40) => {
+    const seen: Phase[] = [];
+    const returner = createReturner({ addressLength: 16, labelLength: 10, frameMs: () => frame, onPhase: (p) => seen.push(p) });
+    return { seen, returner };
+  };
+
+  it('deletes the address one frame per character, then types the label back, then is idle', () => {
+    const { seen, returner } = setup();
+    returner.start();
+    expect(seen).toEqual(['deleting']);
+    vi.advanceTimersByTime(17 * 40 - 1);
+    expect(seen).toEqual(['deleting']);
+    vi.advanceTimersByTime(1);
+    expect(seen).toEqual(['deleting', 'retyping']);
+    vi.advanceTimersByTime(11 * 40);
+    expect(seen).toEqual(['deleting', 'retyping', 'idle']);
+  });
+
+  it('with a 0 ms frame (reduced motion) every phase still arrives, without waiting', () => {
+    const { seen, returner } = setup(0);
+    returner.start();
+    vi.runAllTimers();
+    expect(seen).toEqual(['deleting', 'retyping', 'idle']);
+  });
+
+  it('dispose stops the remaining phases', () => {
+    const { seen, returner } = setup();
+    returner.start();
+    returner.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(seen).toEqual(['deleting']);
   });
 });
 

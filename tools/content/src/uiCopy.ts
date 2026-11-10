@@ -14,7 +14,6 @@ export const UiCopySchema = z.strictObject({
   site: z.strictObject({
     contact: copy(...NAME),
     sayHello: copy(),
-    copy: copy(),
     copied: copy(),
     emptyProfile: copy(),
     footer: copy('year', 'fullName'),
@@ -53,8 +52,7 @@ export const UiCopySchema = z.strictObject({
   }),
   handoff: z.strictObject({
     lead: copy(...NAME),
-    email: copy(...NAME),
-    copy: copy(),
+    email: copy(),
     linkedin: copy(),
     copied: copy(),
     copyFailed: copy(),

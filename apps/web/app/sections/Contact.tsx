@@ -13,7 +13,7 @@ export function Contact({ profile }: { profile: ProfileFm }) {
       <SectionHeading id="contact-title">contact</SectionHeading>
       <p className="mt-10 max-w-[52ch]">{contactLine(first)}</p>
       {/* The handoff / contact card of the chat (Task 8.x) joins here. */}
-      <div className="mt-6">
+      <div className="mt-2">
         <SayHello email={profile.email} first={first} />
       </div>
       <ul className="m-0 mt-6 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
