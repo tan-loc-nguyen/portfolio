@@ -21,7 +21,7 @@ function page(over: { holeAfterExperience?: number; skipHeading?: boolean } = {}
     el(100, ex + 120, 300, 'Acme line', 'p'),
     el(100, ex + 180, 300, 'Globex line', 'p'),
     el(100, co + 60, 120, 'contact', 'h2'),
-    el(100, co + 120, 200, 'Say hello', 'a'),
+    el(100, co + 120, 200, 'Say hi', 'a'),
   ];
   return {
     elements,

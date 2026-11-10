@@ -734,7 +734,7 @@ test.describe('XSS (Review Focus 4): model and corpus text is only ever text', (
 });
 
 test.describe('hand-off card, notices and limits (D16)', () => {
-  test('a handoff event shows ONE card: the lead, "Say hello?", LinkedIn and Email (mailto with the subject and the encoded question), nothing else', async ({ page }) => {
+  test('a handoff event shows ONE card: the lead, "Say hi?", LinkedIn and Email (mailto with the subject and the encoded question), nothing else', async ({ page }) => {
     await mockChat(page, HANDOFF);
     await ready(page);
     await askButton(page).click();
@@ -744,7 +744,7 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(card).toBeVisible();
     await expect(panel(page).getByTestId('handoff-card')).toHaveCount(1);
     await expect(card.getByText(`Reach ${OWNER} directly`)).toBeVisible();
-    await expect(card.getByRole('button')).toHaveText(['Say hello?']);
+    await expect(card.getByRole('button')).toHaveText(['Say hi?']);
     await expect(card.getByRole('button', { name: /copy email|Email Alex/ })).toHaveCount(0);
     await expect(card.getByRole('link')).toHaveText(['LinkedIn', 'Email']);
     const email = card.getByRole('link', { name: 'Email', exact: true });
@@ -760,14 +760,14 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await shot(page, 'handoff-card');
   });
 
-  test('Say hello? in the card: copies with the clipboard API and says so, the bubble is not clipped by the panel; without the API the address is selected and the note says what to do', async ({ page, context }) => {
+  test('Say hi? in the card: copies with the clipboard API and says so, the bubble is not clipped by the panel; without the API the address is selected and the note says what to do', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
     await mockChat(page, HANDOFF);
     await ready(page);
     await askButton(page).click();
     await ask(page, 'Google?');
     const card = panel(page).getByTestId('handoff-card');
-    await card.getByRole('button', { name: 'Say hello?' }).click();
+    await card.getByRole('button', { name: 'Say hi?' }).click();
     await expect(card.getByRole('status')).toHaveText('Email address copied.');
     await expect(card.getByRole('button', { name: 'alex@example.com' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('alex@example.com');
@@ -793,7 +793,7 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(card.locator('.say-bubble')).toHaveCount(0, { timeout: 12_000 }); // the return, after the hold
     await expect.poll(() => card.getByRole('button').evaluate((e) => e.style.minWidth)).toBe(''); // idle again
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
-    await card.getByRole('button', { name: 'Say hello?' }).click();
+    await card.getByRole('button', { name: 'Say hi?' }).click();
     await expect(card.getByRole('status')).toContainText('The address is selected');
     await expect(card.locator('.say-bubble')).toHaveCount(0);
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('alex@example.com');
@@ -806,7 +806,7 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await askButton(page).click();
     await ask(page, 'Google?');
     const card = panel(page).getByTestId('handoff-card');
-    const button = card.getByRole('button', { name: 'Say hello?' });
+    const button = card.getByRole('button', { name: 'Say hi?' });
     const lead = card.locator('.chat-card-lead');
     const actions = card.locator('.chat-card-actions');
     const order = await card.evaluate((root) => {

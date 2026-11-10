@@ -1,4 +1,4 @@
-// The "Say hello?" copy logic, DOM-free so it can be unit tested with a fake clipboard.
+// The "Say hi?" copy logic, DOM-free so it can be unit tested with a fake clipboard.
 export type CopyStatus = 'ready' | 'copied' | 'failed';
 
 /** How long the address and the copied bubble stay before the button returns. */

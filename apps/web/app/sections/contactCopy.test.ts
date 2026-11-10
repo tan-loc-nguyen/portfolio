@@ -145,7 +145,7 @@ describe('parseFrameMs (the --frame token)', () => {
   });
 });
 
-describe('createReturner (the stepped return to "Say hello?")', () => {
+describe('createReturner (the stepped return to "Say hi?")', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   const setup = (frame = 40) => {

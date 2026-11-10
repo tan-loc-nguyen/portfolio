@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-// The contact section's "Say hello?" morph button (fictional "Alex Example" corpus). Production build.
+// The contact section's "Say hi?" morph button (fictional "Alex Example" corpus). Production build.
 const EMAIL = 'alex@example.com';
 const RETURN = { timeout: 12_000 }; // the 3.5 s hold plus the stepped return, on a slow machine
 const section = (page: Page) => page.locator('#contact');
-const sayHello = (page: Page) => section(page).getByRole('button', { name: 'Say hello?' });
+const sayHello = (page: Page) => section(page).getByRole('button', { name: 'Say hi?' });
 const openButton = (page: Page) => section(page).getByRole('button', { name: EMAIL });
 const bubble = (page: Page) => section(page).locator('.say-bubble');
 const heading = (page: Page) => section(page).locator('h2');
@@ -19,7 +19,7 @@ async function ready(page: Page) {
   await sayHello(page).scrollIntoViewIfNeeded();
 }
 
-test.describe('contact: Say hello?', () => {
+test.describe('contact: Say hi?', () => {
   test.beforeEach(({ context }) => context.grantPermissions(['clipboard-read', 'clipboard-write']));
 
   test('idle: one primary button with the mail icon, no address on screen, then the links', async ({ page }) => {

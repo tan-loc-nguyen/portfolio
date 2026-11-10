@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 //  - the skip link is the first stop, and the nav also has "contact";
 //  - the header has the theme toggle and then the compact ask button (Task 8.2) AFTER the nav links (the header is a nav,
 //    then the actions, the ask button right-most);
-//  - the fictional project has two links (live project, source code); the contact section has the "Say hello?" button, then
+//  - the fictional project has two links (live project, source code); the contact section has the "Say hi?" button, then
 //    GitHub, LinkedIn and Email (the plan only says "contact links"; the resume is in the hero only).
 const ORDER = [
   'Skip to content',
@@ -27,7 +27,7 @@ const ORDER = [
   'Start the slime game (keyboard required)',
   /^Live project/,
   /^Source code/,
-  /Say hello\?$/,
+  /Say hi\?$/,
   'GitHub',
   'LinkedIn',
   'Email',
@@ -106,7 +106,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         back.push((await stopInfo(page)).name);
       }
       expect(back.slice(0, 2)).toEqual(['LinkedIn', 'GitHub']);
-      expect(back[2]).toMatch(/Say hello\?$/);
+      expect(back[2]).toMatch(/Say hi\?$/);
       expect(back[3]).toMatch(/^Source code/);
       expect(back[4]).toMatch(/^Live project/);
       expect(back[5]).toBe('Start the slime game (keyboard required)');

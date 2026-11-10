@@ -595,11 +595,11 @@
   {
    "x": 96,
    "y": 2273,
-   "w": 165,
+   "w": 135,
    "h": 40,
    "kind": "box",
    "tag": "button",
-   "label": "Say hello?"
+   "label": "Say hi?"
   },
   {
    "x": 96,

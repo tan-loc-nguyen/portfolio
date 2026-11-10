@@ -537,10 +537,10 @@ test.describe('every visible element is a platform (D33), on the real page', () 
     expect(list.some((p) => p.tag === 'a' && p.label === 'GitHub')).toBe(true);
     expect(list.some((p) => p.tag === 'button' && p.label.startsWith('What did'))).toBe(true);
     expect(list.some((p) => p.tag === 'li' && p.label === 'TypeScript' && p.kind === 'box')).toBe(true);
-    // the Contact "Say hello?" button is a platform at its own box
-    const hello = list.find((p) => p.tag === 'button' && p.label.includes('Say hello?'))!;
-    expect(hello, 'the Contact "Say hello?" button').toBeDefined();
-    const helloBox = await page.locator('#contact button', { hasText: 'Say hello?' }).evaluate((e) => {
+    // the Contact "Say hi?" button is a platform at its own box
+    const hello = list.find((p) => p.tag === 'button' && p.label.includes('Say hi?'))!;
+    expect(hello, 'the Contact "Say hi?" button').toBeDefined();
+    const helloBox = await page.locator('#contact button', { hasText: 'Say hi?' }).evaluate((e) => {
       const r = e.getBoundingClientRect();
       return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height };
     });

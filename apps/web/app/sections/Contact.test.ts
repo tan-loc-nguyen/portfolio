@@ -16,11 +16,11 @@ const profile: ProfileFm = {
 const out = renderToStaticMarkup(createElement(Contact, { profile }));
 
 describe('Contact, idle (what the prerendered page and a crawler see)', () => {
-  it('has one primary "Say hello?" button with the mail icon, and no glyph or cursor', () => {
+  it('has one primary "Say hi?" button with the mail icon, and no glyph or cursor', () => {
     const btn = /<button data-slot="button" type="button" class="([^"]*)">([\s\S]*?)<\/button>/.exec(out);
     expect(btn).not.toBeNull();
     expect(btn![1]).toContain('px-btn-primary');
-    expect(btn![2]).toMatch(/^<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#mail"[\s\S]*?<\/svg><span class="say-label"[^>]*>Say hello\?<\/span>$/);
+    expect(btn![2]).toMatch(/^<svg[^>]*aria-hidden="true"[\s\S]*?<use href="\/icons\.svg#mail"[\s\S]*?<\/svg><span class="say-label"[^>]*>Say hi\?<\/span>$/);
     expect(out).not.toContain('class="cursor"');
     expect(out).not.toContain('copied');
   });
@@ -39,8 +39,8 @@ describe('Contact, idle (what the prerendered page and a crawler see)', () => {
   });
   it('the order is the button, then the sentence, then the links', () => {
     const at = (needle: string) => out.indexOf(needle);
-    expect(at('Say hello?')).toBeGreaterThan(-1);
-    expect(at('Say hello?')).toBeLessThan(at('Email is the quickest way'));
+    expect(at('Say hi?')).toBeGreaterThan(-1);
+    expect(at('Say hi?')).toBeLessThan(at('Email is the quickest way'));
     expect(at('Email is the quickest way')).toBeLessThan(at('>GitHub<'));
     expect(out).not.toContain('say-bubble');
   });
