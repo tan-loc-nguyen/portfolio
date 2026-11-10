@@ -171,7 +171,7 @@
     }
   }
 
-  /* The "copied" bubble: above the button's right end, its stepped tail tip on the button's top border (one pixel step in from the corner). */
+  /* The "copied" bubble: its body goes up and right of the button's top-right corner; the stepped tail tip rests on the top border, one pixel step in from the corner. */
   .say-bubble {
     --bw: 2px;
     --sd: 0px;
@@ -179,7 +179,7 @@
     --px-border: var(--fg-strong);
     position: absolute;
     top: -33px;
-    right: 0;
+    left: calc(100% - 10px);
     display: inline-flex;
     align-items: center;
     min-height: 26px;
@@ -193,11 +193,23 @@
   .say-tail {
     position: absolute;
     top: 100%;
-    right: 3px;
+    left: 3px;
     width: 12px;
     height: 9px;
     margin-top: -2px;
     shape-rendering: crispEdges;
+  }
+
+  /* No room on the right: the body goes left of the same tip, the tail mirrored. */
+  .say-bubble[data-side='left'] {
+    left: auto;
+    right: 0;
+  }
+
+  .say-bubble[data-side='left'] .say-tail {
+    left: auto;
+    right: 3px;
+    transform: scaleX(-1);
   }
 
   .say-bubble[data-state='in'] {

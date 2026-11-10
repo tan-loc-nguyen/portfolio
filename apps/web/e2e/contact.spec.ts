@@ -160,7 +160,7 @@ test.describe('contact: Say hello?', () => {
   });
 
   for (const [width, height] of [[1280, 800], [375, 800]] as const) {
-    test(`${width}px: the bubble sits above the right end of the button, its tail touches the button, nothing moves`, async ({ page }) => {
+    test(`${width}px: the bubble body extends right of the tail, the tail tip touches the button's top-right corner, nothing moves`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await ready(page);
       const paragraph = section(page).locator('p').first();
@@ -168,24 +168,26 @@ test.describe('contact: Say hello?', () => {
       const before = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())!, b: (await sayHello(page).boundingBox())! };
       await sayHello(page).click();
       await expect(bubble(page)).toHaveText('copied');
+      await expect(bubble(page)).toHaveAttribute('data-side', 'right');
+      await expect.poll(() => openButton(page).locator('.say-label').evaluate((e) => e.getAnimations().length)).toBe(0); // typed out
       const b = (await bubble(page).boundingBox())!;
       const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
       const box = (await openButton(page).boundingBox())!;
       const after = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
       expect(after).toEqual({ p: before.p, l: before.l });
       expect(box.y).toBe(before.b.y);
-      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5); // no overhang past the right edge
-      expect(b.x + b.width).toBeGreaterThanOrEqual(box.x + box.width - 0.5); // right edges aligned
-      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x).toBeGreaterThanOrEqual(box.x + box.width - 16); // the body starts at the corner and goes right
+      expect(b.x + b.width).toBeGreaterThan(box.x + box.width);
+      expect(b.x + b.width).toBeLessThanOrEqual(width);
       expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1); // the tip rests on the top border
-      expect(tail.x + tail.width).toBeLessThanOrEqual(box.x + box.width);
-      expect(tail.x + tail.width).toBeGreaterThanOrEqual(box.x + box.width - 8);
+      expect(tail.x).toBeGreaterThanOrEqual(box.x + box.width - 8); // one pixel step in from the corner notch
+      expect(tail.x + 4).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(b.y).toBeGreaterThan(before.p.y + before.p.height); // below the sentence, not on it
       expect(await bubble(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
     });
   }
 
-  test('a 30 character address at 375px: the bubble stays on screen and nothing scrolls sideways', async ({ page }) => {
+  test('a 30 character address at 375px: the bubble flips to the left side, stays on screen, the tip still touches the corner, nothing scrolls sideways', async ({ page }) => {
     const long = 'alexander.longname@example.com';
     await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
       const res = await route.fetch();
@@ -196,10 +198,15 @@ test.describe('contact: Say hello?', () => {
     await sayHello(page).click();
     await expect(section(page).getByRole('button', { name: long })).toBeVisible();
     await expect(bubble(page)).toHaveText('copied');
+    await expect(bubble(page)).toHaveAttribute('data-side', 'left');
     const b = (await bubble(page).boundingBox())!;
+    const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
     const box = (await section(page).locator('.say-btn').boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(Math.min(375, box.x + box.width + 0.5));
+    expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1);
+    expect(tail.x + tail.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(tail.x + tail.width).toBeGreaterThanOrEqual(box.x + box.width - 8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 

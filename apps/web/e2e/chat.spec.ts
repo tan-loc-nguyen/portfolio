@@ -771,19 +771,19 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(card.getByRole('status')).toHaveText('Email address copied.');
     await expect(card.getByRole('button', { name: 'alex@example.com' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('alex@example.com');
-    // the bubble is inside the scrolling log (not cut off), above the right end of the button, its tail on the button, below the lead
+    // with room on the right the body extends right of the tail, inside the scrolling log (not cut off), the tip on the button's top border
     const bubble = card.locator('.say-bubble');
+    await expect(bubble).toHaveAttribute('data-side', 'right');
     const box = (await bubble.boundingBox())!;
     const tail = (await bubble.locator('.say-tail').boundingBox())!;
     const button = (await card.getByRole('button', { name: 'alex@example.com' }).boundingBox())!;
     const log = (await panel(page).locator('.chat-log').boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
+    expect(box.x).toBeGreaterThanOrEqual(button.x + button.width - 16);
     expect(box.x + box.width).toBeLessThanOrEqual(log.x + log.width);
-    expect(box.x).toBeGreaterThanOrEqual(log.x);
     expect(box.y).toBeGreaterThanOrEqual(log.y);
     expect(Math.abs(tail.y + tail.height - button.y)).toBeLessThanOrEqual(1);
-    expect(tail.x + tail.width).toBeLessThanOrEqual(button.x + button.width);
-    expect(tail.x + tail.width).toBeGreaterThanOrEqual(button.x + button.width - 8);
+    expect(tail.x).toBeGreaterThanOrEqual(button.x + button.width - 8);
+    expect(tail.x + 4).toBeLessThanOrEqual(button.x + button.width + 1);
     const lead = (await card.locator('.chat-card-lead').boundingBox())!;
     expect(box.y).toBeGreaterThan(lead.y + lead.height);
     await shot(page, 'handoff-card-open');
