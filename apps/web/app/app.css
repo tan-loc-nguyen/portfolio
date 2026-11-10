@@ -123,9 +123,9 @@
     }
   }
 
-  /* Contact "Say hello?": one Button. The top padding is the room for the "copied" bubble (34px above the box), so the bubble never shifts or overlaps anything. */
+  /* Contact "Say hello?": one Button. The top padding is the room for the "copied" bubble (33px above the box), so the bubble never shifts or overlaps anything. */
   .say {
-    padding-top: 2.5rem;
+    padding-top: 2.25rem;
   }
 
   .say-slot {
@@ -171,15 +171,15 @@
     }
   }
 
-  /* The "copied" bubble: accent face, pixel corners, a stepped tail pointing down at the box. */
+  /* The "copied" bubble: above the button's right end, its stepped tail tip on the button's top border (one pixel step in from the corner). */
   .say-bubble {
     --bw: 2px;
     --sd: 0px;
     --px-fill: var(--accent);
     --px-border: var(--fg-strong);
     position: absolute;
-    top: -34px;
-    right: -10px;
+    top: -33px;
+    right: 0;
     display: inline-flex;
     align-items: center;
     min-height: 26px;
@@ -193,7 +193,7 @@
   .say-tail {
     position: absolute;
     top: 100%;
-    left: 12px;
+    right: 3px;
     width: 12px;
     height: 9px;
     margin-top: -2px;
@@ -208,23 +208,24 @@
     animation: say-pop-out calc(var(--frame) * 4) steps(4) forwards;
   }
 
+  /* The clip reaches 9px below the box so it never cuts the tail; it opens upward from the tail tip. */
   @keyframes say-pop {
     from {
-      clip-path: inset(100% 0 0 0);
+      clip-path: inset(calc(100% + 9px) 0 -9px 0);
     }
 
     to {
-      clip-path: inset(0 0 0 0);
+      clip-path: inset(0 0 -9px 0);
     }
   }
 
   @keyframes say-pop-out {
     from {
-      clip-path: inset(0 0 0 0);
+      clip-path: inset(0 0 -9px 0);
     }
 
     to {
-      clip-path: inset(100% 0 0 0);
+      clip-path: inset(calc(100% + 9px) 0 -9px 0);
     }
   }
 

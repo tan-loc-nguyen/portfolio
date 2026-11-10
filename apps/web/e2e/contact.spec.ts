@@ -159,23 +159,48 @@ test.describe('contact: Say hello?', () => {
     await expect(sayHello(page)).toBeVisible(RETURN);
   });
 
-  test('the bubble sits at the top right, above the box, and nothing moves when it appears', async ({ page }) => {
+  for (const [width, height] of [[1280, 800], [375, 800]] as const) {
+    test(`${width}px: the bubble sits above the right end of the button, its tail touches the button, nothing moves`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await ready(page);
+      const paragraph = section(page).locator('p').first();
+      const links = section(page).getByRole('list');
+      const before = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())!, b: (await sayHello(page).boundingBox())! };
+      await sayHello(page).click();
+      await expect(bubble(page)).toHaveText('copied');
+      const b = (await bubble(page).boundingBox())!;
+      const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
+      const box = (await openButton(page).boundingBox())!;
+      const after = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
+      expect(after).toEqual({ p: before.p, l: before.l });
+      expect(box.y).toBe(before.b.y);
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5); // no overhang past the right edge
+      expect(b.x + b.width).toBeGreaterThanOrEqual(box.x + box.width - 0.5); // right edges aligned
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1); // the tip rests on the top border
+      expect(tail.x + tail.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(tail.x + tail.width).toBeGreaterThanOrEqual(box.x + box.width - 8);
+      expect(b.y).toBeGreaterThan(before.p.y + before.p.height); // below the sentence, not on it
+      expect(await bubble(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    });
+  }
+
+  test('a 30 character address at 375px: the bubble stays on screen and nothing scrolls sideways', async ({ page }) => {
+    const long = 'alexander.longname@example.com';
+    await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll(EMAIL, long) });
+    });
+    await page.setViewportSize({ width: 375, height: 800 });
     await ready(page);
-    const paragraph = section(page).locator('p').first();
-    const links = section(page).getByRole('list');
-    const before = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
-    const idle = (await sayHello(page).boundingBox())!;
     await sayHello(page).click();
+    await expect(section(page).getByRole('button', { name: long })).toBeVisible();
     await expect(bubble(page)).toHaveText('copied');
     const b = (await bubble(page).boundingBox())!;
-    const box = (await openButton(page).boundingBox())!;
-    const after = { p: (await paragraph.boundingBox())!, l: (await links.boundingBox())! };
-    expect(after).toEqual(before);
-    expect(box.y).toBe(idle.y);
-    expect(b.y + b.height).toBeLessThan(box.y); // above the box (the tail reaches down to it)
-    expect(b.y).toBeGreaterThan(before.p.y + before.p.height); // below the sentence, not on it
-    expect(Math.abs(b.x + b.width - (box.x + box.width + 10))).toBeLessThanOrEqual(1); // 10px past the right edge
-    expect(await bubble(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    const box = (await section(page).locator('.say-btn').boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(Math.min(375, box.x + box.width + 0.5));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 
   test('375px: no horizontal scroll, idle or with the bubble open; the bubble stays on screen', async ({ page }) => {

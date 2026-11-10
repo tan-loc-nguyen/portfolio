@@ -6,10 +6,10 @@ import { createCopier, createReturner, parseFrameMs, statusText, type CopyStatus
 const TAIL = (
   <svg className="say-tail" viewBox="0 0 12 9" aria-hidden="true">
     <rect x="0" y="0" width="12" height="3" fill="var(--fg-strong)" />
-    <rect x="0" y="3" width="8" height="3" fill="var(--fg-strong)" />
-    <rect x="0" y="6" width="4" height="3" fill="var(--fg-strong)" />
+    <rect x="4" y="3" width="8" height="3" fill="var(--fg-strong)" />
+    <rect x="8" y="6" width="4" height="3" fill="var(--fg-strong)" />
     <rect x="2" y="0" width="8" height="3" fill="var(--accent)" />
-    <rect x="2" y="3" width="4" height="3" fill="var(--accent)" />
+    <rect x="6" y="3" width="4" height="3" fill="var(--accent)" />
   </svg>
 );
 
