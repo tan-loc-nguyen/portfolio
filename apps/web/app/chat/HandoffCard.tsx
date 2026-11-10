@@ -3,11 +3,7 @@ import { SayHello } from '../sections/SayHello';
 import { TextLink } from '../sections/ExternalLink';
 import { buildMailto } from './mailto';
 
-/**
- * D16 option A: the lead, the "Say hello?" button (copies the address) and LinkedIn / Email links (the mailto carries the
- * subject and the visitor's last question). Static (initial chunk): the page uses it alone when the chat is not configured.
- * The question is plain text for the mailto body only (encoded in mailto.ts); it is never rendered as markup.
- */
+/** The hand-off options (D16): in the initial chunk, the page uses it alone when the chat is not configured. */
 export function HandoffCard({
   first,
   email,

@@ -33,6 +33,7 @@ export function createCopier({ text, getClipboard, onStatus }: Deps) {
       clearTimeout(timer);
       const ok = await done;
       if (disposed) return;
+      clearTimeout(timer); // another copy may have started its hold while this one was in flight
       onStatus(ok ? 'copied' : 'failed');
       if (ok) timer = setTimeout(() => onStatus('ready'), HOLD_MS);
     },
@@ -58,6 +59,7 @@ export function createReturner({ addressLength, labelLength, frameMs, onPhase }:
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
     start() {
+      clearTimeout(timer);
       const frame = frameMs();
       onPhase('deleting');
       timer = setTimeout(() => {

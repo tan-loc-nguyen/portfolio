@@ -13,10 +13,7 @@ const TAIL = (
   </svg>
 );
 
-/**
- * One button: "Say hello?" -> click copies the address, the same button types it into its label and a "copied" bubble
- * pops; after HOLD_MS everything steps back. The Email link next to it is the no-JS fallback.
- */
+/** One button: click copies and types the address in; after HOLD_MS it steps back. The Email link is the no-JS fallback. */
 export function SayHello({ email, first }: { email: string; first: string }) {
   const c = handoffCopy(first);
   const label = UI.site.sayHello;

@@ -94,6 +94,47 @@ describe('createCopier', () => {
   });
 });
 
+describe('overlapping work leaks no timers', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('two copy() calls in flight at once leave exactly ONE hold timer, and dispose clears it', async () => {
+    const resolvers: (() => void)[] = [];
+    const writeText = () => new Promise<void>((resolve) => resolvers.push(resolve));
+    const seen: CopyStatus[] = [];
+    const copier = createCopier({ text: 'a@b.c', getClipboard: () => ({ writeText }), onStatus: (s) => seen.push(s) });
+    const first = copier.copy();
+    const second = copier.copy();
+    resolvers.forEach((r) => r());
+    await Promise.all([first, second]);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(seen.filter((s) => s === 'ready')).toHaveLength(1);
+
+    const third = copier.copy();
+    const fourth = copier.copy();
+    resolvers.forEach((r) => r());
+    await Promise.all([third, fourth]);
+    copier.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('createReturner.start() twice runs ONE phase chain, and dispose leaves no timer', () => {
+    const seen: Phase[] = [];
+    const returner = createReturner({ addressLength: 16, labelLength: 10, frameMs: () => 40, onPhase: (p) => seen.push(p) });
+    returner.start();
+    returner.start();
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(17 * 40 + 11 * 40);
+    expect(seen.filter((p) => p === 'retyping')).toHaveLength(1);
+    expect(seen.filter((p) => p === 'idle')).toHaveLength(1);
+    returner.start();
+    returner.start();
+    returner.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('parseFrameMs (the --frame token)', () => {
   it('reads ms and s values, and is 0 for anything else', () => {
     expect(parseFrameMs('40ms')).toBe(40);
