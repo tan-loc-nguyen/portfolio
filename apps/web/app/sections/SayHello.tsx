@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { UI, handoffCopy } from '../copy';
 import { Button } from '../ui/button';
 import { createCopier, createReturner, parseFrameMs, statusText, type CopyStatus, type Phase } from './contactCopy';
@@ -33,6 +33,7 @@ export function SayHello({ email, first }: { email: string; first: string }) {
   const [status, setStatus] = useState<CopyStatus>('ready');
   const [pops, setPops] = useState(0);
   const [heldWidth, setHeldWidth] = useState<number>();
+  const [wrap, setWrap] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -69,6 +70,17 @@ export function SayHello({ email, first }: { email: string; first: string }) {
       returner.dispose();
     };
   }, [email, label, goTo]);
+
+  // The label's font-size steps down (CSS) to fit the address on one line; below its floor the label wraps instead of clipping.
+  useLayoutEffect(() => {
+    const label = labelRef.current;
+    const say = slotRef.current?.parentElement;
+    if (phase === 'open' && label && say) {
+      setWrap(label.scrollWidth > say.clientWidth - label.offsetLeft - parseFloat(getComputedStyle(buttonRef.current!).paddingRight) + 0.5);
+    } else if (phase !== 'deleting') {
+      setWrap(false);
+    }
+  }, [phase]);
 
   // The failure note says the address is selected.
   useEffect(() => {
@@ -119,7 +131,7 @@ export function SayHello({ email, first }: { email: string; first: string }) {
           style={heldWidth ? { minWidth: heldWidth } : undefined}
           onClick={onClick}
         >
-          <span ref={labelRef} className="say-label" data-anim={anim} style={{ '--n': text.length } as CSSProperties}>
+          <span ref={labelRef} className="say-label" data-anim={anim} data-wrap={wrap || undefined} style={{ '--n': text.length } as CSSProperties}>
             {text}
           </span>
         </Button>

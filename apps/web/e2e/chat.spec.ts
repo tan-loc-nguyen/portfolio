@@ -1010,6 +1010,44 @@ test.describe('hand-off card, notices and limits (D16)', () => {
   });
 });
 
+for (const address of ['alexander.long@example.com', 'alexander.longname@example.com']) {
+  for (const [width, desktop] of [[320, false], [360, false], [375, false], [1024, true]] as const) {
+    test(`hand-off card, a ${address.length} character address at ${width}px: shown in full, the bubble stays inside the ${desktop ? 'panel' : 'sheet'}`, async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
+      await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
+        const res = await route.fetch();
+        await route.fulfill({ response: res, body: (await res.text()).replaceAll('alex@example.com', address) });
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await mockChat(page, HANDOFF);
+      await ready(page);
+      await askButton(page).click();
+      await ask(page, 'Google?');
+      const container = desktop ? panel(page) : sheet(page);
+      const card = container.getByTestId('handoff-card');
+      const idleHeight = (await card.getByRole('button', { name: 'Say hi?' }).boundingBox())!.height;
+      await card.getByRole('button', { name: 'Say hi?' }).click();
+      const open = card.getByRole('button', { name: address });
+      await expect(open).toBeVisible();
+      const bubble = card.locator('.say-bubble');
+      await expect(bubble).toHaveText('copied');
+      await expect.poll(() => open.locator('.say-label').evaluate((e) => e.getAnimations().length)).toBe(0);
+      const label = await open.locator('.say-label').evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth, font: parseFloat(getComputedStyle(e).fontSize) }));
+      expect(label.scroll).toBeLessThanOrEqual(label.client);
+      expect(label.font).toBeGreaterThanOrEqual(12);
+      expect(Math.abs((await open.boundingBox())!.height - idleHeight)).toBeLessThanOrEqual(0.5); // the box does not grow
+      const b = (await bubble.boundingBox())!;
+      const tail = (await bubble.locator('.say-tail').boundingBox())!;
+      const box = (await open.boundingBox())!;
+      const log = (await container.locator('.chat-log').boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(log.x);
+      expect(b.x + b.width).toBeLessThanOrEqual(log.x + log.width);
+      expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+}
+
 test.describe('mobile: the modal full-screen sheet with a history entry (D8, ruling 3)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

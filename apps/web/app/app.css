@@ -124,6 +124,10 @@
   }
 
   /* Contact "Say hi?": one Button; the bubble hangs 33px above it into the 2.5rem the callers leave above. */
+  .say {
+    container-type: inline-size;
+  }
+
   .say-slot {
     position: relative;
     display: block;
@@ -140,11 +144,21 @@
 
   /* Atkinson Mono: every character is 1ch, so the typed width is exact (--n characters, one per frame). */
   .say-label {
+    /* shrinks (to a 0.75rem floor) so the whole address fits the width left beside the icon: bold Atkinson Mono is 0.632em per character (0.64 with slack), 4rem of button chrome */
+    font-size: clamp(0.75rem, calc((100cqw - 4rem - 2px) / (var(--n) * 0.64)), 1rem);
     display: inline-block;
     min-width: 0;
     width: calc(var(--n) * 1ch);
     overflow: clip;
     white-space: nowrap;
+  }
+
+  /* Below the floor the label wraps (and skips the stepped width, which would wrap a column of letters) instead of clipping. */
+  .say-label[data-wrap] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    animation: none !important;
   }
 
   .say-label[data-anim='type'] {

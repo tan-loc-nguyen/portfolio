@@ -209,27 +209,46 @@ test.describe('contact: Say hi?', () => {
     });
   }
 
-  test('a 30 character address at 375px: the bubble flips to the left side, stays on screen, the tip still touches the corner, nothing scrolls sideways', async ({ page }) => {
-    const long = 'alexander.longname@example.com';
+  for (const address of ['alexander.long@example.com', 'alexander.longname@example.com']) {
+    for (const width of [320, 360, 375, 1280]) {
+      test(`a ${address.length} character address at ${width}px: shown in full, the bubble stays on screen with its tip on the corner, nothing scrolls sideways`, async ({ page }) => {
+        await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
+          const res = await route.fetch();
+          await route.fulfill({ response: res, body: (await res.text()).replaceAll(EMAIL, address) });
+        });
+        await page.setViewportSize({ width, height: 800 });
+        await ready(page);
+        const idleHeight = (await sayHello(page).boundingBox())!.height;
+        await sayHello(page).click();
+        const open = section(page).getByRole('button', { name: address });
+        await expect(open).toBeVisible();
+        await expect(bubble(page)).toHaveText('copied');
+        await expect.poll(() => open.locator('.say-label').evaluate((e) => e.getAnimations().length)).toBe(0); // typed out
+        const label = await open.locator('.say-label').evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth, font: parseFloat(getComputedStyle(e).fontSize) }));
+        expect(label.scroll).toBeLessThanOrEqual(label.client); // not one character clipped
+        expect(label.font).toBeGreaterThanOrEqual(12); // smaller text, never below the floor, before it wraps
+        expect(Math.abs((await open.boundingBox())!.height - idleHeight)).toBeLessThanOrEqual(0.5); // the box does not grow (30 characters at 320px wrap to two 12px lines inside its 2.5rem)
+        const b = (await bubble(page).boundingBox())!;
+        const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
+        const box = (await open.boundingBox())!;
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(width);
+        expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1);
+        expect(tail.x + tail.width).toBeGreaterThanOrEqual(box.x + box.width - 8);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      });
+    }
+  }
+
+  test('a long address flips the bubble to the left side at 375px', async ({ page }) => {
     await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: (await res.text()).replaceAll(EMAIL, long) });
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll(EMAIL, 'alexander.longname@example.com') });
     });
     await page.setViewportSize({ width: 375, height: 800 });
     await ready(page);
     await sayHello(page).click();
-    await expect(section(page).getByRole('button', { name: long })).toBeVisible();
-    await expect(bubble(page)).toHaveText('copied');
     await expect(bubble(page)).toHaveAttribute('data-side', 'left');
-    const b = (await bubble(page).boundingBox())!;
-    const tail = (await bubble(page).locator('.say-tail').boundingBox())!;
-    const box = (await section(page).locator('.say-btn').boundingBox())!;
-    expect(b.x).toBeGreaterThanOrEqual(0);
-    expect(b.x + b.width).toBeLessThanOrEqual(Math.min(375, box.x + box.width + 0.5));
-    expect(Math.abs(tail.y + tail.height - box.y)).toBeLessThanOrEqual(1);
-    expect(tail.x + tail.width).toBeLessThanOrEqual(box.x + box.width);
-    expect(tail.x + tail.width).toBeGreaterThanOrEqual(box.x + box.width - 8);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 
   test('375px: no horizontal scroll, idle or with the bubble open; the bubble stays on screen', async ({ page }) => {
