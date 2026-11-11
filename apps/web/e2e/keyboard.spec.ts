@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 //  - the header has the theme toggle and then the compact ask button (Task 8.2) AFTER the nav links (the header is a nav,
 //    then the actions, the ask button right-most);
 //  - the fictional project has two links (live project, source code); the contact section has the "Say hi?" button, then
-//    GitHub, LinkedIn and Email (the plan only says "contact links"; the resume is in the hero only).
+//    GitHub, LinkedIn and Email (the plan only says "contact links").
 const ORDER = [
   'Skip to content',
   'experience',
@@ -16,7 +16,6 @@ const ORDER = [
   'contact',
   /^Switch to (light|dark) theme$/,
   "Ask Alex's assistant",
-  'Resume (PDF)',
   'GitHub',
   'LinkedIn',
   'Email',
@@ -81,7 +80,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(s.inert || s.hiddenAncestor, `${s.name}: inert or aria-hidden`).toBe(false);
       }
       // the idle slime is a real button, operable from the keyboard
-      expect(stops[15]!.tag).toBe('button'); // the idle slime (stop 16)
+      expect(stops[14]!.tag).toBe('button'); // the idle slime (stop 15)
 
       // past the last stop: no canvas, and the closed chat panel (inert) is never entered
       for (let i = 0; i < 3; i++) {

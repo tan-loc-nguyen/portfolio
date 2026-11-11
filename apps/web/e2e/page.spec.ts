@@ -238,7 +238,7 @@ test.describe('sticky header (WCAG 2.4.11)', () => {
     await page.goto('/');
     await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
     const headerBottom = (await page.locator('header').boundingBox())!.height;
-    for (const name of ['Resume (PDF)', 'Live project', 'Source code']) {
+    for (const name of ['Live project', 'Source code']) {
       const link = page.getByRole('main').getByRole('link', { name }).first();
       // 20px of the link is visible: inside the viewport (so no scroll is needed) but under the 56px header
       await link.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 20, behavior: 'instant' }));

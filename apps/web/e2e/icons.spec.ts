@@ -1,14 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// The four links carry a pixel icon from /icons.svg; icon + text are ONE link (one tab stop, hover and focus ring).
+// The three links carry a pixel icon from /icons.svg; icon + text are ONE link (one tab stop, hover and focus ring).
 const HERO = [
-  ['Resume (PDF)', 'file-text'],
   ['GitHub', 'github'],
   ['LinkedIn', 'linkedin-2'],
   ['Email', 'mail'],
 ] as const;
-const CONTACT = HERO.filter(([name]) => name !== 'Resume (PDF)');
 
 const row = (page: Page, section: 'top' | 'contact') => page.locator(`#${section} ul`);
 const plainLink = (page: Page) => page.getByRole('link', { name: 'Live project' }); // a text-only link (project)
@@ -21,7 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('each link holds its decorative icon and keeps its name', async ({ page }) => {
       await page.goto('/');
-      for (const [section, links] of [['top', HERO], ['contact', CONTACT]] as const) {
+      for (const [section, links] of [['top', HERO], ['contact', HERO]] as const) {
         for (const [name, icon] of links) {
           const link = row(page, section).getByRole('link', { name, exact: true });
           await expect(link, `${section} ${name}`).toHaveCount(1);
@@ -41,11 +39,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto('/');
       await row(page, 'top').getByRole('link').first().focus();
       const seen: string[] = [];
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 3; i++) {
         seen.push(await page.evaluate(() => (document.activeElement as HTMLElement).textContent!.trim()));
         await page.keyboard.press('Tab');
       }
-      expect(seen).toEqual(['Resume (PDF)', 'GitHub', 'LinkedIn', 'Email']);
+      expect(seen).toEqual(['GitHub', 'LinkedIn', 'Email']);
       expect(await page.evaluate(() => document.activeElement!.closest('#top ul'))).toBeNull(); // the next stop leaves the row
     });
 
@@ -154,7 +152,7 @@ test('at 375px the hero row wraps and the page does not scroll sideways', async 
   for (const section of ['top', 'contact'] as const) {
     const boxes = await Promise.all((await row(page, section).getByRole('link').all()).map((l) => l.boundingBox()));
     for (const b of boxes) expect(b!.x + b!.width).toBeLessThanOrEqual(375);
-    if (section === 'top') expect(new Set(boxes.map((b) => Math.round(b!.y))).size, 'the four links need two rows').toBeGreaterThan(1);
+    if (section === 'top') expect(new Set(boxes.map((b) => Math.round(b!.y))).size, 'the links need two rows').toBeGreaterThan(1);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

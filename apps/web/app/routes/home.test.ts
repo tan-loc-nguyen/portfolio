@@ -20,7 +20,6 @@ describe('Home with the fallback content (D29): hero and contact only', () => {
   it('renders the name, the links and the contact section', () => {
     expect(html).toContain('Alex Example');
     expect(html).toContain('href="mailto:alex@example.com"');
-    expect(html).toContain('href="/resume.pdf"');
     expect(html).toContain('id="top"');
     expect(html).toContain('id="contact"');
   });

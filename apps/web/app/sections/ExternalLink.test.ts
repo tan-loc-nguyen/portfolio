@@ -56,9 +56,9 @@ describe('Hero links', () => {
     example_questions: ['a', 'b', 'c'],
   };
   const out = html(h(Hero, { profile, isEmpty: false }));
-  it('Resume, GitHub, LinkedIn and Email each have their icon, and the Resume name still ends in (PDF)', () => {
+  it('GitHub, LinkedIn and Email each have their icon', () => {
     const links = [...out.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]!);
-    expect(links.map((l) => /#([a-z0-9-]+)"/.exec(l)?.[1])).toEqual(['file-text', 'github', 'linkedin-2', 'mail']);
-    expect(links.map((l) => l.replace(/<svg[\s\S]*?<\/svg>/, '').replace(/<[^>]+>/g, ''))).toEqual(['Resume (PDF)', 'GitHub', 'LinkedIn', 'Email']);
+    expect(links.map((l) => /#([a-z0-9-]+)"/.exec(l)?.[1])).toEqual(['github', 'linkedin-2', 'mail']);
+    expect(links.map((l) => l.replace(/<svg[\s\S]*?<\/svg>/, '').replace(/<[^>]+>/g, ''))).toEqual(['GitHub', 'LinkedIn', 'Email']);
   });
 });
