@@ -27,8 +27,16 @@ describe('TextLink', () => {
     expect(out).toContain('width="24" height="24"');
     expect(out).toContain(' gap-2 ');
   });
-  it('external keeps noopener', () => {
-    expect(html(h(TextLink, { href: 'https://x.example', external: true, icon: 'github', children: 'GitHub' }))).toContain('rel="noopener noreferrer"');
+  it('external opens in a new tab and keeps noopener noreferrer, with the same name', () => {
+    const out = html(h(TextLink, { href: 'https://x.example', external: true, icon: 'github', children: 'GitHub' }));
+    expect(out).toContain('target="_blank"');
+    expect(out).toContain('rel="noopener noreferrer"');
+    expect(out).not.toMatch(/sr-only|new tab/);
+  });
+  it('a link that is not external has neither target nor rel', () => {
+    const out = html(h(TextLink, { href: 'mailto:a@example.com', icon: 'mail', children: 'Email' }));
+    expect(out).not.toContain('target=');
+    expect(out).not.toContain('rel=');
   });
 });
 

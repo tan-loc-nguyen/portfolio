@@ -101,9 +101,18 @@ test.describe('structure and semantics', () => {
     const levels = await page.locator('h1, h2, h3, h4').evaluateAll((els) => els.map((e) => Number(e.tagName[1])));
     levels.forEach((level, i) => expect(level - (levels[i - 1] ?? 0)).toBeLessThanOrEqual(1));
 
-    const external = await page.locator('a[href^="http"]').evaluateAll((els) => els.map((e) => [e.getAttribute('href'), e.getAttribute('rel')]));
+    const external = await page.locator('a[href^="http"]').evaluateAll((els) => els.map((e) => [e.getAttribute('href'), e.getAttribute('rel'), e.getAttribute('target')]));
     expect(external.length).toBeGreaterThan(3);
-    for (const [href, rel] of external) expect(rel, String(href)).toMatch(/noopener[^"]*noreferrer|noreferrer[^"]*noopener/);
+    for (const [href, rel, target] of external) {
+      expect(rel, String(href)).toMatch(/noopener[^"]*noreferrer|noreferrer[^"]*noopener/);
+      expect(target, String(href)).toBe('_blank');
+    }
+    // hero, projects and contact each hold external links, and nothing else opens a new tab
+    for (const section of ['top', 'projects', 'contact']) await expect(page.locator(`#${section} a[href^="http"][target="_blank"]`).first()).toBeVisible();
+    const others = await page.locator('a:not([href^="http"])').evaluateAll((els) => els.map((e) => [e.getAttribute('href'), e.getAttribute('target')]));
+    expect(others.length).toBeGreaterThan(3);
+    for (const [href, target] of others) expect(target, String(href)).toBeNull();
+    await expect(page.locator('a[href^="mailto:"]')).not.toHaveCount(0);
   });
 
   test('pixel corners on things you can press (D7) and on the skill/tech tags, which stay plain list items', async ({ page }) => {

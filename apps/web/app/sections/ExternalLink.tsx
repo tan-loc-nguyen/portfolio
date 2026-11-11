@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Icon } from '../ui/icons/Icon';
 import type { IconName } from '../ui/icons/icons.config';
 
-/** Plain text link (D6 hero links, project links): underlined, strong colour, instant hover. External = noopener. */
+/** Plain text link (D6 hero links, project links): underlined, strong colour, instant hover. External = new tab, with noopener. */
 const LINK =
   'font-bold text-fg-strong underline decoration-2 underline-offset-4 hover:bg-fg-strong hover:text-bg';
 
@@ -16,7 +16,7 @@ const ICON_LINK =
 
 export function TextLink({ href, external = false, icon, children }: { href: string; external?: boolean; icon?: IconName; children: ReactNode }) {
   return (
-    <a href={href} className={icon ? ICON_LINK : LINK} {...(external ? { rel: 'noopener noreferrer' } : {})}>
+    <a href={href} className={icon ? ICON_LINK : LINK} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
       {icon ? <Icon name={icon} className="-my-px" /> : null}
       {children}
     </a>

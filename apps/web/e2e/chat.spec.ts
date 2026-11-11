@@ -757,6 +757,8 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(linkedin).toHaveAttribute('href', 'https://example.com/alex-example/linkedin');
     await expect(linkedin).toHaveAttribute('rel', /noopener/);
     await expect(linkedin).toHaveAttribute('rel', /noreferrer/);
+    await expect(linkedin).toHaveAttribute('target', '_blank');
+    await expect(email).not.toHaveAttribute('target', /.*/);
     await shot(page, 'handoff-card');
   });
 
