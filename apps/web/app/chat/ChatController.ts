@@ -2,13 +2,14 @@
 // `useChat` is a thin useSyncExternalStore wrapper around this class. Everything with a side effect (fetch, storage,
 // uuid) is injectable; timers are the global ones, so tests use fake timers.
 import { ChatEventSchema, LIMITS, type ServerNotice } from '@portfolio/shared';
-import { chatReducer, initialState, type ChatAction, type ChatState, type UiMessage } from './chatReducer';
+import { CARD_KINDS } from './cardLogic';
+import { chatReducer, initialState, type ChatAction, type ChatState, type TurnCard, type UiMessage } from './chatReducer';
 import { SseFrameTooLargeError, parseSse } from './sse';
 
 /** A retry sends the question again and the server counts it again (one of the 12 slots, one of the hourly slots). UI copy: say so. */
 export const RETRY_COUNTS_AS_MESSAGE = true;
 
-export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages', closed: 'portfolio.chat.closed' } as const;
+export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages', cards: 'portfolio.chat.cards', closed: 'portfolio.chat.closed' } as const;
 
 // The mirror is display only (D30): keep it small so it can never hit the quota on its own.
 const MAX_STORED_MESSAGES = 40;
@@ -79,6 +80,39 @@ function loadMessages(storage: StorageLike | null): UiMessage[] {
   }
 }
 
+function isStoredCard(x: unknown): x is TurnCard {
+  if (typeof x !== 'object' || x === null) return false;
+  const c = x as Record<string, unknown>;
+  return (
+    typeof c.turnId === 'string' &&
+    typeof c.userId === 'string' &&
+    typeof c.question === 'string' &&
+    (typeof c.afterId === 'string' || c.afterId === null) &&
+    CARD_KINDS.includes(c.kind as TurnCard['kind'])
+  );
+}
+
+/** Valid cards only, one per turn, each under a message that was restored (null = top of an empty conversation, only next to a stored messages key). */
+function loadCards(storage: StorageLike | null, messages: UiMessage[]): TurnCard[] {
+  try {
+    const raw = storage?.getItem(STORAGE_KEYS.cards);
+    if (!raw || !storage?.getItem(STORAGE_KEYS.messages)) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const ids = new Set(messages.map((m) => m.id));
+    const turns = new Set<string>();
+    const cards: TurnCard[] = [];
+    for (const x of parsed) {
+      if (!isStoredCard(x) || turns.has(x.turnId) || (x.afterId !== null && !ids.has(x.afterId))) continue;
+      turns.add(x.turnId);
+      cards.push({ turnId: x.turnId, userId: x.userId, afterId: x.afterId, question: x.question, kind: x.kind });
+    }
+    return cards;
+  } catch {
+    return [];
+  }
+}
+
 /** Only the session limit lasts (the session id is kept for the tab); a spend cap may lift, the next send finds out. */
 function loadClosed(storage: StorageLike | null): ServerNotice | null {
   try {
@@ -111,7 +145,8 @@ export class ChatController {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage;
     this.newId = options.randomUUID ?? defaultRandomUUID;
     this.sessionId = this.loadSessionId();
-    this.state = initialState(loadMessages(this.storage), loadClosed(this.storage));
+    const messages = loadMessages(this.storage);
+    this.state = initialState(messages, loadClosed(this.storage), loadCards(this.storage, messages));
     this.snapshot = this.toSnapshot();
   }
 
@@ -214,7 +249,7 @@ export class ChatController {
     if (next === prev) return;
     this.state = next;
     if (prev.turnOpen && !next.turnOpen) {
-      this.persist(next.messages);
+      this.persist(next.messages, next.cards);
       if (next.status === 'closed' && next.lastNotice === 'session_limit') this.persistClosed();
     }
     this.snapshot = this.toSnapshot();
@@ -250,8 +285,8 @@ export class ChatController {
     }
   }
 
-  /** Display-only copy for reloads (D30). Written when a turn ends, never per token. */
-  private persist(messages: UiMessage[]): void {
+  /** Display-only copy for reloads (D30). Written when a turn ends, never per token; the cards go with the messages they sit under. */
+  private persist(messages: UiMessage[], cards: TurnCard[]): void {
     try {
       let kept = messages.slice(-MAX_STORED_MESSAGES);
       let json = JSON.stringify(kept);
@@ -260,6 +295,9 @@ export class ChatController {
         json = JSON.stringify(kept);
       }
       this.storage?.setItem(STORAGE_KEYS.messages, json);
+      const ids = new Set(kept.map((m) => m.id));
+      const own = cards.filter((c) => c.afterId === null || ids.has(c.afterId)).map(({ turnId, userId, afterId, question, kind }) => ({ turnId, userId, afterId, question, kind }));
+      this.storage?.setItem(STORAGE_KEYS.cards, JSON.stringify(own));
     } catch {
       /* the mirror is optional */
     }

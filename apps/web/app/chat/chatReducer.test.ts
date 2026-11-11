@@ -32,6 +32,28 @@ describe('initialState', () => {
     ];
     expect(initialState(msgs).lastQuestion).toBe('second');
   });
+
+  it('takes the restored cards, and the nudge flag follows a restored nudge card', () => {
+    const msgs: UiMessage[] = [
+      { id: 'u', role: 'user', text: 'q', citations: [], complete: true },
+      { id: 'a', role: 'assistant', text: 'x', citations: [], complete: true },
+    ];
+    const card = { turnId: 'a', userId: 'u', afterId: 'a', question: 'q' } as const;
+    expect(initialState(msgs, null, [{ ...card, kind: 'handoff' }])).toMatchObject({ cards: [{ turnId: 'a', kind: 'handoff' }], nudge: false });
+    expect(initialState(msgs, null, [{ ...card, kind: 'nudge' }]).nudge).toBe(true);
+  });
+
+  it('a restored session_limit gets the fabricated card only when none sits under the last message', () => {
+    const msgs: UiMessage[] = [
+      { id: 'u', role: 'user', text: 'q', citations: [], complete: true },
+      { id: 'a', role: 'assistant', text: 'x', citations: [], complete: true },
+    ];
+    expect(initialState(msgs, 'session_limit', []).cards).toMatchObject([{ turnId: 'restored', afterId: 'a' }]);
+    const under = { turnId: 'a', userId: 'u', afterId: 'a', question: 'q', kind: 'notice' } as const;
+    expect(initialState(msgs, 'session_limit', [under]).cards).toEqual([under]);
+    const earlier = { ...under, turnId: 'a0', afterId: 'u' };
+    expect(initialState(msgs, 'session_limit', [earlier]).cards.map((c) => c.turnId)).toEqual(['a0', 'restored']);
+  });
 });
 
 describe('sent', () => {

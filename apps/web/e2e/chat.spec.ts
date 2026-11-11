@@ -892,6 +892,63 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
   });
 
+  test('a handoff card survives a reload: the transcript and the card come back under the same answer, and Say hi? works', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).click();
+    const question = 'Did Alex work at Google?';
+    await ask(page, question);
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await askButton(page).click();
+    await expect(panel(page).locator('.chat-user')).toContainText(question);
+    await expect(input(page)).toBeEnabled();
+    const card = panel(page).getByTestId('handoff-card');
+    await expect(card).toHaveCount(1);
+    const order = await panel(page).locator('.chat-log').evaluate((log) =>
+      [...log.querySelectorAll('.chat-msg, [data-testid="handoff-card"]')].map((el) => (el.matches('.chat-user') ? 'user' : el.matches('.chat-msg') ? 'answer' : 'card')),
+    );
+    expect(order).toEqual(['user', 'answer', 'card']);
+    const href = (await card.getByRole('link', { name: 'Email', exact: true }).getAttribute('href'))!;
+    expect(href).toContain(`body=${encodeURIComponent(question)}`);
+    await card.getByRole('button', { name: 'Say hi?' }).click();
+    await expect(card.getByRole('status')).toHaveText('Email address copied.');
+  });
+
+  test('a card at the top of an empty conversation (rate limited first turn) survives a reload', async ({ page }) => {
+    await mockChat(page, notice('rate_limited'));
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'What does Alex do?');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+    await askButton(page).click();
+    await expect(panel(page).getByTestId('handoff-card')).toHaveCount(1);
+    await expect(panel(page).locator('.chat-user')).toHaveCount(0);
+    await expect(input(page)).toBeEnabled();
+  });
+
+  test('a tampered cards key does not break the panel: the transcript stays, no card', async ({ page }) => {
+    await mockChat(page, HANDOFF);
+    await ready(page);
+    await askButton(page).click();
+    await ask(page, 'Did Alex work at Google?');
+    await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
+    for (const bad of ['{not json', '{"a":1}', JSON.stringify([{ kind: 'x', turnId: 1 }, null, 'y'])]) {
+      await page.evaluate((v) => sessionStorage.setItem('portfolio.chat.cards', v), bad);
+      await page.reload();
+      await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible();
+      await askButton(page).click();
+      await expect(panel(page).locator('.chat-user')).toContainText('Did Alex work at Google?');
+      await expect(input(page)).toBeEnabled();
+      await expect(panel(page).getByTestId('handoff-card')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+  });
+
   test('after the limit the focus stays in the panel (the disabled input hands it to the conversation), also when reopened', async ({ page }) => {
     await mockChat(page, SESSION_LIMIT);
     await ready(page);

@@ -10,7 +10,8 @@ export function noticeShowsCard(kind: ServerNotice): boolean {
 }
 
 /** handoff = the model offered one; nudge = the 6th-message nudge; notice = a card notice or a transport failure. */
-export type CardKind = 'handoff' | 'nudge' | 'notice';
+export const CARD_KINDS = ['handoff', 'nudge', 'notice'] as const;
+export type CardKind = (typeof CARD_KINDS)[number];
 
 export function cardKindFor(event: ChatEvent): CardKind | null {
   if (event.type === 'handoff') return 'handoff';

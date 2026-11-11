@@ -692,7 +692,7 @@ describe('messages mirror (display only)', () => {
     expect((storage as ReturnType<typeof memoryStorage>).sets).toBe(base);
     await feed(lives[0]!, done());
     const store = storage as ReturnType<typeof memoryStorage>;
-    expect(store.sets).toBe(base + 1);
+    expect(store.sets).toBe(base + 2); // the messages and the cards, together
     expect(saved(store).map((m) => m.text)).toEqual(['q', 'abc']);
   });
 
@@ -793,6 +793,146 @@ describe('messages mirror (display only)', () => {
     expect((storage as ReturnType<typeof memoryStorage>).map.has(STORAGE_KEYS.messages)).toBe(false);
     chat.cancel();
     expect(saved(storage as ReturnType<typeof memoryStorage>).at(-1)).toMatchObject({ text: 'part', complete: false });
+  });
+});
+
+describe('cards mirror (the hand-off cards come back after a reload)', () => {
+  const handoff = (): ChatEvent => ({ type: 'handoff', reason: 'not_in_corpus' });
+  const storedCards = (storage: unknown) => JSON.parse((storage as ReturnType<typeof memoryStorage>).map.get(STORAGE_KEYS.cards)!) as unknown[];
+  const reload = (storage: StorageLike | null) => new ChatController({ endpoint: ENDPOINT, storage, randomUUID: uuid });
+  const msgs = [
+    { id: 'u1', role: 'user', text: 'q1', citations: [], complete: true },
+    { id: 'a1', role: 'assistant', text: 'x1', citations: [], complete: true },
+  ];
+  const card = (over: Record<string, unknown> = {}) => ({ turnId: 'a1', userId: 'u1', afterId: 'a1', question: 'q1', kind: 'handoff', ...over });
+  const withStored = (cards: unknown, messages: unknown = msgs) =>
+    memoryStorage({ [STORAGE_KEYS.messages]: JSON.stringify(messages), [STORAGE_KEYS.cards]: typeof cards === 'string' ? cards : JSON.stringify(cards) });
+
+  it('a turn that ends with a handoff stores the card, and a new controller restores it under the same answer', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('Did Alex work at Google?');
+    await settle();
+    await feed(lives[0]!, text('No notes.'), handoff(), done());
+    const { messages } = chat.getSnapshot();
+    expect(storedCards(storage)).toEqual([{ turnId: messages[1]!.id, userId: messages[0]!.id, afterId: messages[1]!.id, question: 'Did Alex work at Google?', kind: 'handoff' }]);
+    const snap = reload(storage).getSnapshot();
+    expect(snap.cards).toEqual([{ turnId: messages[1]!.id, userId: messages[0]!.id, afterId: messages[1]!.id, question: 'Did Alex work at Google?', kind: 'handoff' }]);
+    expect(snap.status).toBe('idle');
+  });
+
+  it('a card is not written per token, only when the turn ends', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('a'), handoff());
+    expect((storage as ReturnType<typeof memoryStorage>).map.has(STORAGE_KEYS.cards)).toBe(false);
+    await feed(lives[0]!, done());
+    expect(storedCards(storage)).toHaveLength(1);
+  });
+
+  it('the nudge card comes back with its kind (and the nudge flag follows it)', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('sixth');
+    await settle();
+    await feed(lives[0]!, text('A.'), { type: 'notice', kind: 'nudge' }, done(true, false, 6));
+    const snap = reload(storage).getSnapshot();
+    expect(snap.cards).toMatchObject([{ kind: 'nudge', question: 'sixth' }]);
+    expect(snap.nudge).toBe(true);
+  });
+
+  it('a failed turn keeps its notice card across a reload', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('part'));
+    lives[0]!.ctl.close();
+    await settle();
+    expect(reload(storage).getSnapshot().cards).toMatchObject([{ kind: 'notice', question: 'q' }]);
+  });
+
+  it('a card whose message was trimmed away is dropped, and so is one without any stored messages', () => {
+    const trimmed = [{ id: 'z', role: 'assistant', text: 'later', citations: [], complete: true }];
+    expect(reload(withStored([card()], trimmed)).getSnapshot().cards).toEqual([]);
+    const noMessages = memoryStorage({ [STORAGE_KEYS.cards]: JSON.stringify([card({ afterId: null })]) });
+    expect(reload(noMessages).getSnapshot().cards).toEqual([]);
+  });
+
+  it('afterId null survives (a rate-limited first turn leaves a card at the top of an empty conversation)', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, { type: 'notice', kind: 'rate_limited' }, done(false));
+    expect(chat.getSnapshot().messages).toEqual([]);
+    expect(storedCards(storage)).toMatchObject([{ afterId: null, kind: 'notice' }]);
+    expect(reload(storage).getSnapshot().cards).toMatchObject([{ afterId: null, question: 'q' }]);
+  });
+
+  it('bad stored cards never throw: corrupt JSON, a non-array, unknown kinds and wrong fields restore nothing, valid ones stay, one card per turn', () => {
+    for (const raw of ['{not json', '{"a":1}', '"str"', 'null', '7']) expect(reload(withStored(raw)).getSnapshot().cards, raw).toEqual([]);
+    const bad = [card({ kind: 'banner' }), card({ turnId: 7 }), card({ userId: null }), card({ question: 1 }), card({ afterId: 5 }), card({ afterId: undefined }), card({ kind: undefined }), null, 4, 'x', [], card({ afterId: 'gone' })];
+    expect(reload(withStored(bad)).getSnapshot().cards).toEqual([]);
+    const mixed = [card({ kind: 'banner' }), card(), card({ kind: 'nudge' }), card({ turnId: 'a2', afterId: 'u1', kind: 'notice' })];
+    expect(reload(withStored(mixed)).getSnapshot().cards).toEqual([card(), card({ turnId: 'a2', afterId: 'u1', kind: 'notice' })]);
+  });
+
+  it('storage that throws is ignored: nothing restored, sending still works', async () => {
+    expect(reload(throwingStorage).getSnapshot().cards).toEqual([]);
+    const { chat, lives } = setup({ storage: throwingStorage });
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('a'), handoff(), done());
+    expect(chat.getSnapshot().cards).toHaveLength(1);
+  });
+
+  it('a restored session_limit and a stored card under the last message give ONE card', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, text('a'), { type: 'notice', kind: 'session_limit' }, done(true, false, 12));
+    const snap = reload(storage).getSnapshot();
+    expect(snap).toMatchObject({ status: 'closed', lastNotice: 'session_limit' });
+    expect(snap.cards).toHaveLength(1);
+    expect(snap.cards[0]!.turnId).not.toBe('restored');
+    const old = withStored([]); // storage from before the cards key existed
+    old.map.set(STORAGE_KEYS.closed, 'session_limit');
+    expect(reload(old).getSnapshot().cards).toMatchObject([{ turnId: 'restored', afterId: 'a1' }]);
+  });
+
+  it('spend_cap: the card is restored under its turn, the closed state is not', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, { type: 'notice', kind: 'spend_cap' }, done(false));
+    const snap = reload(storage).getSnapshot();
+    expect(snap.status).toBe('idle');
+    expect(snap.lastNotice).toBeNull();
+    expect(snap.cards).toHaveLength(1);
+  });
+
+  it('a retry that drops the turn leaves no stale card after the next write', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('q');
+    await settle();
+    await feed(lives[0]!, { type: 'notice', kind: 'unavailable' }, done(false, true));
+    expect(storedCards(storage)).toHaveLength(1);
+    chat.retry();
+    await settle();
+    await feed(lives[1]!, text('good'), done());
+    expect(chat.getSnapshot().cards).toEqual([]);
+    expect(storedCards(storage)).toEqual([]);
+    expect(reload(storage).getSnapshot().cards).toEqual([]);
+  });
+
+  it('only the cards of the kept messages are written (the 40-message cap)', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', text: `t${i}`, citations: [], complete: true }));
+    const storage = memoryStorage({ [STORAGE_KEYS.messages]: JSON.stringify(many), [STORAGE_KEYS.cards]: JSON.stringify([card({ turnId: 'm1', userId: 'm0', afterId: 'm1' }), card({ turnId: 'm59', userId: 'm58', afterId: 'm59' })]) });
+    const { chat, lives } = setup({ storage });
+    expect(chat.getSnapshot().cards.map((c) => c.turnId)).toEqual(['m59']); // m1 is past the cap
+    chat.send('new');
+    await settle();
+    await feed(lives[0]!, text('a'), handoff(), done());
+    const ids = new Set((JSON.parse(storage.map.get(STORAGE_KEYS.messages)!) as UiMessage[]).map((m) => m.id));
+    for (const c of storedCards(storage) as { afterId: string | null }[]) expect(c.afterId === null || ids.has(c.afterId)).toBe(true);
   });
 });
 

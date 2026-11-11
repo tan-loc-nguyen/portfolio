@@ -61,22 +61,24 @@ export type ChatAction =
 const DROPS_QUESTION: readonly ServerNotice[] = ['busy', 'rate_limited', 'too_long', 'empty'];
 const CLOSES_CHAT: readonly ServerNotice[] = ['session_limit', 'spend_cap'];
 
-/** `closedBy`: a reload after the chat ended for good (session_limit): back to closed, with its notice and a card under the last message. */
-export function initialState(messages: UiMessage[] = [], closedBy: ServerNotice | null = null): ChatState {
+/** `closedBy`: a reload after the chat ended for good (session_limit): back to closed, with its notice and a card under the last message. `cards`: the restored ones. */
+export function initialState(messages: UiMessage[] = [], closedBy: ServerNotice | null = null, cards: TurnCard[] = []): ChatState {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
   const question = lastUser?.text ?? null;
+  const lastId = messages[messages.length - 1]?.id ?? null;
+  const needsClosedCard = closedBy && !cards.some((c) => c.afterId === lastId);
   return {
     messages,
     status: closedBy ? 'closed' : 'idle',
     lastNotice: closedBy,
     handoff: false,
     handoffReason: null,
-    nudge: false,
+    nudge: cards.some((c) => c.kind === 'nudge'),
     unavailableRetryable: false,
     lastQuestion: question,
     turnOpen: false,
     turn: null,
-    cards: closedBy ? [{ turnId: 'restored', userId: lastUser?.id ?? '', afterId: messages[messages.length - 1]?.id ?? null, question: question ?? '', kind: 'notice' }] : [],
+    cards: needsClosedCard ? [...cards, { turnId: 'restored', userId: lastUser?.id ?? '', afterId: lastId, question: question ?? '', kind: 'notice' }] : cards,
   };
 }
 
