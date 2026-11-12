@@ -118,3 +118,26 @@ describe('parseArgs: release', () => {
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
   });
 });
+
+describe('parseArgs: recheck and fingerprint-check (D19 eval fingerprint)', () => {
+  it('parses recheck with and without --max-cost', () => {
+    expect(parseArgs(['recheck'])).toEqual({ command: 'recheck', maxCostUsd: undefined });
+    expect(parseArgs(['recheck', '--max-cost', '5'])).toEqual({ command: 'recheck', maxCostUsd: 5 });
+  });
+
+  it('parses fingerprint-check', () => {
+    expect(parseArgs(['fingerprint-check'])).toEqual({ command: 'fingerprint-check' });
+  });
+
+  it.each([
+    [['recheck', 'abc']],
+    [['recheck', '--max-cost', '-1']],
+    [['recheck', '--max-cost', 'free']],
+    [['recheck', '--model', 'claude-haiku-5-5']],
+    [['recheck', '--note', 'x']],
+    [['fingerprint-check', 'abc']],
+    [['fingerprint-check', '--max-cost', '1']],
+  ])('rejects %j with a usage error', (argv) => {
+    expect(() => parseArgs(argv)).toThrow(CliUsageError);
+  });
+});

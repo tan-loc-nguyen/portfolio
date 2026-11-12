@@ -7,6 +7,8 @@ import { activateVersion } from './activate';
 import { createSupabaseCorpusDb } from './db';
 import { triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
+import { checkFingerprint } from './fingerprint';
+import type { RecheckCommand } from './fingerprint';
 import { assertImportAllowed, importCorpus } from './import';
 import { RELEASE_COMMAND_URL, parseReleaseArgs } from './release';
 import type { ReleaseArgs, ReleaseCommand } from './release';
@@ -15,7 +17,9 @@ const USAGE = `usage:
   pnpm corpus import [<dir>] [--note "text"]   (no <dir>: data/personal/corpus)
   pnpm corpus export <versionId> <outDir>
   pnpm corpus release <draftId> [--model <id>] [--max-cost <usd>]   (full eval; on pass: ready -> active -> deploy hook; needs ANTHROPIC_EVAL_API_KEY)
-  pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)`;
+  pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)
+  pnpm corpus recheck [--max-cost <usd>]   (after a prompt/tool/config/model change: full eval on the ACTIVE corpus; on pass records the new eval fingerprint; needs ANTHROPIC_EVAL_API_KEY)
+  pnpm corpus fingerprint-check   (free: exits 1 unless the active version has a passing eval for today's prompt, config and model; the deploy gate)`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -28,6 +32,8 @@ export type Command =
   | { command: 'import'; dir: string | null; note: string }
   | { command: 'export'; versionId: string; outDir: string }
   | { command: 'activate'; versionId: string }
+  | { command: 'recheck'; maxCostUsd: number | undefined }
+  | { command: 'fingerprint-check' }
   | ReleaseArgs;
 
 export function parseArgs(argv: string[]): Command {
@@ -40,7 +46,8 @@ export function parseArgs(argv: string[]): Command {
   const [command, ...rest] = parsed.positionals;
   const { note, model } = parsed.values;
   const maxCost = parsed.values['max-cost'];
-  if (command !== 'release' && (model !== undefined || maxCost !== undefined)) throw new CliUsageError('--model and --max-cost only apply to release');
+  if (command !== 'release' && model !== undefined) throw new CliUsageError('--model only applies to release');
+  if (command !== 'release' && command !== 'recheck' && maxCost !== undefined) throw new CliUsageError('--max-cost only applies to release and recheck');
 
   if (command === 'import') {
     if (rest.length > 1) throw new CliUsageError('import takes at most one <dir>');
@@ -64,7 +71,24 @@ export function parseArgs(argv: string[]): Command {
       throw new CliUsageError(error instanceof Error ? error.message : String(error));
     }
   }
+  if (command === 'recheck') {
+    if (note !== undefined) throw new CliUsageError('--note only applies to import');
+    if (rest.length !== 0) throw new CliUsageError('recheck takes no arguments');
+    return { command, maxCostUsd: parseMaxCost(maxCost) };
+  }
+  if (command === 'fingerprint-check') {
+    if (note !== undefined) throw new CliUsageError('--note only applies to import');
+    if (rest.length !== 0) throw new CliUsageError('fingerprint-check takes no arguments');
+    return { command };
+  }
   throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
+}
+
+function parseMaxCost(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(value) || value <= 0) throw new CliUsageError('--max-cost must be a positive number of dollars');
+  return value;
 }
 
 /** The directory `import` reads: the one given, else the owner's data/personal/corpus, which must exist. */
@@ -111,6 +135,17 @@ async function main(argv: string[]): Promise<void> {
     const entry = (await import(RELEASE_COMMAND_URL.href)) as { releaseCommand: ReleaseCommand };
     const { pass } = await entry.releaseCommand({ args, db, hook: () => triggerDeployHook(), env: process.env });
     if (!pass) process.exitCode = 1;
+  } else if (args.command === 'recheck') {
+    if (!existsSync(fileURLToPath(RELEASE_COMMAND_URL))) {
+      throw new Error('recheck needs the monorepo checkout: evals/src/release-command.ts not found');
+    }
+    const entry = (await import(RELEASE_COMMAND_URL.href)) as { recheckCommand: RecheckCommand };
+    const { pass } = await entry.recheckCommand({ maxCostUsd: args.maxCostUsd, db, env: process.env });
+    if (!pass) process.exitCode = 1;
+  } else if (args.command === 'fingerprint-check') {
+    const result = await checkFingerprint(db);
+    console.log(result.ok ? 'eval fingerprint is current: the active version has a passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);
+    if (!result.ok) process.exitCode = 1;
   } else if (args.command === 'activate') {
     // The database decides whether this version may become active; the hook URL comes only from the environment.
     await activateVersion(args.versionId, db, () => triggerDeployHook());

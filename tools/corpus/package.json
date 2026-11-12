@@ -6,6 +6,7 @@
   "exports": {
     "./active": "./src/active.ts",
     "./db": "./src/db.ts",
+    "./fingerprint": "./src/fingerprint.ts",
     "./release": "./src/release.ts"
   },
   "scripts": {

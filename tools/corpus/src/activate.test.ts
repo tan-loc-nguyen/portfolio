@@ -10,7 +10,7 @@ async function readyVersion(): Promise<string> {
   const id = await db.createDraft('test');
   await db.insertDocs(id, [{ slug: 'profile', type: 'profile', title: 'P', url: null, frontmatter: {}, body: 'b' } as never]);
   const { content_hash } = await db.getVersion(id);
-  await db.recordEvalPass(id, content_hash as string);
+  await db.recordEvalPass(id, content_hash as string, {}, 'a'.repeat(64));
   return id;
 }
 

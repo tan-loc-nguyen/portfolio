@@ -3,7 +3,7 @@ import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import { worstCaseUsd } from '@portfolio/shared';
 import { GATE_REPEATS as CORPUS_GATE_REPEATS } from '@portfolio/corpus-tools/release';
 import { GATE_REPEATS } from './runner';
-import { projectGateCost, releaseCommand } from './release-command';
+import { projectGateCost, recheckCommand, releaseCommand } from './release-command';
 
 /** A database that fails the test on ANY call. */
 function untouchedDb(): CorpusDb {
@@ -31,6 +31,18 @@ describe('releaseCommand', () => {
 
   it('does not echo key values in the refusal', async () => {
     const error = await releaseCommand({ args, db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
+    expect((error as Error).message).not.toContain('sk-prod-secret');
+  });
+});
+
+describe('recheckCommand (pnpm corpus recheck)', () => {
+  it('refuses without ANTHROPIC_EVAL_API_KEY before any database call', async () => {
+    await expect(recheckCommand({ maxCostUsd: undefined, db: untouchedDb(), env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  });
+
+  it('never accepts the production key instead, and does not echo it', async () => {
+    const error = await recheckCommand({ maxCostUsd: undefined, db: untouchedDb(), env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(/ANTHROPIC_EVAL_API_KEY/);
     expect((error as Error).message).not.toContain('sk-prod-secret');
   });
 });

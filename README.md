@@ -138,6 +138,14 @@ pnpm supabase status --env   # local URLs and dev keys (local only, never commit
 
 The site build and `pnpm eval --source active` read the view `public.active_corpus` (`version_id`, `content_hash`, `slug`, `type`, `title`, `url`, `frontmatter`, `body` of the active version) over PostgREST with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. The loader runs at build time only (a `.server.ts` module), so the key stays out of the client bundle; `e2e/build-output.spec.ts` checks that. Migration `0006_revoke_anon_active_corpus.sql` revokes `anon`'s `select` on the view (granted by `0005`) and grants it to `service_role` only, so `anon` reads nothing. There is no database password and no connection string to set. Take both values from the Supabase Dashboard (Project Settings > API) for Vercel and GitHub Actions, and from `pnpm supabase status` locally.
 
+### Eval fingerprint (what the live corpus was evaluated against)
+
+A passing eval is recorded against a fingerprint: the corpus `content_hash` plus the chat request the function sends (system prompt, tool schema, model, max tokens, effort, document formatting; `packages/shared/src/chat/fingerprint.ts`). `pnpm corpus release` records it with the pass.
+
+- After you change the prompt, tools, chat config or model, the stored fingerprint is stale. `pnpm corpus recheck [--max-cost <usd>]` re-runs the full eval on the ACTIVE corpus and, only on a pass, records the new fingerprint (same content: no activation, no deploy hook). It needs `ANTHROPIC_EVAL_API_KEY` and costs about the same as a release.
+- `pnpm corpus fingerprint-check` is free (it reads the database, makes no model call) and exits 1 unless the active version has a passing eval for today's fingerprint. The deploy workflow runs it before deploying the function.
+- A pass recorded through the old 3-argument `record_eval_pass` has no fingerprint and can never satisfy the check. There is no command that records a fingerprint without running the eval.
+
 ## Chat function: secrets & deploy
 
 The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its code is checked with `pnpm deno:check` (needs Deno) and tested with `pnpm test`. Nothing here is deployed by CI yet.

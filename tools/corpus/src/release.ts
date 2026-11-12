@@ -1,6 +1,6 @@
 import { PRICES } from '@portfolio/shared';
 import type { CorpusDoc, ModelId } from '@portfolio/shared';
-import { CHAT_MODEL } from '@portfolio/shared/chat';
+import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
 import { activateVersion } from './activate';
 import type { CorpusDb } from './db';
 import { DeployHookError } from './deployHook';
@@ -64,7 +64,7 @@ export function trimReport(report: GateReport): Record<string, unknown> {
  * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content.
  * The headline counts and the arrays must agree: a report with the right numbers but no (or invented) results is refused.
  */
-function untrustworthy(report: GateReport, hash: string): string | null {
+export function untrustworthy(report: GateReport, hash: string): string | null {
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
   if (report.model !== CHAT_MODEL) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_MODEL}`;
   if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
@@ -91,6 +91,23 @@ function untrustworthy(report: GateReport, hash: string): string | null {
     if (r.failures.some((f) => f.startsWith('not run:'))) return `case ${r.id} run ${r.run} was not run`;
   }
   return null;
+}
+
+/**
+ * The shared "does this eval count" rule of `release` and `recheck`: null when the report is a trustworthy full pass,
+ * else the report with `pass` forced to false, after logging why nothing was changed. With `callerPrints` the caller
+ * shows the full table (failures included), so the per-run failures are not repeated here.
+ */
+export function refuseUnlessTrusted<R extends GateReport>(evaluated: R, hash: string, command: string, log: (message: string) => void, callerPrints: boolean): R | null {
+  const problem = evaluated.pass ? untrustworthy(evaluated, hash) : null;
+  if (evaluated.pass && problem === null) return null;
+  const report = evaluated.pass ? { ...evaluated, pass: false } : evaluated;
+  if (problem !== null) log(`${command} refused: ${problem}. Nothing was changed.`);
+  else log(`${command} refused: the eval failed${report.aborted === true && report.abortReason !== undefined ? ` (aborted: ${clip(report.abortReason, FAILURE_MAX)})` : ''}. Nothing was changed.`);
+  const failed = report.cases.filter((c) => !c.pass).map((c) => c.id);
+  if (failed.length > 0) log(`failing cases: ${failed.join(', ')}`);
+  if (!callerPrints) for (const r of report.results) for (const f of r.failures) log(`  ${r.id} run ${r.run}: ${clip(f, FAILURE_MAX)}`);
+  return report;
 }
 
 export type ReleaseDeps<R extends GateReport> = {
@@ -135,17 +152,8 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   const evaluated = await runEvals(docs, hash);
   onReport?.(evaluated);
 
-  const problem = evaluated.pass ? untrustworthy(evaluated, hash) : null;
-  if (!evaluated.pass || problem !== null) {
-    const report = evaluated.pass ? { ...evaluated, pass: false } : evaluated;
-    if (problem !== null) log(`release refused: ${problem}. Nothing was changed.`);
-    else log(`release refused: the eval failed${report.aborted === true && report.abortReason !== undefined ? ` (aborted: ${clip(report.abortReason, FAILURE_MAX)})` : ''}. Nothing was changed.`);
-    const failed = report.cases.filter((c) => !c.pass).map((c) => c.id);
-    if (failed.length > 0) log(`failing cases: ${failed.join(', ')}`);
-    // With onReport the caller prints the full table, failures included.
-    if (onReport === undefined) for (const r of report.results) for (const f of r.failures) log(`  ${r.id} run ${r.run}: ${clip(f, FAILURE_MAX)}`);
-    return report;
-  }
+  const refused = refuseUnlessTrusted(evaluated, hash, 'release', log, onReport !== undefined);
+  if (refused !== null) return refused;
 
   // The draft is the only thing that may have changed while the evals ran (minutes): look again right before recording.
   const now = await db.getVersion(versionId);
@@ -154,7 +162,7 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   }
 
   try {
-    await db.recordEvalPass(versionId, hash, trimReport(evaluated));
+    await db.recordEvalPass(versionId, hash, trimReport(evaluated), await evalFingerprint(hash));
   } catch (error) {
     throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}. If the server recorded the pass but the reply was lost, the version may be 'ready': run \`pnpm corpus activate ${versionId}\`.`, { cause: error });
   }

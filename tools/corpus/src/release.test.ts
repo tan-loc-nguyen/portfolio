@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDoc } from '@portfolio/shared';
-import { CHAT_MODEL } from '@portfolio/shared/chat';
+import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
 import { DeployHookError } from './deployHook';
 import { FakeCorpusDb } from './fake-db';
 import { existsSync } from 'node:fs';
@@ -67,6 +67,11 @@ describe('releaseDraft', () => {
     expect(runEvals).toHaveBeenCalledWith([doc], hash);
     expect(result.pass).toBe(true);
     expect((await db.getVersion(draft)).status).toBe('active');
+  });
+
+  it('records the eval fingerprint of the draft hash with the pass (D19)', async () => {
+    await releaseDraft(draft, { db, runEvals: async (_d, h) => report(h), hook: hook(), log });
+    expect((await db.getVersion(draft)).eval_fingerprint).toBe(await evalFingerprint(hash));
   });
 
   it('stores the trimmed report, not the raw one', async () => {
