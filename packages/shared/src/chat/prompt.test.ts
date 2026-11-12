@@ -127,6 +127,19 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT.match(/except the decline sentence, a plain absence statement as defined above, and the handoff line/g)).toHaveLength(2);
   });
 
+  it('a weakness or growth-area question is not a judgement question: no handoff for it (recheck eval, 2026-11-20)', () => {
+    expect(SYSTEM_PROMPT).toContain('A weakness or growth-area question is not a judgement question');
+    expect(SYSTEM_PROMPT).toContain("do not call offer_handoff('judgement') for it");
+    expect(SYSTEM_PROMPT).toContain("only when that document does not cover it, say the decline sentence and call offer_handoff('not_in_corpus')");
+    expect(SYSTEM_PROMPT.match(/A weakness or growth-area question is not a judgement question/g)).toHaveLength(1);
+  });
+
+  it('no superlative in the reply, also about how to reach the owner (recheck eval, 2026-11-20)', () => {
+    expect(SYSTEM_PROMPT).toContain('Never use the word "best" or any other superlative in your own words');
+    expect(SYSTEM_PROMPT).toContain('also about how to contact Alex');
+    expect(SYSTEM_PROMPT).toContain('write "a good way", not "the best way"');
+  });
+
   it('defines the absence exemption narrowly, once: no career claims, no loose phrase', () => {
     expect(SYSTEM_PROMPT).not.toContain("statements of what the notes don't show");
     expect(SYSTEM_PROMPT.match(/plain absence statement/g)).toHaveLength(4);
