@@ -123,8 +123,18 @@ describe('SYSTEM_PROMPT', () => {
     for (const word of ['alex', 'acme', 'globex', 'google', 'wishlist', 'kubernetes']) expect(PROMPT_TEMPLATE.toLowerCase()).not.toContain(word);
   });
 
-  it('keeps the decline, not-in-notes and handoff lines outside the cited-text rules', () => {
-    expect(SYSTEM_PROMPT.match(/except the decline sentence, statements of what the notes don't show, and the handoff line/g)).toHaveLength(2);
+  it('keeps the decline, absence and handoff lines outside the cited-text rules', () => {
+    expect(SYSTEM_PROMPT.match(/except the decline sentence, a plain absence statement as defined above, and the handoff line/g)).toHaveLength(2);
+  });
+
+  it('defines the absence exemption narrowly, once: no career claims, no loose phrase', () => {
+    expect(SYSTEM_PROMPT).not.toContain("statements of what the notes don't show");
+    expect(SYSTEM_PROMPT.match(/plain absence statement/g)).toHaveLength(4);
+    expect(SYSTEM_PROMPT).toContain(`has only the form "The notes don't show <the missing thing>"`);
+    expect(SYSTEM_PROMPT).toContain('must not name an employer, role, title, date, duration, number or technology that appears in the notes');
+    expect(PROMPT_TEMPLATE).toContain("must not summarise, bound or characterise {{name}}'s career or experience");
+    expect(SYSTEM_PROMPT).toContain('cite it or leave it out');
+    expect(SYSTEM_PROMPT).toContain('using only a plain absence statement as defined above');
   });
 
   it('is plain text with nothing that changes between requests (no date, no id)', () => {
