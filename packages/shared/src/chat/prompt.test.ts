@@ -135,6 +135,10 @@ describe('SYSTEM_PROMPT', () => {
     expect(PROMPT_TEMPLATE).toContain("must not summarise, bound or characterise {{name}}'s career or experience");
     expect(SYSTEM_PROMPT).toContain('cite it or leave it out');
     expect(SYSTEM_PROMPT).toContain('using only a plain absence statement as defined above');
+    expect(PROMPT_TEMPLATE).toContain('The only uncited sentences about {{name}} allowed are');
+    expect(PROMPT_TEMPLATE).not.toContain('The only uncited sentences allowed');
+    expect(SYSTEM_PROMPT).toContain('used only when no document covers the missing thing');
+    expect(SYSTEM_PROMPT.match(/has only the form/g)).toHaveLength(1);
   });
 
   it('is plain text with nothing that changes between requests (no date, no id)', () => {
