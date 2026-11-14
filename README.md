@@ -124,15 +124,16 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 No workflow runs a paid eval: evals run on your machine (`pnpm corpus release`, `pnpm corpus recheck`, see "Eval fingerprint").
 
-**Secrets** are read from a GitHub Environment named `production` (Settings > Environments). `deploy.yml` and `cron.yml` check that they exist first and skip, with a notice, when they do not, so a fork or template copy stays green.
+**Secrets** are read from a GitHub Environment named `production` (Settings > Environments). `deploy.yml` and `cron.yml` check that they exist first and skip, with a notice, when they do not, so a fork or template copy stays green. (Four secrets became five: `SUPABASE_DB_URL` was added after the first deploy failed with "IPv6 is not supported".)
 
 | Secret | Where to get it |
 | --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | Supabase Dashboard > Account > Access Tokens (a personal token the CLI uses to push migrations and deploy functions) |
 | `SUPABASE_PROJECT_REF` | the id in the project's dashboard URL |
+| `SUPABASE_DB_URL` | Dashboard > Connect > **Session pooler** connection string with your database password filled in (percent-encode reserved characters). GitHub's runners have no IPv6 and the direct database host is IPv6-only, so `db push` connects through the pooler |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API (the secret key; used by the fingerprint check and the cron) |
 
-**Your own copy, in order:** create a Supabase project; create the `production` environment and its four secrets; run `pnpm supabase link --project-ref <ref>` and `pnpm supabase db push --remote` once; write `data/personal`, then `pnpm corpus import` and `pnpm corpus release <draftId>` (with `SUPABASE_URL` and the service key pointed at the hosted project) and set the function secrets (see "Chat function"); create a Vercel project from the repo: root directory = repo root, install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`, framework preset Other, env `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) and `CORPUS_SOURCE=active-required`; and add a Vercel deploy hook as `VERCEL_DEPLOY_HOOK_URL` in your `.env.local` so `corpus release` rebuilds the site. Pushing a prompt or model change makes `deploy.yml` fail the fingerprint check until you run `pnpm corpus recheck`; then re-run the workflow.
+**Your own copy, in order:** create a Supabase project; create the `production` environment and its five secrets; run `pnpm supabase link --project-ref <ref>` and `pnpm supabase db push --remote` once; write `data/personal`, then `pnpm corpus import` and `pnpm corpus release <draftId>` (with `SUPABASE_URL` and the service key pointed at the hosted project) and set the function secrets (see "Chat function"); create a Vercel project from the repo: root directory = repo root, install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`, framework preset Other, env `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) and `CORPUS_SOURCE=active-required`; and add a Vercel deploy hook as `VERCEL_DEPLOY_HOOK_URL` in your `.env.local` so `corpus release` rebuilds the site. Pushing a prompt or model change makes `deploy.yml` fail the fingerprint check until you run `pnpm corpus recheck`; then re-run the workflow.
 
 Known gaps: e2e runs with hidden scrollbars (Linux CI draws 15 px ones, macOS none), so layout at narrow desktop widths with classic scrollbars is not tested; the integration job (Supabase CLI plus Docker) is not in CI yet.
 
