@@ -1,0 +1,14 @@
+title = "portfolio"
+
+[extend]
+useDefault = true
+
+# Synthetic secrets that tests use on purpose. Only the files gitleaks flags are listed; a real key must never go in them either.
+[[allowlists]]
+description = "synthetic test fixtures"
+paths = [
+  '''apps/web/app/content/load\.server\.test\.ts''',
+  '''tools/corpus/src/active\.test\.ts''',
+  '''tools/env/src/check\.test\.ts''',
+  '''packages/shared/src/redact\.test\.ts''',
+]
