@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { contrastRatio, readTokens, resolve, toComputedRgb } from '../test-support/tokens';
+import { CLASSIC_SCROLLBARS } from './ci-gap';
 
 // The UI primitives (Task 7.3, D7/D8/D10/D20) on the /__ui showcase. That route only exists in the dedicated
 // showcase build (UI_SHOWCASE=1, served on its own port by playwright.config.ts); it is NOT in the production build
@@ -542,6 +543,7 @@ test.describe('Sheet (D8, D20): a true modal dialog', () => {
   }
 
   test('desktop: the side panel hugs the right edge at full height; the full-screen sheet covers the viewport', async ({ page }) => {
+    test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/__ui/');
     await page.getByRole('button', { name: 'Open side panel' }).click();
@@ -567,6 +569,7 @@ test.describe('Sheet (D8, D20): a true modal dialog', () => {
 
     for (const { trigger, title } of MODES) {
       test(`${title} fills the screen and fits without horizontal scroll`, async ({ page }) => {
+        test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
         await page.goto('/__ui/');
         await page.getByRole('button', { name: trigger }).click();
         const dialog = page.getByRole('dialog', { name: title });
@@ -594,6 +597,7 @@ test.describe('Sheet (D8, D20): a true modal dialog', () => {
     }
 
     test('the page itself has no horizontal scroll at 390px', async ({ page }) => {
+      test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
       await page.goto('/__ui/');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     });

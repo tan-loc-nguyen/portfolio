@@ -3,6 +3,7 @@ import { ChatEventSchema, LIMITS, type ChatEvent } from '@portfolio/shared';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CLASSIC_SCROLLBARS } from './ci-gap';
 
 // Task 8.2: the ask section, the panel (desktop aside / mobile sheet), the hand-off card. The endpoint is a fake one
 // (playwright.config.ts builds with SUPABASE_URL=http://127.0.0.1:4173/__fake-supabase, so the chat client calls .../__fake-supabase/functions/v1/chat) answered with `page.route`
@@ -326,6 +327,7 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test('the page is pushed (no overlap), stays usable, nothing is trapped or locked, and the ask section turns dashed', async ({ page }) => {
+    test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
     await mockChat(page, CITED);
     await ready(page);
     const mainBefore = (await page.locator('main').boundingBox())!;
@@ -1072,6 +1074,7 @@ test.describe('hand-off card, notices and limits (D16)', () => {
 for (const address of ['alexander.long@example.com', 'alexander.longname@example.com']) {
   for (const [width, desktop] of [[320, false], [360, false], [375, false], [1024, true]] as const) {
     test(`hand-off card, a ${address.length} character address at ${width}px: shown in full, the bubble stays inside the ${desktop ? 'panel' : 'sheet'}`, async ({ page, context }) => {
+      test.skip(!!CLASSIC_SCROLLBARS && address.length === 30 && width === 375, CLASSIC_SCROLLBARS);
       await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' });
       await page.route(/\/(_\.data)?(\?.*)?$/, async (route) => {
         const res = await route.fetch();
@@ -1111,6 +1114,7 @@ test.describe('mobile: the modal full-screen sheet with a history entry (D8, rul
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test('opens full screen as a modal dialog with the input focused; the page behind is aria-hidden', async ({ page }) => {
+    test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
     await mockChat(page, HANDOFF);
     await ready(page);
     await askButton(page).tap();

@@ -31,8 +31,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  // Same layout everywhere: macOS draws overlay scrollbars (0 px), Linux CI draws 15 px ones, which shifted every width.
-  use: { trace: 'retain-on-failure', launchOptions: { args: ['--hide-scrollbars'] } },
+  use: { trace: 'retain-on-failure' },
   projects: [
     { name: 'chromium', testIgnore: /(ui|game|chat-dev)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${PORT}` } },
     { name: 'showcase', testMatch: /(ui|game)\.spec\.ts/, use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SHOWCASE_PORT}` } },
