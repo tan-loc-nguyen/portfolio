@@ -69,7 +69,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `SUPABASE_URL` | no | API URL of `pnpm supabase status`; a loopback one also makes `vite dev` proxy the functions; the chat base `<SUPABASE_URL>/functions/v1` is derived from it | Vercel env and GitHub Actions secret (functions get it from the platform) |
 | `SUPABASE_SERVICE_ROLE_KEY` | secret | service-role/secret key of `pnpm supabase status` | Vercel env (build, server side only) and GitHub Actions secret (functions get it from the platform) |
 | `ANTHROPIC_EVAL_API_KEY` (optional) | secret | your own key | GitHub Actions secret |
-| `SITE_URL` (optional) | no | unset | Vercel env (falls back to Vercel's host variables) |
+| `SITE_URL` (optional) | no | unset | Vercel env (Production): the canonical origin baked into `og:url` at build time. Without it the build uses Vercel's `VERCEL_PROJECT_PRODUCTION_URL`, which is the SHORTEST custom domain, so set it whenever your primary domain is not that one (for example `www` primary with the apex redirecting). Rebuild after changing it |
 | `CORPUS_SOURCE` (optional) | no | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
 | `PREVIEW_ORIGIN_PATTERN` (optional) | no | unset | `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$`, via `env:sync` |
 | `VERCEL_DEPLOY_HOOK_URL` (optional) | secret | unset | your `.env.local` only: `corpus release` and `corpus activate` call it, no workflow does |
