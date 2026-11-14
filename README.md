@@ -113,12 +113,28 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 `pnpm e2e` builds twice (fake `SUPABASE_URL` `http://127.0.0.1:<port>/__fake-supabase`, whose `/functions/v1/chat` is answered with `page.route`): the production site (`build/`, port 4173, all specs except `e2e/ui.spec.ts` and `e2e/chat-dev.spec.ts`) and a showcase build (`UI_SHOWCASE=1`, `build-showcase/`, port 4174, only `e2e/ui.spec.ts`), then starts the `react-router dev` server on port 4175 (**React StrictMode on**, project `dev`, only `e2e/chat-dev.spec.ts`: a chip click and a typed question each send exactly one request; production builds have no StrictMode double effects, so only this project sees that class of bug). The production build is asserted to contain no `/__ui` page or showcase code, and its dialog library only inside the lazy chat chunk. `UI_SHOT_DIR=<dir> pnpm e2e` also writes the primitive screenshots there.
 
-### Phase 10 notes (deploy and CI, not configured yet)
+### CI/CD (GitHub Actions) and setting up your own copy
 
-- Vercel project: root directory = repo root (the build reads `content/` and `data/`), install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`. Env: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SITE_URL` (and `CORPUS_SOURCE=active-required`, optional: it is the platform default). The build holds the service-role key server side only (never in the client bundle).
-- Function deploy: `pnpm content:build && pnpm supabase functions deploy chat` (the generated prompt is git-ignored).
-- Schedule `select public.daily_maintenance(7, 10)` once a day (`LIMITS.retentionDays`, `LIMITS.staleReservationMinutes`): without it the 7-day chat retention and the stale-reservation sweep never run, and nothing keeps the free project from pausing.
-- gitleaks allowlist: the synthetic secrets in `tools/env/src/*.test.ts`, `apps/web/dev/rootEnv.test.ts`, `apps/web/app/content/load.server.test.ts`, `tools/corpus/src/active.test.ts`, `evals/src/sources.test.ts`, `supabase/functions/chat/env.test.ts` and the fake deploy-hook fixture.
+| Workflow | When | What it does | Secrets |
+| --- | --- | --- | --- |
+| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), initial JS budget | none |
+| `secret-scan.yml` | PR, push, Mondays, manual | gitleaks over the full history (`.gitleaks.toml` allows the synthetic fixtures of four test files) | none |
+| `deploy.yml` | push to `main` touching `supabase/`, `packages/shared/` or the system prompt; manual | `db push`, then `pnpm corpus fingerprint-check` (blocks a prompt/model change that has no passing eval), then deploys the `chat` function, then a smoke test | production environment |
+| `cron.yml` | daily, manual | `pnpm corpus maintenance`: purges chats older than the retention, settles stale reservations, fails if no corpus is active or the project is paused (also keeps a Free-plan project awake) | production environment |
+
+No workflow runs a paid eval: evals run on your machine (`pnpm corpus release`, `pnpm corpus recheck`, see "Eval fingerprint").
+
+**Secrets** are read from a GitHub Environment named `production` (Settings > Environments). `deploy.yml` and `cron.yml` check that they exist first and skip, with a notice, when they do not, so a fork or template copy stays green.
+
+| Secret | Where to get it |
+| --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | Supabase Dashboard > Account > Access Tokens (a personal token the CLI uses to push migrations and deploy functions) |
+| `SUPABASE_PROJECT_REF` | the id in the project's dashboard URL |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API (the secret key; used by the fingerprint check and the cron) |
+
+**Your own copy, in order:** create a Supabase project; create the `production` environment and its four secrets; run `pnpm supabase link --project-ref <ref>` and `pnpm supabase db push --remote` once; write `data/personal`, then `pnpm corpus import` and `pnpm corpus release <draftId>` (with `SUPABASE_URL` and the service key pointed at the hosted project) and set the function secrets (see "Chat function"); create a Vercel project from the repo: root directory = repo root, install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`, framework preset Other, env `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) and `CORPUS_SOURCE=active-required`; and add a Vercel deploy hook as `VERCEL_DEPLOY_HOOK_URL` in your `.env.local` so `corpus release` rebuilds the site. Pushing a prompt or model change makes `deploy.yml` fail the fingerprint check until you run `pnpm corpus recheck`; then re-run the workflow.
+
+Known gaps: e2e runs with hidden scrollbars (Linux CI draws 15 px ones, macOS none), so layout at narrow desktop widths with classic scrollbars is not tested; the integration job (Supabase CLI plus Docker) is not in CI yet.
 
 ## Database (Supabase, local, no Docker)
 
@@ -148,7 +164,7 @@ A passing eval is recorded against a fingerprint: the corpus `content_hash` plus
 
 ## Chat function: secrets & deploy
 
-The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its code is checked with `pnpm deno:check` (needs Deno) and tested with `pnpm test`. Nothing here is deployed by CI yet.
+The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its code is checked with `pnpm deno:check` (needs Deno) and tested with `pnpm test`.
 
 **Secrets** (never `VITE_`-prefixed): production values come from `.env.prod.local`, not the local file.
 

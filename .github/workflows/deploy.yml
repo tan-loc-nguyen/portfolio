@@ -1,0 +1,70 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths: # only what the function or the database is built from
+      - 'supabase/**'
+      - 'packages/shared/**'
+      - 'content/assistant/system-prompt.md'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch: # also how to re-run after `pnpm corpus recheck` fixed a stale eval fingerprint
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false # never cut a deploy in half
+
+jobs:
+  gate: # a copy of this repo without the secrets skips the deploy instead of failing
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ] && [ -n "$SUPABASE_PROJECT_REF" ] && [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deploy skipped: the production environment has no Supabase secrets (see README, CI/CD)."
+          fi
+
+  supabase:
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm content:build # the function bundles the generated prompt from disk
+      - name: Apply migrations
+        run: pnpm supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: Eval fingerprint gate (free, no model calls)
+        run: pnpm corpus fingerprint-check
+      - name: Deploy the chat function
+        run: pnpm supabase functions deploy chat --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: Smoke test (a disallowed origin must be refused, not crash)
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SUPABASE_URL/functions/v1/chat" \
+            -H 'content-type: application/json' -H 'Origin: https://not-allowed.invalid' \
+            -d '{"sessionId":"00000000-0000-4000-8000-000000000000","message":"hi"}')
+          echo "HTTP $status"
+          test "$status" = "403"
