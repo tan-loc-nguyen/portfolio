@@ -72,7 +72,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `SITE_URL` (optional) | no | unset | Vercel env (falls back to Vercel's host variables) |
 | `CORPUS_SOURCE` (optional) | no | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
 | `PREVIEW_ORIGIN_PATTERN` (optional) | no | unset | `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$`, via `env:sync` |
-| `VERCEL_DEPLOY_HOOK_URL` (optional) | secret | unset | GitHub Actions secret |
+| `VERCEL_DEPLOY_HOOK_URL` (optional) | secret | unset | your `.env.local` only: `corpus release` and `corpus activate` call it, no workflow does |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` (CI only, not in the template) | secret / no | not set | GitHub Actions |
 
 - The chat base is derived from `SUPABASE_URL` at build time: the client calls `<SUPABASE_URL>/functions/v1/chat` (injected as a compile-time constant by `vite.config.ts`; nothing else of the env reaches the bundle). In `vite dev` with a loopback `SUPABASE_URL` it calls same-origin `/functions/v1/chat` through the proxy. With `SUPABASE_URL` unset the chat is off (contact card). A build with `CI` or `VERCEL` set fails unless `SUPABASE_URL` is an absolute `https://` URL, so a missing or mistyped variable cannot ship a site without the chat (there is no opt-out; locally an `http://` value is fine).
@@ -135,7 +135,7 @@ No workflow runs a paid eval: evals run on your machine (`pnpm corpus release`, 
 
 One **variable** (not a secret) goes in the same environment: `SUPABASE_POOLER_HOST`, the host of Dashboard > Connect > Session pooler (for example `aws-1-<region>.pooler.supabase.com`). GitHub's runners have no IPv6 and the direct database host is IPv6-only, and Supabase CLI v3 stores nothing on CI (`link` is frozen), so `deploy.yml` builds the IPv4 pooler URL itself from the project ref, the password and this host.
 
-**Your own copy, in order:** create a Supabase project; create the `production` environment with its five secrets and the `SUPABASE_POOLER_HOST` variable; run `pnpm supabase link --project-ref <ref>` and `pnpm supabase db push --remote` once; write `data/personal`, then `pnpm corpus import` and `pnpm corpus release <draftId>` (with `SUPABASE_URL` and the service key pointed at the hosted project) and set the function secrets (see "Chat function"); create a Vercel project from the repo: root directory = repo root, install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`, framework preset Other, env `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) and `CORPUS_SOURCE=active-required`; and add a Vercel deploy hook as `VERCEL_DEPLOY_HOOK_URL` in your `.env.local` so `corpus release` rebuilds the site. Pushing a prompt or model change makes `deploy.yml` fail the fingerprint check until you run `pnpm corpus recheck`; then re-run the workflow.
+**Your own copy, in order:** create a Supabase project; create the `production` environment with its five secrets and the `SUPABASE_POOLER_HOST` variable; run the **Deploy** workflow once from the Actions tab (it applies the migrations, then stops at the eval fingerprint gate because no corpus is active yet: that is expected; it needs no `supabase link`); write `data/personal`, then `pnpm corpus import` and `pnpm corpus release <draftId>` (with `SUPABASE_URL` and the service key pointed at the hosted project) and set the function secrets (see "Chat function"); re-run **Deploy**, which now passes the gate and deploys the function; create a Vercel project from the repo: root directory = repo root, install `pnpm install`, build `pnpm content:build && pnpm -F @portfolio/web build`, output `apps/web/build/client`, framework preset Other, env `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) and `CORPUS_SOURCE=active-required`; and add a Vercel deploy hook as `VERCEL_DEPLOY_HOOK_URL` in your `.env.local` so `corpus release` rebuilds the site. Pushing a prompt or model change makes `deploy.yml` fail the fingerprint check until you run `pnpm corpus recheck`; then re-run the workflow.
 
 Known gaps: e2e runs with hidden scrollbars (Linux CI draws 15 px ones, macOS none), so layout at narrow desktop widths with classic scrollbars is not tested; the integration job (Supabase CLI plus Docker) is not in CI yet.
 
@@ -151,7 +151,7 @@ pnpm db:stop    # stop the stack (data kept; runs on dynamic ports)
 pnpm supabase status --env   # local URLs and dev keys (local only, never commit them)
 ```
 
-`supabase/supabase.lock` pins the service versions and is committed; `supabase/.temp` and the native data dir (`~/.supabase/stacks/`) are not.
+`supabase/supabase.lock` pins the service versions and is committed; `supabase/.temp` and the native data dir (`~/.supabase/stacks/`) are not. Do not commit the lock after running `supabase link`: `link` rewrites the pins to the hosted versions and adds a `linked` block, and a local database created on older versions then refuses to start (`git checkout -- supabase/supabase.lock` undoes it).
 
 ### Reading the active corpus
 
