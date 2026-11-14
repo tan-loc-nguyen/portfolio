@@ -40,7 +40,7 @@ describe('Home with the fallback content (D29): hero and contact only', () => {
 
 describe('Home with the example corpus', () => {
   it('renders every section and every item anchor, newest experience first', async () => {
-    const html = render(await loadSiteContent('example', { warn: () => undefined }));
+    const html = render(await loadSiteContent('example', { warn: () => undefined, env: {} as NodeJS.ProcessEnv }));
     for (const id of ['top', 'experience', 'skills', 'projects', 'contact', 'experience-acme', 'experience-globex', 'project-wishlists'])
       expect(html).toContain(`id="${id}"`);
     expect(html.indexOf('experience-acme')).toBeLessThan(html.indexOf('experience-globex'));
