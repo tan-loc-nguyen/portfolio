@@ -36,7 +36,7 @@ export type ChatState = {
   /** A handoff was offered at some point in this session (sticky: the card stays). */
   handoff: boolean;
   handoffReason: HandoffReason | 'safety_net' | null;
-  /** The soft nudge arrived (the server sends it once, on the 6th message); sticky so the line stays. */
+  /** The soft nudge arrived (the server sends it once, on the LIMITS.nudgeAt-th message); sticky so the line stays. */
   nudge: boolean;
   /** The last turn ended `unavailable` and the server (or the transport) says a retry makes sense. */
   unavailableRetryable: boolean;

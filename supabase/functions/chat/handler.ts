@@ -74,7 +74,7 @@ export type AdmittedTurn = {
   today: string;
   versionId: string;
   history: StoredTurn[];
-  /** True on the 6th visitor message only (D32): send `nudge` after the answer. */
+  /** True on the LIMITS.nudgeAt-th visitor message only (D32): send `nudge` after the answer. */
   nudge: boolean;
   visitorMessages: number;
   /** Database with `docs()` memoised per version. */

@@ -93,7 +93,7 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     expect(h.fake.requests[0]?.clientClosed).toBe(false); // a normal turn is not a hang-up
   });
 
-  it('the 6th message carries the nudge and the 13th is refused with session_limit without any model call', async () => {
+  it('the nudge message carries the nudge and the message after the session limit is refused with session_limit without any model call', async () => {
     const session = randomUUID();
     const ip = randomIp();
     h.fake.script(...Array<'text_only'>(LIMITS.sessionMax).fill('text_only'));
@@ -108,7 +108,7 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     expect(response.status).toBe(200);
     expect(kinds(events)).toEqual(['notice:session_limit', 'done']);
     expect(doneOf(events)).toMatchObject({ complete: false, retryable: false, visitorMessages: LIMITS.sessionMax });
-    expect(h.fake.requests).toHaveLength(LIMITS.sessionMax); // the 13th never reached the model
+    expect(h.fake.requests).toHaveLength(LIMITS.sessionMax); // the refused message never reached the model
     expect((await messageRows(session)).length).toBe(2 * LIMITS.sessionMax);
   });
 

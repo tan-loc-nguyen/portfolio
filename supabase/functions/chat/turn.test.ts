@@ -543,7 +543,7 @@ describe('the corpus cache does not pin an empty corpus', () => {
 });
 
 describe('nudge (D16 case 2b) and event order', () => {
-  it('the 6th message: text/citation -> nudge -> done, the nudge after the answer', async () => {
+  it('the nudge message (LIMITS.nudgeAt): text/citation -> nudge -> done, the nudge after the answer', async () => {
     const { handler } = setup({ begin: { ...ADMIT, visitorMessages: LIMITS.nudgeAt, nudge: true } });
     const { events } = await readEvents(await handler(chatRequest()));
     expect(shape(events)).toEqual(['text', 'citation', 'notice:nudge', 'done']);
@@ -556,7 +556,7 @@ describe('nudge (D16 case 2b) and event order', () => {
     expect(shape(events)).toEqual(['text', 'citation', 'done']);
   });
 
-  it('on a failed 6th answer the order is nudge -> unavailable -> done, and retryable follows unavailable only', async () => {
+  it('on a failed nudge-message answer the order is nudge -> unavailable -> done, and retryable follows unavailable only', async () => {
     const { handler } = setup({ steps: [...rawAnswer().slice(0, 3), { throw: new Error('x') }], begin: { ...ADMIT, visitorMessages: 6, nudge: true } });
     const { events } = await readEvents(await handler(chatRequest()));
     expect(shape(events)).toEqual(['text', 'notice:nudge', 'notice:unavailable', 'done']);

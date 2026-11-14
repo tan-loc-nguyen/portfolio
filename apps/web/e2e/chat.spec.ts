@@ -1032,12 +1032,12 @@ test.describe('hand-off card, notices and limits (D16)', () => {
     await expect(panel(page).getByRole('button', { name: /Retry/ })).toHaveCount(0);
   });
 
-  test('the nudge (6th message) adds a gentle contact line and the card, and answers continue', async ({ page }) => {
-    await mockChat(page, frames([{ type: 'text', text: 'Sixth answer.' }, { type: 'notice', kind: 'nudge' }, done({ visitorMessages: 6 })]));
+  test('the nudge message adds a gentle contact line and the card, and answers continue', async ({ page }) => {
+    await mockChat(page, frames([{ type: 'text', text: 'Nudge answer.' }, { type: 'notice', kind: 'nudge' }, done({ visitorMessages: 3 })]));
     await ready(page);
     await askButton(page).click();
-    await ask(page, 'sixth');
-    await expect(panel(page)).toContainText('Sixth answer.');
+    await ask(page, 'third');
+    await expect(panel(page)).toContainText('Nudge answer.');
     await expect(panel(page)).toContainText('For anything deeper, Alex is happy to chat directly.');
     await expect(panel(page).getByTestId('handoff-card')).toBeVisible();
     await expect(input(page)).toBeEnabled();

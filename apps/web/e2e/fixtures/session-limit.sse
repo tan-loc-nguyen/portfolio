@@ -1,4 +1,4 @@
 data: {"type":"notice","kind":"session_limit"}
 
-data: {"type":"done","complete":false,"retryable":false,"visitorMessages":12}
+data: {"type":"done","complete":false,"retryable":false,"visitorMessages":5}
 

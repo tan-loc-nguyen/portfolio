@@ -11,7 +11,7 @@ import { REPO_ROOT, chatFetch, dataFrames, randomIp, startHarness } from './harn
 import type { Harness } from './harness.ts';
 
 const OUT_DIR = join(REPO_ROOT, 'apps/web/e2e/fixtures');
-const SESSION_MAX = 12; // LIMITS.sessionMax (not imported: this file runs under plain Node, see harness.ts)
+const SESSION_MAX = 5; // LIMITS.sessionMax (not imported: this file runs under plain Node, see harness.ts)
 
 async function frames(h: Harness, o: { sessionId?: string; ip?: string; message: string }): Promise<string> {
   const response = await chatFetch(h.functionUrl, o);

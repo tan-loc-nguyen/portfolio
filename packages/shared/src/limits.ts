@@ -1,10 +1,10 @@
 // Every limit lives here (D32); SQL functions take these as parameters.
 export const LIMITS = {
   maxMessageChars: 1000, // D18: reject longer messages
-  nudgeAt: 6, // D16 case 2b: soft nudge, shown once on the 6th message (D32)
-  sessionMax: 12, // D16 case 2c: hard stop
-  ipPerHour: 20, // D18: per hashed IP
-  ipPerDay: 50, // D18: per hashed IP
+  nudgeAt: 3, // D16 case 2b: soft nudge, shown once on the 3rd message (D32)
+  sessionMax: 5, // D16 case 2c: hard stop
+  ipPerHour: 10, // D18: per hashed IP
+  ipPerDay: 20, // D18: per hashed IP
   inFlightSeconds: 120, // D32: one request at a time per session; longer than modelTotalTimeoutMs
   historyTurns: 24, // D30: stored turns sent to the model
   spendCapUsd: 10, // D18: per calendar month, UTC

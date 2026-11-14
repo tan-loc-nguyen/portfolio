@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ChatEventSchema } from '@portfolio/shared/chat';
+import { ChatEventSchema, LIMITS } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
 
 const read = (name: string): { text: string; events: ChatEvent[] } => {
@@ -32,7 +32,7 @@ describe('recorded SSE transcripts (apps/web/e2e/fixtures)', () => {
     const { events } = read('session-limit');
     expect(events).toEqual([
       { type: 'notice', kind: 'session_limit' },
-      { type: 'done', complete: false, retryable: false, visitorMessages: 12 },
+      { type: 'done', complete: false, retryable: false, visitorMessages: LIMITS.sessionMax },
     ]);
   });
 

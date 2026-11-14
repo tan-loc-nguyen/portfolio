@@ -9,7 +9,7 @@ export function noticeShowsCard(kind: ServerNotice): boolean {
   return CARD_NOTICES.includes(kind) || kind === 'rate_limited';
 }
 
-/** handoff = the model offered one; nudge = the 6th-message nudge; notice = a card notice or a transport failure. */
+/** handoff = the model offered one; nudge = the soft nudge (LIMITS.nudgeAt); notice = a card notice or a transport failure. */
 export const CARD_KINDS = ['handoff', 'nudge', 'notice'] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
 
