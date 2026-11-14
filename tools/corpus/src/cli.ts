@@ -8,6 +8,7 @@ import { createSupabaseCorpusDb } from './db';
 import { triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
 import { checkFingerprint } from './fingerprint';
+import { assessMaintenance, runMaintenance } from './maintenance';
 import type { RecheckCommand } from './fingerprint';
 import { assertImportAllowed, importCorpus } from './import';
 import { RELEASE_COMMAND_URL, parseReleaseArgs } from './release';
@@ -19,6 +20,7 @@ const USAGE = `usage:
   pnpm corpus release <draftId> [--model <id>] [--max-cost <usd>]   (full eval; on pass: ready -> active -> deploy hook; needs ANTHROPIC_EVAL_API_KEY)
   pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)
   pnpm corpus recheck [--max-cost <usd>]   (after a prompt/tool/config/model change: full eval on the ACTIVE corpus; on pass records the new eval fingerprint; needs ANTHROPIC_EVAL_API_KEY)
+  pnpm corpus maintenance   (the daily cron: purge old chats, settle stale reservations, report the active version; fails when none is active)
   pnpm corpus fingerprint-check   (free: exits 1 unless the active version has a passing eval for today's prompt, config and model; the deploy gate)`;
 
 export class CliUsageError extends Error {
@@ -34,6 +36,7 @@ export type Command =
   | { command: 'activate'; versionId: string }
   | { command: 'recheck'; maxCostUsd: number | undefined }
   | { command: 'fingerprint-check' }
+  | { command: 'maintenance' }
   | ReleaseArgs;
 
 export function parseArgs(argv: string[]): Command {
@@ -76,9 +79,9 @@ export function parseArgs(argv: string[]): Command {
     if (rest.length !== 0) throw new CliUsageError('recheck takes no arguments');
     return { command, maxCostUsd: parseMaxCost(maxCost) };
   }
-  if (command === 'fingerprint-check') {
+  if (command === 'fingerprint-check' || command === 'maintenance') {
     if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    if (rest.length !== 0) throw new CliUsageError('fingerprint-check takes no arguments');
+    if (rest.length !== 0) throw new CliUsageError(`${command} takes no arguments`);
     return { command };
   }
   throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
@@ -142,6 +145,13 @@ async function main(argv: string[]): Promise<void> {
     const entry = (await import(RELEASE_COMMAND_URL.href)) as { recheckCommand: RecheckCommand };
     const { pass } = await entry.recheckCommand({ maxCostUsd: args.maxCostUsd, db, env: process.env });
     if (!pass) process.exitCode = 1;
+  } else if (args.command === 'maintenance') {
+    const result = await runMaintenance(config.url, config.serviceRoleKey);
+    console.log(JSON.stringify(result));
+    const { errors, warnings } = assessMaintenance(result);
+    for (const w of warnings) console.log(`::warning::${w}`);
+    for (const e of errors) console.log(`::error::${e}`);
+    if (errors.length > 0) process.exitCode = 1;
   } else if (args.command === 'fingerprint-check') {
     const result = await checkFingerprint(db);
     console.log(result.ok ? 'eval fingerprint is current: the active version has a passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);

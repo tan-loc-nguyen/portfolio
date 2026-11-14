@@ -141,3 +141,11 @@ describe('parseArgs: recheck and fingerprint-check (D19 eval fingerprint)', () =
     expect(() => parseArgs(argv)).toThrow(CliUsageError);
   });
 });
+
+describe('parseArgs: maintenance', () => {
+  it('parses maintenance and rejects arguments and flags', () => {
+    expect(parseArgs(['maintenance'])).toEqual({ command: 'maintenance' });
+    expect(() => parseArgs(['maintenance', 'x'])).toThrow(CliUsageError);
+    expect(() => parseArgs(['maintenance', '--max-cost', '1'])).toThrow(CliUsageError);
+  });
+});
