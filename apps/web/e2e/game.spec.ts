@@ -215,10 +215,18 @@ test.describe('start, play, exit', () => {
     await expect(box).toContainText('collect the gems to learn something new.');
     await expect(box).toContainText('drop through a platform');
     await expect(box).toContainText('press any key to start');
-    const b = (await box.boundingBox())!;
-    const vp = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }));
-    expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThan(2);
-    expect(Math.abs(b.y + b.height / 2 - vp.height / 2)).toBeLessThan(2);
+    // Centred in the area a fixed element is placed in (it excludes a classic scrollbar), read in one frame with the box.
+    const m = await page.evaluate(() => {
+      const r = document.querySelector('.game-howto')!.getBoundingClientRect();
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position: fixed; inset: 0; visibility: hidden; pointer-events: none';
+      document.body.append(probe);
+      const v = probe.getBoundingClientRect();
+      probe.remove();
+      return { dx: r.x + r.width / 2 - (v.x + v.width / 2), dy: r.y + r.height / 2 - (v.y + v.height / 2), box: [r.x, r.y, r.width, r.height], area: [v.width, v.height] };
+    });
+    expect(Math.abs(m.dx), JSON.stringify(m)).toBeLessThan(2);
+    expect(Math.abs(m.dy), JSON.stringify(m)).toBeLessThan(2);
     await expect(liveRegion(page)).not.toContainText('castle'); // the box is real text now: the live region does not say it twice
     await shot(page, 'how-to-play');
     await page.waitForTimeout(7000); // the old hint went after 6 s
