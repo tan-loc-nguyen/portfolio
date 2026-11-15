@@ -140,6 +140,19 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('write "a good way", not "the best way"');
   });
 
+  it('a false premise is declined, not answered around: decline sentence and handoff first, related facts only as cited text (recheck eval, 2026-11-20)', () => {
+    expect(SYSTEM_PROMPT).toContain("as not in the documents: say the decline sentence word for word and call offer_handoff('not_in_corpus')");
+    expect(SYSTEM_PROMPT).toContain('You may then give what the documents do show, as cited text only, never with an uncited lead-in such as "The notes do show ..."');
+    expect(SYSTEM_PROMPT).not.toContain('Say what the documents do show instead.');
+    expect(SYSTEM_PROMPT.match(/Treat a false premise/g)).toHaveLength(1);
+  });
+
+  it('the absence statement is for judgement gaps only, and a sentence describing the notes needs a citation (release eval, 2026-11-20)', () => {
+    expect(SYSTEM_PROMPT).toContain('The absence statement is only for the gaps in a judgement answer: a question the documents do not cover gets the decline sentence instead.');
+    expect(SYSTEM_PROMPT).toContain('A sentence that describes what the notes contain ("The notes show ...", "They describe ...") is also a claim: cite it, give the cited fact itself, or leave it out.');
+    expect(SYSTEM_PROMPT.match(/The absence statement is only for/g)).toHaveLength(1);
+  });
+
   it('defines the absence exemption narrowly, once: no career claims, no loose phrase', () => {
     expect(SYSTEM_PROMPT).not.toContain("statements of what the notes don't show");
     expect(SYSTEM_PROMPT.match(/plain absence statement/g)).toHaveLength(4);
