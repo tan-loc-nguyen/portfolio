@@ -23,7 +23,7 @@ export function Header({ name, items, chatEnabled = false }: { name: string; ite
           <span className="text-accent" aria-hidden="true">
             &gt;
           </span>
-          <span className="hidden sm:inline"> {name.toLowerCase().replace(/\s+/g, '.')}</span>
+          <span className="hidden sm:inline"> {firstName(name).toLowerCase()}</span>
         </span>
         <nav aria-label="Page sections" className="order-last w-full pb-1 md:order-none md:ml-auto md:w-auto md:pb-0">
           <ul className="m-0 flex list-none justify-between gap-x-0 p-0 font-heading text-lg min-[400px]:text-xl md:justify-start md:gap-x-3 md:text-2xl">
