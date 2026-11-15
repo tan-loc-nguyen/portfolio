@@ -216,7 +216,7 @@ test.describe('start, play, exit', () => {
     await expect(box).toContainText('drop through a platform');
     await expect(box).toContainText('press any key to start');
     const b = (await box.boundingBox())!;
-    const vp = page.viewportSize()!;
+    const vp = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }));
     expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThan(2);
     expect(Math.abs(b.y + b.height / 2 - vp.height / 2)).toBeLessThan(2);
     await expect(liveRegion(page)).not.toContainText('castle'); // the box is real text now: the live region does not say it twice
