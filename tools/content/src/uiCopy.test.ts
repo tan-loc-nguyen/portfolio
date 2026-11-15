@@ -37,7 +37,7 @@ describe('ui-copy.yaml', () => {
   });
 
   it('the how-to-play box: every line is required, and only the "get to know" line may carry the name', () => {
-    const keys = ['title', 'goalCastle', 'goalKnow', 'goalGems', 'move', 'jump', 'drop', 'exit', 'start', 'close', 'reopen'];
+    const keys = ['title', 'goalCastle', 'goalKnow', 'goalGems', 'move', 'jump', 'drop', 'exit', 'start', 'resume', 'close', 'reopen'];
     for (const k of keys) {
       const missing = committed();
       delete missing['game']![k];

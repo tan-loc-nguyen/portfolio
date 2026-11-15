@@ -247,6 +247,16 @@ test.describe('start, play, exit', () => {
     await expect(page.locator('html')).toHaveAttribute('data-game', 'on'); // closing the box never stops the game
   });
 
+  test('a lone modifier key or a shortcut does not close the box', async ({ page }) => {
+    await play(page);
+    await page.keyboard.press('Shift');
+    await page.keyboard.press('Control+l');
+    await page.keyboard.press('Alt+x');
+    await expect(page.locator('.game-howto')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+  });
+
   test('Esc is not a start key: with the box open it exits the game, as it always does', async ({ page }) => {
     await play(page);
     await expect(page.locator('.game-howto')).toBeVisible();
@@ -286,6 +296,7 @@ test.describe('start, play, exit', () => {
     const clock = await page.evaluate(() => (window as unknown as W).__game!.state.run.startedAt);
     await help.click();
     await expect(page.locator('.game-howto')).toBeVisible();
+    await expect(page.locator('.game-howto')).toContainText('press any key to continue'); // the run is already going
     await expect(help).toHaveCount(0);
     await page.keyboard.press('ArrowLeft');
     await expect(page.locator('.game-howto')).toHaveCount(0);

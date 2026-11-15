@@ -5,6 +5,7 @@ import { Button } from '../ui/button';
 import { createGame, type Summary } from './controller';
 import { createDomHost } from './domHost';
 import { gameStore } from './entry/gameStore';
+import { closesHelp } from './helpKey';
 import FACTS from '../generated/fun-facts.json';
 import './game.css';
 
@@ -15,8 +16,7 @@ const seconds = (ms: number): string => (Math.round(ms) / 1000).toFixed(1);
 
 /**
  * The slime game (D24, D31), lazy: this module and everything below it is its own chunk. The component renders the canvas, the
- * how-to-play box (up until a key or its x; the run clock starts when it first closes; a "?" brings it back), the toast and the
- * end card; the loop is controller.ts (framework-free, unit tested), the real DOM behind it is domHost.ts.
+ * toast and the end card; the loop is controller.ts (framework-free, unit tested), the real DOM behind it is domHost.ts.
  *
  * Contract with the page: `html[data-game=on]` exists only while this is mounted; the canvas is fixed, `pointer-events: none` and
  * `aria-hidden`; the game never takes focus (it releases the opener's, which gets it back on exit); everything it adds or sets
@@ -32,6 +32,7 @@ export default function Game({ first }: { first: string }) {
   const [toast, setToast] = useState<string | null>(null);
   const [end, setEnd] = useState<Summary | null>(null);
   const [help, setHelp] = useState(true);
+  const [played, setPlayed] = useState(false);
   const [helpTop, setHelpTop] = useState<number | null>(null);
   const beginClockRef = useRef<() => void>(() => undefined);
 
@@ -131,19 +132,20 @@ export default function Game({ first }: { first: string }) {
     if (end) playAgainRef.current?.focus();
   }, [end]);
 
-  // Any key but Esc closes the box (a held key repeating does not) and the first close starts the run clock. The key still reaches the game; Esc only exits it.
+  // A real key closes the box (Esc exits instead); the first close starts the run clock.
   useEffect(() => {
     if (!help) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.key === 'Escape') return;
+      if (!closesHelp(e)) return;
       setHelp(false);
+      setPlayed(true);
       beginClockRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [help]);
 
-  // The "?" sits under the real header (one row from 768px, two rows below), which can change size (fonts, resize).
+  // The "?" sits under the real header, which is one row or two.
   useEffect(() => {
     const header = document.querySelector('header');
     if (!header || typeof ResizeObserver === 'undefined') return;
@@ -156,6 +158,7 @@ export default function Game({ first }: { first: string }) {
 
   const closeHelp = () => {
     setHelp(false);
+    setPlayed(true);
     beginClockRef.current();
   };
 
@@ -194,7 +197,7 @@ export default function Game({ first }: { first: string }) {
             </dt>
             <dd>{c.exit}</dd>
           </dl>
-          <p className="game-start">{c.start}</p>
+          <p className="game-start">{played ? c.resume : c.start}</p>
         </section>
       ) : null}
       {!help && !end ? (

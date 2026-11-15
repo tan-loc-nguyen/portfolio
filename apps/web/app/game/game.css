@@ -54,7 +54,7 @@ html[data-game='on'] {
   will-change: transform;
 }
 
-/* How to play (the site panel look: 2px border, stepped corners, hard shadow): centred, up until the visitor presses a key or closes it. Text only; the keycaps are labels, not buttons. */
+/* How to play: the site panel look, centred, up until a key or its x. */
 .game-howto {
   --bw: 2px;
   --sd: var(--px);
@@ -143,7 +143,7 @@ html[data-game='on'] {
   font-weight: 700;
 }
 
-/* The "?" that brings the box back: fixed like the navbar, so it stays in the corner while the camera scrolls the page. Game.tsx sets `top` from the real header (two rows under 768px). */
+/* The "?" that brings the box back: fixed under the navbar; Game.tsx sets `top` from the real header. */
 .game-help {
   position: fixed;
   top: calc(var(--site-header-h) + 0.75rem);
@@ -154,7 +154,7 @@ html[data-game='on'] {
   line-height: 1;
 }
 
-/* The chat pushes the page from 1024px: the box sits in the part that is left, like the end card. */
+/* The chat pushes the page from 1024px: centre on what is left, like the end card. */
 @media (min-width: 1024px) {
   html[data-chat='open'] .game-howto {
     left: calc((100% - var(--chat-w)) / 2);
@@ -246,7 +246,7 @@ html[data-chat='open'] .game-card {
     border-color: CanvasText;
   }
 
-  /* the pixel border and the shadow are pseudo-elements, which this mode erases: a real border instead */
+  /* the pixel border is a pseudo-element, which this mode erases */
   .game-howto,
   .game-key {
     border: 2px solid CanvasText;

@@ -61,7 +61,7 @@ export type GameHooks = {
 };
 
 export type GameOptions = {
-  /** The first run's clock waits for `beginClock()` (the how-to-play box is open); "play again" always starts its clock at once. */
+  /** The first run's clock waits for `beginClock()`; "play again" starts at once. */
   deferClock?: boolean;
   /** Fill the page's climb-back gaps with stepping stones (safetyNet.ts). OFF by default (D33): the page is the level and nothing extra is added or drawn. */
   autoStones?: boolean;
@@ -505,7 +505,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     return true;
   }
 
-  /** Starts the run clock of a `deferClock` game, once; any other call does nothing. */
+  /** Starts a `deferClock` game's clock, once. */
   function beginClock(): void {
     if (!clockWaiting) return;
     clockWaiting = false;

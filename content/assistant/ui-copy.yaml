@@ -61,6 +61,7 @@ game:
   drop: drop through a platform
   exit: exit
   start: press any key to start
+  resume: press any key to continue
   close: Close how to play
   reopen: How to play
   stopped: The game stopped. The page is back to normal.

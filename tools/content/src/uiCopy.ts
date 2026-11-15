@@ -68,6 +68,7 @@ export const UiCopySchema = z.strictObject({
     drop: copy(),
     exit: copy(),
     start: copy(),
+    resume: copy(),
     close: copy(),
     reopen: copy(),
     stopped: copy(),
