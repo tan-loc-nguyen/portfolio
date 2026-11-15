@@ -2,6 +2,6 @@
 // page at the same breakpoint.
 export const DESKTOP_QUERY = '(min-width: 1024px)';
 
-export type ChatMode = 'aside' | 'sheet';
+type ChatMode = 'aside' | 'sheet';
 
 export const modeFor = (isDesktop: boolean): ChatMode => (isDesktop ? 'aside' : 'sheet');

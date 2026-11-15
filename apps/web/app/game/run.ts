@@ -1,7 +1,7 @@
 // Run state and the ending (D25, D31, D10): pure functions over an immutable RunState; `now` is injected.
 // Facts are dealt per STABLE collectible id up front; N = ids dealt.
 
-export type RunPhase = 'playing' | 'entering' | 'fireworks' | 'cleared';
+type RunPhase = 'playing' | 'entering' | 'fireworks' | 'cleared';
 export type RunState = {
   phase: RunPhase;
   /** Collected ids, in collection order. */

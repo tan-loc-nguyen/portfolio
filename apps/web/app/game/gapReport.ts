@@ -11,7 +11,7 @@ import { buildWorld, type Measured } from './world';
 
 export type ReportLayout = Measured;
 
-export type ReportGap = {
+type ReportGap = {
   /** The section the platform is in (an anchor id), or null when it is outside every anchor. */
   section: string | null;
   label: string;
@@ -23,7 +23,7 @@ export type ReportGap = {
   above: string | null;
 };
 
-export type ReportCollectible = { id: string; x: number; y: number; reachable: boolean };
+type ReportCollectible = { id: string; x: number; y: number; reachable: boolean };
 
 export type LayoutReport = {
   name: string;

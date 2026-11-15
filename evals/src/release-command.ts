@@ -19,7 +19,7 @@ const JUDGE_INPUT_TOKENS = CHAT_MAX_TOKENS + 2000; // a whole answer plus the ju
 const JUDGE_MAX_TOKENS = 2000;
 const TOKEN_ESTIMATE_FACTOR = 1.44; // the runner's estimate when count_tokens is not used
 
-export type GateProjection = { turns: number; upperBoundUsd: number; mayExceedMaxCost: boolean };
+type GateProjection = { turns: number; upperBoundUsd: number; mayExceedMaxCost: boolean };
 
 /**
  * An UPPER BOUND on what a full gate run can cost: every chat turn at the worst-case price (no cache discount, full

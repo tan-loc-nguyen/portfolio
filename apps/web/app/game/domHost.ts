@@ -17,7 +17,7 @@ function panelLeft(scrollX: number): number | null {
 }
 
 /** One measurement of the page, in PAGE coordinates (viewport box + scroll). The ONLY place the game reads layout; never called from the frame loop. */
-export function measureDom(): PageMeasure {
+function measureDom(): PageMeasure {
   const scroll = { x: window.scrollX, y: window.scrollY };
   const elements = collectPlatformSamples(document);
   const anchors: PageMeasure['measured']['anchors'] = {};

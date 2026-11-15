@@ -6,9 +6,6 @@ import { CARD_KINDS } from './cardLogic';
 import { chatReducer, initialState, type ChatAction, type ChatState, type TurnCard, type UiMessage } from './chatReducer';
 import { SseFrameTooLargeError, parseSse } from './sse';
 
-/** A retry sends the question again and the server counts it again (one of the 12 slots, one of the hourly slots). UI copy: say so. */
-export const RETRY_COUNTS_AS_MESSAGE = true;
-
 export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages', cards: 'portfolio.chat.cards', closed: 'portfolio.chat.closed' } as const;
 
 // The mirror is display only (D30): keep it small so it can never hit the quota on its own.
@@ -24,7 +21,7 @@ export type ChatSnapshot = Pick<
   'messages' | 'status' | 'lastNotice' | 'handoff' | 'handoffReason' | 'nudge' | 'unavailableRetryable' | 'lastQuestion' | 'cards'
 > & { sessionId: string };
 
-export type ChatControllerOptions = {
+type ChatControllerOptions = {
   /** Public URL of the chat function, Missing = every send is `unavailable`. */
   endpoint?: string | undefined;
   fetch?: typeof fetch;

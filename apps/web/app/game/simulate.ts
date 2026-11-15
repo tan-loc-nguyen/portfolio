@@ -3,8 +3,8 @@
 import { advance, IDLE_INPUT, JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
 import { CLIMB_NEAR_PX, findUnclimbable, reachesCastle } from './platforms';
 
-export type BotPhase = 'walk' | 'drop' | 'fall' | 'unstick' | 'done';
-export type BotMemory = { x: number; y: number; still: number; phase: BotPhase };
+type BotPhase = 'walk' | 'drop' | 'fall' | 'unstick' | 'done';
+type BotMemory = { x: number; y: number; still: number; phase: BotPhase };
 export const newBotMemory = (): BotMemory => ({ x: NaN, y: NaN, still: 0, phase: 'fall' });
 
 /** The bot walks to an edge only when it is this close; otherwise it presses down and drifts toward the castle. */
@@ -60,7 +60,7 @@ export function botInput(body: Body, platforms: Rect[], castle: Rect, mem: BotMe
   return { ...IDLE_INPUT, ...steer, down: true };
 }
 
-export type BotRun = { reached: boolean; seconds: number; last: { x: number; y: number }; phase: BotPhase };
+type BotRun = { reached: boolean; seconds: number; last: { x: number; y: number }; phase: BotPhase };
 
 /** Runs the bot at 60 Hz through `advance` until it reaches the castle or `maxSeconds` of simulated time pass. */
 export function runBot(world: { platforms: Rect[]; bounds: Bounds; castle: Rect; start: Body }, maxSeconds = 120): BotRun {
@@ -177,7 +177,7 @@ export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<
 // allowed (climbing back is never required: the visitor can always drop to the castle), but it is the to-do list for designing stones
 // once the content is final, and the input of the dev gap report.
 
-export type Gap = {
+type Gap = {
   label: string;
   x: number;
   y: number;

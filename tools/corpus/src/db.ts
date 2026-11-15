@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { CorpusDoc, Frontmatter } from '@portfolio/shared';
 
-export type VersionStatus = 'draft' | 'ready' | 'active' | 'archived';
+type VersionStatus = 'draft' | 'ready' | 'active' | 'archived';
 
 export type CorpusVersion = {
   status: VersionStatus;

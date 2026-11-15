@@ -30,7 +30,7 @@ const WORKDIR = ['--workdir', REPO_ROOT];
 const JSON_OUT = ['--output-format', 'json'];
 
 /** Per-command timeouts (ms). `db:start` may download the native binaries on a first run. */
-export const TIMEOUTS = { command: 180_000, stackStart: 600_000, query: 60_000, status: 30_000 } as const;
+const TIMEOUTS = { command: 180_000, stackStart: 600_000, query: 60_000, status: 30_000 } as const;
 /** The longest a whole `startHarness` can take (every step at its limit, plus the readiness wait). Hook timeouts must cover it. */
 export const WORST_CASE_START_MS = TIMEOUTS.status * 2 + TIMEOUTS.stackStart + TIMEOUTS.command + 120_000 + 150_000;
 
@@ -51,7 +51,7 @@ export async function waitFor<T>(what: string, check: () => Promise<T | false | 
 const run = (command: string, args: string[], timeoutMs: number = TIMEOUTS.command) => runCommand(command, args, { cwd: REPO_ROOT, timeoutMs });
 
 /** Local keys and JWTs look like this; anything echoed from a child process goes through here first. */
-export function scrub(text: string): string {
+function scrub(text: string): string {
   return text.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<jwt>').replace(/sb_(secret|publishable)_[\w-]+/g, '<key>');
 }
 
@@ -126,7 +126,7 @@ async function killServe(child: ChildProcess): Promise<void> {
   }
 }
 
-export type StartOptions = {
+type StartOptions = {
   /** Host the fake Anthropic binds to and the function is told to call. Default 127.0.0.1 (the only kind the function accepts). */
   fakeHost?: string;
   /** Seconds to wait for the function to answer. Default 150 (the first start downloads/compiles). */

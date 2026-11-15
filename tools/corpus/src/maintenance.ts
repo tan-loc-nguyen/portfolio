@@ -1,6 +1,6 @@
 import { LIMITS } from '@portfolio/shared';
 
-export type MaintenanceResult = { activeVersion: string | null; purged: number; staleSettled: number };
+type MaintenanceResult = { activeVersion: string | null; purged: number; staleSettled: number };
 
 /**
  * The daily cron (D13 risk, D30, D32): purges chat history older than the retention days, settles reservations left open by

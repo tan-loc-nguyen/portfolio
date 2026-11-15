@@ -8,7 +8,7 @@ export const EXTRA_PLATFORM_H = 10;
 /** Fallback stone width. */
 export const STONE_W = 140;
 /** Fraction of jump height above the offender (inside the 0.8 climb rule). */
-export const STONE_RISE_FRACTION = 0.6;
+const STONE_RISE_FRACTION = 0.6;
 /** Min vertical gap to overlapping platform tops: under DROP_TOLERANCE_PX a drop would treat them as one ledge. */
 export const STONE_CLEARANCE_PX = 12;
 /** Cap so a hopeless layout stops instead of looping (best effort). */
@@ -19,8 +19,8 @@ const RISE_TRIES = [0.6, 0.5, 0.7, 0.55, 0.65, 0.75];
 const SHIFT_TRIES = [0, -80, 80, -160, 160];
 
 /** Extra collectible fields (ids) survive: the same objects come back. */
-export type SafetyWorld<C extends Rect = Rect> = { platforms: Rect[]; collectibles: C[]; bounds: Bounds; floorY?: number };
-export type SafetyResult<C extends Rect = Rect> = {
+type SafetyWorld<C extends Rect = Rect> = { platforms: Rect[]; collectibles: C[]; bounds: Bounds; floorY?: number };
+type SafetyResult<C extends Rect = Rect> = {
   /** The input platforms followed by the added stones. */
   platforms: Rect[];
   /** Same objects (ids kept); dropped by identity, not position. */

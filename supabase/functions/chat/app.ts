@@ -11,7 +11,7 @@ import { errorKind } from './util.ts';
 
 type Handler = (req: Request) => Promise<Response>;
 
-export type AppOptions = {
+type AppOptions = {
   getEnv: GetEnv;
   waitUntil?: Deps['waitUntil'];
   /** Test seam: replaces the real deps/handler construction. */

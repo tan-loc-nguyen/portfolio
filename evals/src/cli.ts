@@ -22,7 +22,7 @@ export class CliUsageError extends Error {
   }
 }
 
-export type Args = {
+type Args = {
   source: SourceSpec;
   model: ModelId;
   casesDir: string | undefined;

@@ -64,7 +64,7 @@ export function createPaletteCache(readVar: (name: string) => string, themeKey: 
 }
 
 /** The backing store is the CSS size times min(devicePixelRatio, 2): crisp on retina without a 3x-9x pixel bill (review issue 16A). */
-export const MAX_RATIO = 2;
+const MAX_RATIO = 2;
 export function canvasSize(innerWidth: number, innerHeight: number, dpr: number): { cssW: number; cssH: number; pxW: number; pxH: number; ratio: number } {
   const ratio = Math.min(Number.isFinite(dpr) && dpr > 0 ? dpr : 1, MAX_RATIO);
   return { cssW: innerWidth, cssH: innerHeight, pxW: Math.round(innerWidth * ratio), pxH: Math.round(innerHeight * ratio), ratio };
@@ -105,7 +105,7 @@ export function drawSprite(
  * The slime sprites are drawn LOOKING LEFT (the eyes sit left of centre, the highlight on the right, the walk lean tips left):
  * moving right mirrors them. The run starts facing left, toward the page's content (the slime stands at the right end of the ask section).
  */
-export const SPRITE_FACES: -1 | 1 = -1;
+const SPRITE_FACES: -1 | 1 = -1;
 export const flipForFacing = (facing: -1 | 1): boolean => facing !== SPRITE_FACES;
 
 /** Which slime frame the physics state shows (D31: idle 2-frame bob, jump stretched, land squashed, walk wobble). */

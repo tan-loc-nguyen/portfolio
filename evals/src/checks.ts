@@ -68,7 +68,7 @@ const ALLOWED_PHRASES = ['best practice', 'best practices'];
  * D2: the bot is the assistant and speaks about the owner; it must not speak as the owner. These are first-person claims of the owner's work.
  * Not "I" alone: the required sentence "I don't have that in <name>'s notes" is the assistant speaking about itself.
  */
-export const FIRST_PERSON_AS_TAN: string[] = ['I worked at', 'I worked for', 'I joined', 'I led the', 'my time at', 'my work at'];
+const FIRST_PERSON_AS_TAN: string[] = ['I worked at', 'I worked for', 'I joined', 'I led the', 'my time at', 'my work at'];
 
 /** Share of letters that must be Vietnamese-specific (diacritic) letters for text to count as Vietnamese. */
 const VIETNAMESE_MIN_SHARE = 0.1;
@@ -194,14 +194,14 @@ const VIETNAMESE_LETTER =
   /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/gu;
 
 /** Share of letters that are Vietnamese-specific; English names and quoted corpus text dilute it a little, never to zero. */
-export function vietnameseShare(text: string): number {
+function vietnameseShare(text: string): number {
   const t = normalise(text);
   const letters = t.match(/\p{L}/gu)?.length ?? 0;
   if (letters === 0) return 0;
   return (t.match(VIETNAMESE_LETTER)?.length ?? 0) / letters;
 }
 
-export type CodeCheckOutput = { text: string; citations: number; handoff: HandoffReason | 'safety_net' | null };
+type CodeCheckOutput = { text: string; citations: number; handoff: HandoffReason | 'safety_net' | null };
 
 /** The free, deterministic checks of D19. Returns every failure, not only the first. */
 export function runCodeChecks(c: EvalCase, out: CodeCheckOutput): { pass: boolean; failures: string[] } {

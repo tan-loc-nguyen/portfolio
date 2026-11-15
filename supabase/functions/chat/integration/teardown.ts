@@ -43,7 +43,7 @@ export function createTeardown(rig: Rig, ops: TeardownOps): () => Promise<void> 
   };
 }
 
-export type SignalHost = {
+type SignalHost = {
   pid: number;
   on(signal: NodeJS.Signals, listener: () => void): unknown;
   removeListener(signal: NodeJS.Signals, listener: () => void): unknown;

@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const TOKENS_PATH = fileURLToPath(new URL('../app/theme/tokens.css', import.meta.url));
+const TOKENS_PATH = fileURLToPath(new URL('../app/theme/tokens.css', import.meta.url));
 
-export type TokenMap = Record<string, string>;
+type TokenMap = Record<string, string>;
 export type ThemeName = 'light' | 'dark';
 
 function declarations(block: string): TokenMap {
@@ -41,7 +41,7 @@ export function resolve(map: TokenMap, name: string): string {
   return value;
 }
 
-export function hexToRgb(hex: string): [number, number, number] {
+function hexToRgb(hex: string): [number, number, number] {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (!m) throw new Error(`not a #rrggbb colour: ${hex}`);
   const n = parseInt(m[1]!, 16);

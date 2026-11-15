@@ -1,7 +1,7 @@
 // D8: closing the chat returns focus to what opened it. The opener can be gone: the ask section swaps its content while
 // the panel is open (a chip is hidden, "go to chat" replaces it), so the first usable element of the list wins and the
 // last resorts are the ask prompt and the nav ask button, never <body>.
-export type FocusCandidate = Pick<HTMLElement, 'isConnected' | 'getClientRects' | 'focus'>;
+type FocusCandidate = Pick<HTMLElement, 'isConnected' | 'getClientRects' | 'focus'>;
 
 const usable = (el: FocusCandidate | null | undefined): el is FocusCandidate => !!el && el.isConnected && el.getClientRects().length > 0;
 

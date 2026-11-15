@@ -11,13 +11,13 @@ import { ANCHOR_IDS, START_SELECTOR, type PlatformSample } from '../app/game/vis
 export const WEB = fileURLToPath(new URL('..', import.meta.url));
 export const HEIGHT = 900;
 /** [width, chat panel open]. Below 1024 px the panel is a sheet and the game is off, so there is no panel variant there. */
-export const VARIANTS = [[768, false], [1024, false], [1440, false], [1024, true], [1440, true]] as const;
+const VARIANTS = [[768, false], [1024, false], [1440, false], [1024, true], [1440, true]] as const;
 
 // The game's module, as plain JS (it has no imports): injected into the page, where `collectPlatformSamples` runs exactly as in the game.
 const VISIBLE_THINGS = stripTypeScriptTypes(readFileSync(new URL('../app/game/visibleThings.ts', import.meta.url), 'utf8'));
 type Collect = () => PlatformSample[];
 
-export function buildEnv(port: number) {
+function buildEnv(port: number) {
   return {
     ...process.env,
     CORPUS_SOURCE: 'example',
@@ -46,7 +46,7 @@ async function inject(page: Page) {
   await page.waitForFunction(() => '__visibleThings' in window);
 }
 
-export async function measure(page: Page, panelOpen: boolean) {
+async function measure(page: Page, panelOpen: boolean) {
   return page.evaluate(
     ({ anchorIds, startSelector, panelOpen: open }) => {
       const r = (el: Element) => {
@@ -93,7 +93,7 @@ async function settle(page: Page) {
   throw new Error('layout did not settle');
 }
 
-export type Measurement = Awaited<ReturnType<typeof measure>>;
+type Measurement = Awaited<ReturnType<typeof measure>>;
 
 /** Loads `url` in headless Chromium (light theme, reduced motion so the panel slide is instant) at every variant and hands over the measurement. */
 export async function eachVariant(url: string, fn: (v: { width: number; panel: boolean; measurement: Measurement }) => void | Promise<void>): Promise<void> {

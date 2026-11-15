@@ -1,6 +1,6 @@
 import type { Citation } from './chatReducer';
 
-export type SourceChip = { citation: Citation; number: number };
+type SourceChip = { citation: Citation; number: number };
 
 /** One chip per page section: citations that resolve to the same anchor collapse into the first; the rest are kept as they are. Numbered 1..k. */
 export function sourceChips(citations: readonly Citation[], exists: (anchor: string | null) => boolean): SourceChip[] {

@@ -29,7 +29,7 @@ export const ANCHOR_IDS = ['top', 'ask', 'experience', 'skills', 'projects', 'co
 /** Slivers narrower than this cannot be stood on. */
 export const MIN_INK_W = 4;
 /** Zero-height boxes are not visible. (A 3 px divider is.) */
-export const MIN_INK_H = 1;
+const MIN_INK_H = 1;
 /** An element whose own box is smaller than this in BOTH directions is clipped away (the `sr-only` pattern is 1 x 1 px). */
 const CLIPPED_PX = 2;
 /** The glyph-top correction never eats more than this share of a text line. */
@@ -37,7 +37,7 @@ const MAX_GAP_SHARE = 0.5;
 const LABEL_MAX = 60;
 
 /** A rectangle in PAGE coordinates (the viewport box plus the scroll offsets), y down. */
-export type Box = { x: number; y: number; w: number; h: number };
+type Box = { x: number; y: number; w: number; h: number };
 
 /** What the DOM layer reports about one element; the pure layer turns it into a platform (or nothing). */
 export type PlatformCandidate = {
@@ -104,7 +104,7 @@ export function platformsFromCandidates(candidates: readonly PlatformCandidate[]
 }
 
 /** A 2D transform as `DOMMatrix` reports it (`matrix(a, b, c, d, e, f)`). */
-export type Matrix2D = { a: number; b: number; c: number; d: number; e: number; f: number };
+type Matrix2D = { a: number; b: number; c: number; d: number; e: number; f: number };
 
 /**
  * The box an element would have WITHOUT its own scale/translate transform, from the box the browser reports WITH it
@@ -186,7 +186,7 @@ export function visibleBox(el: Element): Box {
 }
 
 /** The element's border box in page coordinates, as laid out: its own scale/translate transform (an animation) is undone. */
-export function layoutBox(el: Element): Box {
+function layoutBox(el: Element): Box {
   const r = el.getBoundingClientRect();
   const box = { x: r.left, y: r.top, w: r.width, h: r.height };
   const cs = getComputedStyle(el);
@@ -199,7 +199,7 @@ export function layoutBox(el: Element): Box {
 }
 
 /** Facts about every element that could be a platform, in DOM order. Page coordinates. */
-export function collectCandidates(root: ParentNode = document): PlatformCandidate[] {
+function collectCandidates(root: ParentNode = document): PlatformCandidate[] {
   const scrollX = window.scrollX;
   const scrollY = window.scrollY;
   const toBox = (r: { left: number; top: number; width: number; height: number }): Box => ({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });

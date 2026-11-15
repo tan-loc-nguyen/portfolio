@@ -14,7 +14,7 @@ export const DB_TIMEOUT_MS = 8000;
 export const MODEL_REQUEST_TIMEOUT_MS = LIMITS.modelTotalTimeoutMs;
 
 /** Coarse enough to log: db error result, client timeout, transport failure, unexpected shape. */
-export type ChatDbErrorKind = 'error' | 'timeout' | 'transport' | 'shape';
+type ChatDbErrorKind = 'error' | 'timeout' | 'transport' | 'shape';
 
 /** Step and kind only; `name` is `ChatDbError.<kind>` so logs can tell failures apart. */
 export class ChatDbError extends Error {

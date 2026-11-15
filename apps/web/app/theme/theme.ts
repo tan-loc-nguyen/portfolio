@@ -1,8 +1,8 @@
 // Client-side theme state (D23). The first value is set by THEME_SCRIPT before paint; this module takes over after
 // hydration: toggling, persisting, and following the system until the visitor has chosen.
-export type Theme = 'light' | 'dark';
+type Theme = 'light' | 'dark';
 
-export const THEME_KEY = 'theme';
+const THEME_KEY = 'theme';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 export function parseTheme(value: unknown): Theme | null {
@@ -18,7 +18,7 @@ export function readStoredTheme(): Theme | null {
   }
 }
 
-export function systemTheme(): Theme {
+function systemTheme(): Theme {
   try {
     return matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
   } catch {

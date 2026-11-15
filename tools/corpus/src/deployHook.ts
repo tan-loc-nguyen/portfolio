@@ -6,7 +6,7 @@ export class DeployHookError extends Error {
   }
 }
 
-export type DeployHookOptions = {
+type DeployHookOptions = {
   fetch?: typeof fetch;
   warn?: (message: string) => void;
   timeoutMs?: number;

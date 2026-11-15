@@ -98,7 +98,7 @@ export type Step = Raw | { wait: Promise<void> } | { throw: unknown };
 const isWait = (s: Step): s is { wait: Promise<void> } => 'wait' in s;
 const isThrow = (s: Step): s is { throw: unknown } => 'throw' in s;
 
-export type FakeModel = {
+type FakeModel = {
   client: Deps['anthropic'];
   /** Every `stream(request, options)` call. */
   calls: { request: Record<string, unknown>; signal: AbortSignal | undefined }[];
@@ -146,7 +146,7 @@ export function fakeModel(steps: Step[] | ((n: number) => Step[])): FakeModel {
   return { client, calls, aborts: () => aborts };
 }
 
-export type AnswerOpts = {
+type AnswerOpts = {
   text?: string[];
   /** document_index of a citation attached to the text block (none by default). */
   cite?: number;

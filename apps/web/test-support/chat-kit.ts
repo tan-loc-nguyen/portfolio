@@ -3,7 +3,7 @@ import type { ChatEvent } from '@portfolio/shared';
 
 export const enc = new TextEncoder();
 
-export function bytes(chunk: string | Uint8Array): Uint8Array {
+function bytes(chunk: string | Uint8Array): Uint8Array {
   return typeof chunk === 'string' ? enc.encode(chunk) : chunk;
 }
 
@@ -18,7 +18,7 @@ export function streamOf(chunks: (string | Uint8Array)[]): ReadableStream<Uint8A
 }
 
 /** A stream the test feeds by hand. `error` after `close` is ignored. */
-export function controlledStream() {
+function controlledStream() {
   let ctl!: ReadableStreamDefaultController<Uint8Array>;
   let finished = false;
   const stream = new ReadableStream<Uint8Array>({

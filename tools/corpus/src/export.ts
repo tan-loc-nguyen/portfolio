@@ -8,7 +8,7 @@ import type { CorpusDb } from './db';
 const SAFE_SLUG = /^[^/\\.][^/\\]*$/;
 
 /** Markdown file text for one doc: frontmatter (type and title first) + body. Re-imports to the same doc. */
-export function renderDoc(doc: CorpusDoc): string {
+function renderDoc(doc: CorpusDoc): string {
   const { type, title, ...rest } = doc.frontmatter as Record<string, unknown>;
   // lineWidth 0: never fold long strings, so the YAML stays one value per line and round-trips exactly.
   const yaml = stringify({ type, title, ...rest }, { lineWidth: 0 });

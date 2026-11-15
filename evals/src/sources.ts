@@ -10,11 +10,10 @@ import { validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { parseCorpusDir } from '@portfolio/shared/node';
 
-export const REPO_ROOT = LAYOUT.root;
 export const EXAMPLE_CORPUS_DIR = corpusDir(LAYOUT.example);
-export const PERSONAL_CORPUS_DIR = corpusDir(LAYOUT.personal);
+const PERSONAL_CORPUS_DIR = corpusDir(LAYOUT.personal);
 
-export type Corpus = { docs: CorpusDoc[]; contentHashOrFixture: string };
+type Corpus = { docs: CorpusDoc[]; contentHashOrFixture: string };
 // `example`: the committed fictional corpus; `personal`: the owner's data/personal; `active` and `version`: the database.
 export type SourceSpec = { kind: 'example' } | { kind: 'personal' } | { kind: 'active' } | { kind: 'version'; versionId: string };
 

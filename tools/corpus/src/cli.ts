@@ -30,7 +30,7 @@ export class CliUsageError extends Error {
   }
 }
 
-export type Command =
+type Command =
   | { command: 'import'; dir: string | null; note: string }
   | { command: 'export'; versionId: string; outDir: string }
   | { command: 'activate'; versionId: string }

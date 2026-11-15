@@ -41,19 +41,19 @@ export const JUMP_HEIGHT_PX = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 /** Horizontal speed, px/s. */
 export const MOVE_SPEED = 310;
 /** px/s^2: full speed in 0.1 s */
-export const MOVE_ACCEL = 3100;
+const MOVE_ACCEL = 3100;
 /** px/s; the clamp follows the step, so the effective max is ~1520 (about 25 px/step). */
 export const MAX_FALL_SPEED = 1500;
 
-export const DROP_MS = 200;
+const DROP_MS = 200;
 /** Platforms this close below the feet count as the same ledge; 6 px+ is the next text line. */
 export const DROP_TOLERANCE_PX = 6;
 /** Minimum overlap (or the whole narrower platform) to land: no levitating on text ends. */
 export const MIN_STAND_OVERLAP_PX = 6;
 /** A grounded body whose platform moved up this much or less is carried up (layout shifts). */
 export const RIDE_UP_PX = 4;
-export const COYOTE_MS = 80;
-export const JUMP_BUFFER_MS = 100;
+const COYOTE_MS = 80;
+const JUMP_BUFFER_MS = 100;
 
 /** Cap per `advance` call; the rest of a long frame is dropped (no spiral of death). */
 export const MAX_SUBSTEPS = 5;

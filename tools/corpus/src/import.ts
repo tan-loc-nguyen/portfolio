@@ -26,7 +26,7 @@ function parseProblems(fileName: string, error: unknown): CorpusError[] {
  * Parses and validates every `*.md` file directly inside `dir`. Collects the problems of ALL files
  * (parseCorpusDir stops at the first bad file), then runs the cross-document rules.
  */
-export async function loadCorpusDir(dir: string): Promise<CorpusDoc[]> {
+async function loadCorpusDir(dir: string): Promise<CorpusDoc[]> {
   const fileNames = (await readdir(dir, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
     .map((entry) => entry.name)

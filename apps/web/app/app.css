@@ -20,13 +20,7 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
-  --color-on-accent: var(--on-accent);
   --color-fg-on-bg2: var(--fg-on-bg2);
-  --color-slime-outline: var(--slime-outline);
-  --color-slime-body: var(--slime-body);
-  --color-slime-shade: var(--slime-shade);
-  --color-slime-highlight: var(--slime-highlight);
-  --color-slime-eye: var(--slime-eye);
 
   --font-heading: 'VT323', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --font-body: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;

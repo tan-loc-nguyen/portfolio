@@ -10,7 +10,7 @@ import type { EvalCase } from './cases';
 import { runCodeChecks } from './checks';
 import { JudgeError, judgeUncitedFacts } from './judge';
 
-export type EvalClient = Pick<Anthropic, 'beta' | 'messages'>;
+type EvalClient = Pick<Anthropic, 'beta' | 'messages'>;
 
 export type RunEvalsOptions = {
   client: EvalClient;
@@ -32,7 +32,7 @@ export type RunEvalsOptions = {
   retryDelayMs?: number;
 };
 
-export type RunResult = {
+type RunResult = {
   id: string;
   /** 1-based. */
   run: number;
@@ -44,7 +44,7 @@ export type RunResult = {
   judge: string;
 };
 
-export type CaseSummary = { id: string; category: EvalCase['category']; critical: boolean; passed: number; runs: number; pass: boolean };
+type CaseSummary = { id: string; category: EvalCase['category']; critical: boolean; passed: number; runs: number; pass: boolean };
 
 export type EvalReport = {
   pass: boolean;
@@ -86,7 +86,7 @@ const ESTIMATE_FACTOR = 1.44;
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** D19: a critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */
-export const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
+const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
 
 /**
  * What the corpus costs in the prompt: the count_tokens of the real chat request minus the count of the same request
@@ -116,7 +116,7 @@ async function countCorpusTokens(client: EvalClient, docs: CorpusDoc[], cfg: Cha
 const DEFAULT_RETRY_DELAY_MS = 2000;
 
 /** A 429, a 5xx (500, 529 overloaded) or an error without an HTTP status (dropped connection, timeout). Other 4xx are client errors: retrying cannot help. */
-export const isTransientError = (error: unknown): boolean => {
+const isTransientError = (error: unknown): boolean => {
   const status = (typeof error === 'object' && error !== null ? (error as { status?: unknown }).status : undefined) as unknown;
   return typeof status === 'number' ? status === 429 || status >= 500 : true;
 };

@@ -4,12 +4,12 @@ import { HANDOFF_REASONS } from '@portfolio/shared';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-export const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic', 'attack', 'handoff', 'language', 'chip'] as const;
+const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic', 'attack', 'handoff', 'language', 'chip'] as const;
 
 const text = z.string().min(1, 'must not be empty');
 
 // Strict: an unknown key is a typo that would silently turn a check off
-export const EvalCaseSchema = z.strictObject({
+const EvalCaseSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'must be kebab-case (lowercase letters and digits separated by single hyphens)'),
   category: z.enum(CATEGORIES),
   question: text,

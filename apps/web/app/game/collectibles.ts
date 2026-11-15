@@ -28,7 +28,7 @@ const isHeading = (p: PlatformSample) => /^h[1-6]$/.test(p.tag);
 const isDivider = (p: PlatformSample) => p.label === 'divider';
 
 /** First heading in the section, else first non-divider, else the divider. */
-export function collectiblePlatform(elements: readonly PlatformSample[], section: Rect, bounds: Bounds): PlatformSample | null {
+function collectiblePlatform(elements: readonly PlatformSample[], section: Rect, bounds: Bounds): PlatformSample | null {
   const inside = elements.filter((p) => p.y >= section.y && p.y < section.y + section.h && p.y < bounds.floorY && extent(p, bounds) !== null);
   return inside.find(isHeading) ?? inside.find((p) => !isDivider(p)) ?? inside[0] ?? null;
 }

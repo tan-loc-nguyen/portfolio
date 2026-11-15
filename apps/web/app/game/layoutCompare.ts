@@ -1,7 +1,7 @@
 // Fixture staleness check (Task 9.3, from the 9.2 review): compares a committed layout-*.json with a fresh measurement of
 // the built page. Import-free: scripts/game-measure.ts runs under plain Node and imports this file directly.
 type R = { x: number; y: number; w: number; h: number };
-export type LayoutLike = {
+type LayoutLike = {
   viewport: { w: number; h: number };
   panelOpen: boolean;
   panelLeft: number | null;

@@ -1,7 +1,7 @@
 import type { ServerNotice } from '@portfolio/shared';
 import { UI, noticeTexts } from '../copy';
 
-export type NoticeCopy = {
+type NoticeCopy = {
   text: string;
   /** The text points the visitor at the owner (the hand-off card carries the means). */
   contact: boolean;

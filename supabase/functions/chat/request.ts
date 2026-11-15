@@ -59,7 +59,7 @@ export function clientIp(req: Request): string | null {
   return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
 }
 
-export type OriginEnv = { ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
+type OriginEnv = { ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
 
 /** Exact ALLOWED_ORIGINS match or whole-origin PREVIEW_ORIGIN_PATTERN match (`g`/`y` dropped); missing Origin is refused. */
 export function isAllowedOrigin(origin: string | null, env: OriginEnv): boolean {
@@ -96,7 +96,7 @@ export function sanitizeMessage(message: string): string {
   return message.replace(CONTROLS, '').replace(LONE_SURROGATE, '\uFFFD');
 }
 
-export type BodyResult = { ok: true; text: string } | { ok: false; reason: 'too_large' | 'bad_body' };
+type BodyResult = { ok: true; text: string } | { ok: false; reason: 'too_large' | 'bad_body' };
 
 /** UTF-8 text, cancelling the stream past `maxBytes`. */
 export async function readCappedBody(req: Request, maxBytes: number): Promise<BodyResult> {
@@ -137,7 +137,7 @@ export async function readCappedBody(req: Request, maxBytes: number): Promise<Bo
 // crypto.randomUUID() output only (lowercase v4): the session id is a bearer token, nothing aliasable
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export type ParsedRequest =
+type ParsedRequest =
   | { ok: true; sessionId: string; message: string }
   | { ok: false; status: 400 | 413 | 415; reason: 'bad_content_type' | 'too_large' | 'bad_body' | 'bad_json' | 'bad_shape' | 'bad_session' };
 

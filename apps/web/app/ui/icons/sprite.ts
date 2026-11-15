@@ -2,10 +2,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type IconSource = 'lib' | 'custom';
-export type IconConfig = { lib: readonly string[]; custom: readonly string[] };
+type IconSource = 'lib' | 'custom';
+type IconConfig = { lib: readonly string[]; custom: readonly string[] };
 /** Returns the SVG text of an icon, or undefined when there is no such file. */
-export type ReadIcon = (source: IconSource, name: string) => string | undefined;
+type ReadIcon = (source: IconSource, name: string) => string | undefined;
 
 const NOTE = 'Pixel icons from pixelarticons (c) Gerrit Halfmann, MIT, https://github.com/halfmage/pixelarticons; the custom icons follow its 24x24 grid.';
 

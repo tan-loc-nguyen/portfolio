@@ -20,7 +20,7 @@ export function collectScriptPaths(html: string): string[] {
   return [...found].filter((p) => p.startsWith('/') && p.endsWith('.js')).sort();
 }
 
-export type SizeReport = { files: { path: string; gzipBytes: number }[]; totalBytes: number; budgetBytes: number; ok: boolean };
+type SizeReport = { files: { path: string; gzipBytes: number }[]; totalBytes: number; budgetBytes: number; ok: boolean };
 
 export function measure(clientDir: string, budgetBytes = BUDGET_BYTES): SizeReport {
   const html = readFileSync(join(clientDir, 'index.html'), 'utf8');

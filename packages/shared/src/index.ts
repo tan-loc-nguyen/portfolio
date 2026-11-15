@@ -1,5 +1,3 @@
-export const VERSION = '0.0.0';
-
 export * from './corpus/schema';
 export { CorpusParseError, parseMarkdownDoc } from './corpus/parse';
 export { CARD_NOTICES, ChatEventClientSchema, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './chat/types';

@@ -67,7 +67,7 @@ export type GameOptions = {
   autoStones?: boolean;
 };
 
-export type GameState = {
+type GameState = {
   running: boolean;
   body: Body;
   world: World;
@@ -80,12 +80,12 @@ export type GameState = {
   topInset: number;
 };
 
-export const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 /**
  * Where the game never takes a key (and never swallows the wheel): the chat panel and its focusable scroll regions, the game's own
  * cards, dialogs. Arrows and Space there belong to the widget (scrolling the transcript). Escape stays the game's everywhere.
  */
-export const KEY_EXEMPT_SELECTOR = 'aside, [data-game-ui], [role="dialog"], [role="region"][tabindex]';
+const KEY_EXEMPT_SELECTOR = 'aside, [data-game-ui], [role="dialog"], [role="region"][tabindex]';
 const INTERACTIVE_SELECTOR = 'button, a[href], summary, [role="button"], [role="link"]';
 
 /** True when typing goes into a field: the game must not take the key (the chat input). */
@@ -108,7 +108,7 @@ const isInteractiveTarget = (t: unknown): boolean => {
   return !!el && typeof el === 'object' && typeof el.closest === 'function' && el.closest(INTERACTIVE_SELECTOR) != null;
 };
 
-export type KeyAction = 'left' | 'right' | 'jump' | 'down';
+type KeyAction = 'left' | 'right' | 'jump' | 'down';
 /** Arrows, Space (jump) and the down arrow (drop). Space on a button or link is left alone (it presses it); the arrows are always the game's. */
 export function keyAction(key: string, onInteractive = false): KeyAction | null {
   switch (key) {

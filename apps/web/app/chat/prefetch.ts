@@ -13,7 +13,7 @@ export function loadChatRoot(): Promise<typeof import('./ChatRoot')> {
   return loading;
 }
 
-export function prefetchChat(): void {
+function prefetchChat(): void {
   loadChatRoot().catch(() => undefined);
 }
 

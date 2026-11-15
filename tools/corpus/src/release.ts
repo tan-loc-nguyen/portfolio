@@ -64,7 +64,7 @@ export function trimReport(report: GateReport): Record<string, unknown> {
  * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content.
  * The headline counts and the arrays must agree: a report with the right numbers but no (or invented) results is refused.
  */
-export function untrustworthy(report: GateReport, hash: string): string | null {
+function untrustworthy(report: GateReport, hash: string): string | null {
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
   if (report.model !== CHAT_MODEL) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_MODEL}`;
   if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
@@ -110,7 +110,7 @@ export function refuseUnlessTrusted<R extends GateReport>(evaluated: R, hash: st
   return report;
 }
 
-export type ReleaseDeps<R extends GateReport> = {
+type ReleaseDeps<R extends GateReport> = {
   db: CorpusDb;
   /** Runs the full D19 eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
   runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;
@@ -201,7 +201,7 @@ export function parseReleaseArgs(rest: string[], values: { model?: string | unde
 }
 
 /** What the evals package provides to `pnpm corpus release` (the real wiring: Anthropic client, cases, `runEvals`). */
-export type ReleaseCommandOptions = {
+type ReleaseCommandOptions = {
   args: ReleaseArgs;
   db: CorpusDb;
   hook: () => Promise<void>;

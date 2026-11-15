@@ -19,7 +19,7 @@ export function scrubbedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proce
   return env;
 }
 
-export type RunResult = { code: number | null; stdout: string; stderr: string };
+type RunResult = { code: number | null; stdout: string; stderr: string };
 
 /** Children currently running, so a teardown can kill whatever is still in flight. */
 export const inFlight = new Set<ChildProcess>();

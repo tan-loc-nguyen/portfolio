@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEvent } from '@portfolio/shared';
 import { LIMITS } from '@portfolio/shared';
 import { PING, enc, frame, liveResponse, randomChunks, seeded } from '../../test-support/chat-kit';
-import { ChatController, RETRY_COUNTS_AS_MESSAGE, STORAGE_KEYS, type StorageLike } from './ChatController';
+import { ChatController, STORAGE_KEYS, type StorageLike } from './ChatController';
 import type { UiMessage } from './chatReducer';
 
 const ENDPOINT = 'https://fn.example/functions/v1/chat';
@@ -490,10 +490,6 @@ describe('failures become `unavailable`', () => {
 });
 
 describe('retry() (user-initiated only; each retry costs a message slot)', () => {
-  it('documents the cost for the UI copy', () => {
-    expect(RETRY_COUNTS_AS_MESSAGE).toBe(true);
-  });
-
   it('after a retryable failure resends the last question once, replacing the failed exchange', async () => {
     const { chat, lives, calls, fetchFn } = setup();
     chat.send('first');

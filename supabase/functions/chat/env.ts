@@ -23,7 +23,7 @@ export type ChatEnv = {
 
 export type GetEnv = (name: string) => string | undefined;
 
-export const MIN_SALT_LENGTH = 16;
+const MIN_SALT_LENGTH = 16;
 
 /** Loopback http base URL with an optional port and single trailing slash. */
 const LOOPBACK_BASE_URL = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/?$/;

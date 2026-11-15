@@ -7,9 +7,8 @@ import { cn } from './cn';
 // Modal sheet (D8, D20): Radix Dialog, the only import site (lazy-loaded).
 export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
-export const SheetClose = Dialog.Close;
 
-export type SheetContentProps = Omit<ComponentProps<typeof Dialog.Content>, 'title'> & {
+type SheetContentProps = Omit<ComponentProps<typeof Dialog.Content>, 'title'> & {
   /** right = desktop side panel; fullscreen = mobile. */
   side?: 'right' | 'fullscreen';
   /** Accessible name, shown as the header. */

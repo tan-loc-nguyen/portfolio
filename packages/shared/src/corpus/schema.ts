@@ -1,7 +1,7 @@
 // Runtime-neutral: this file must also run on Deno (`npm:zod`), so no `node:` imports.
 import { z } from 'zod';
 
-export const DOC_TYPES = ['profile', 'experience', 'skills', 'project', 'how-i-work'] as const;
+const DOC_TYPES = ['profile', 'experience', 'skills', 'project', 'how-i-work'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
 /** Page section ids; no authored anchor may equal one of these (D21). */
@@ -99,7 +99,7 @@ export type CorpusDoc = {
 };
 
 export type CorpusError = { slug: string; message: string };
-export type CorpusValidation = { ok: true } | { ok: false; errors: CorpusError[] };
+type CorpusValidation = { ok: true } | { ok: false; errors: CorpusError[] };
 
 export function isDocType(value: unknown): value is DocType {
   return typeof value === 'string' && (DOC_TYPES as readonly string[]).includes(value);

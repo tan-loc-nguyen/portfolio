@@ -12,7 +12,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-export type ScenarioName =
+type ScenarioName =
   /** The recorded cited answer (cited-answer.json). */
   | 'cited'
   /** The recorded `offer_handoff(not_in_corpus)` stream (handoff.json). */
@@ -28,7 +28,7 @@ export type ScenarioName =
   /** message_start and a first text delta, then silence until the client closes the socket or `release()` (the abort test). */
   | 'stall_after_text';
 
-export type RecordedRequest = {
+type RecordedRequest = {
   index: number;
   method: string;
   path: string;

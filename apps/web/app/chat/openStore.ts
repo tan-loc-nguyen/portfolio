@@ -5,7 +5,7 @@
 // A chip click is never lost: `request(question)` opens at once and parks the question in `pending`; whoever mounts
 // first and is ready to send calls `take()`, which hands it out exactly once (React StrictMode runs effects twice).
 
-export type OpenSnapshot = {
+type OpenSnapshot = {
   open: boolean;
   /** True from the first open on: the lazy chat chunk is mounted from then on and stays mounted when closed (D8). */
   everOpened: boolean;
@@ -14,8 +14,6 @@ export type OpenSnapshot = {
   /** Bumped by every open()/request(): "put the focus in the input" re-runs even when the chat is already open. */
   focusSeq: number;
 };
-
-export type OpenStore = ReturnType<typeof createOpenStore>;
 
 const INITIAL: OpenSnapshot = { open: false, everOpened: false, pending: null, focusSeq: 0 };
 

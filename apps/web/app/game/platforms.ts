@@ -9,7 +9,7 @@ export const CLIMB_NEAR_PX = 80;
 const MIN_RISE_PX = 1;
 
 /** A getBoundingClientRect-like box, in viewport coordinates. */
-export type ClientBox = { left: number; top: number; width: number; height: number };
+type ClientBox = { left: number; top: number; width: number; height: number };
 
 /** Viewport box -> page rect (adds the scroll offsets). */
 export function pageRect(box: ClientBox, scroll: { x: number; y: number }): Rect {
@@ -70,7 +70,7 @@ export function canClimbBack(platforms: Rect[], jumpHeight: number = JUMP_HEIGHT
 }
 
 /** Embedded by at most this much counts as standing: a few px of layout shift must not drop the slime a line. */
-export const RESNAP_EMBED_PX = 8;
+const RESNAP_EMBED_PX = 8;
 
 /** After a re-measure: stand on the nearest top at or below the feet, clamped into `bounds`. */
 export function resnap(body: Body, platforms: Rect[], bounds?: Bounds): Body {

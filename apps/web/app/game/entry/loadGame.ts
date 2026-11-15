@@ -14,7 +14,7 @@ export function loadGame(): Promise<typeof import('../Game')> {
   return loading;
 }
 
-export function prefetchGame(): void {
+function prefetchGame(): void {
   if (isTouchOnly()) return;
   loadGame().catch(() => undefined);
 }

@@ -5,7 +5,7 @@ import type { CorpusDb } from './db';
 import { refuseUnlessTrusted, trimReport } from './release';
 import type { GateReport } from './release';
 
-export type FingerprintCheck = { ok: true } | { ok: false; reason: string };
+type FingerprintCheck = { ok: true } | { ok: false; reason: string };
 
 /**
  * D19: the free deploy check. The active version must have a passing eval recorded for the fingerprint of today's
@@ -24,7 +24,7 @@ export async function checkFingerprint(db: CorpusDb, cfg: ChatConfig = CHAT_CONF
   return { ok: true };
 }
 
-export type RecheckDeps<R extends GateReport> = {
+type RecheckDeps<R extends GateReport> = {
   db: CorpusDb;
   /** Runs the full D19 eval against these documents; `contentHash` is the active version's `content_hash` (the report label). */
   runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;

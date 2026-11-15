@@ -25,7 +25,7 @@ const NOT_JSON = '`supabase status` did not return JSON; update the Supabase CLI
 // The CLI picks its default format from the environment (agent shells get JSON, terminals a table), so ask for JSON explicitly.
 const JSON_OUT = ['--output-format', 'json'];
 
-export type SeedSource = 'fixture' | 'personal';
+type SeedSource = 'fixture' | 'personal';
 
 const SOURCES = {
   fixture: { dir: 'data/example/corpus', label: 'the fixture corpus (Alex Example)', notePrefix: 'LOCAL SEED: fixture corpus (Alex Example)' },

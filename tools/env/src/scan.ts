@@ -39,7 +39,7 @@ const ACCESSORS: RegExp[] = [
   new RegExp(String.raw`\benv\[\s*['"]${NAME}['"]\s*\]`, 'g'),
 ];
 
-export type Usage = { names: Map<string, string[]>; text: string };
+type Usage = { names: Map<string, string[]>; text: string };
 
 /** name -> files that read it, plus all text. */
 export function scanUsage(root: string, files: string[]): Usage {

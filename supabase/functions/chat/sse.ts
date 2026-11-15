@@ -2,7 +2,7 @@
 import { ChatEventSchema } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
 
-export type SseWriter = {
+type SseWriter = {
   /** The response body. */
   stream: ReadableStream<Uint8Array>;
   /** Writes `data: <json>\n\n`. The event is validated against the shared schema first (a bad event throws). No-op after close. */

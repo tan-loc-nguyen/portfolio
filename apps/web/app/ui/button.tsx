@@ -12,7 +12,7 @@ type Look = {
   icon?: IconName;
 };
 
-export type ButtonProps = Look & ((ComponentProps<'button'> & { href?: undefined }) | (ComponentProps<'a'> & { href: string }));
+type ButtonProps = Look & ((ComponentProps<'button'> & { href?: undefined }) | (ComponentProps<'a'> & { href: string }));
 
 /**
  * D7 pixel-cornered button: a <button>, or an <a> when it has an href (a link that looks like a button). Corners and

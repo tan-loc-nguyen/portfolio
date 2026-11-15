@@ -52,7 +52,7 @@ export class JudgeError extends Error {
   }
 }
 
-export type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number };
+type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number };
 
 const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
   input_tokens: raw.input_tokens,

@@ -11,7 +11,7 @@ export function browserNameProblem(name: string): string | undefined {
     : undefined;
 }
 
-export type TemplateVar = {
+type TemplateVar = {
   name: string;
   /** Live (uncommented) assignment; commented ones are optional. */
   required: boolean;

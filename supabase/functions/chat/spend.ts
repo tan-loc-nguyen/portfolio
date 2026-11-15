@@ -32,9 +32,9 @@ function isUsableCost(x: unknown): x is number {
 }
 
 /** `billable: false` means the call was provably never made (the only case that releases). */
-export type SpendOutcome<T> = { value: T; costUsd: number | null; billable: boolean };
+type SpendOutcome<T> = { value: T; costUsd: number | null; billable: boolean };
 
-export type SpendResult<T> = { reserved: false } | { reserved: true; value: T; /** null when released */ settledUsd: number | null };
+type SpendResult<T> = { reserved: false } | { reserved: true; value: T; /** null when released */ settledUsd: number | null };
 
 /** Reserves, runs `fn`, settles or releases once; a throwing `fn` settles at the reserved amount. */
 export async function withSpendReservation<T>(db: Pick<ChatDb, 'reserve' | 'settle' | 'release'>, amountUsd: number, fn: () => Promise<SpendOutcome<T>>): Promise<SpendResult<T>> {

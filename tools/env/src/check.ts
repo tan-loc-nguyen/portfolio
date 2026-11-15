@@ -4,9 +4,9 @@ import { PLATFORM_PROVIDED, REMOVED_NAMES, TOOLING_ONLY } from './names.ts';
 import { mentions, scanUsage, sourceFiles } from './scan.ts';
 import { BROWSER_PREFIX, browserNameProblem, parseTemplate, SECRET_LOOKING_NAME, type Template } from './template.ts';
 
-export type CheckResult = { errors: string[]; warnings: string[] };
+type CheckResult = { errors: string[]; warnings: string[] };
 
-export function readTemplate(root: string): Template {
+function readTemplate(root: string): Template {
   return parseTemplate(readFileSync(join(root, '.env.example'), 'utf8'));
 }
 
@@ -65,7 +65,7 @@ export function listKeys(text: string): { names: string[]; invalid: number[] } {
 }
 
 /** Root files with real values. */
-export const LOCAL_FILES = ['.env.local', '.env.prod.local'] as const;
+const LOCAL_FILES = ['.env.local', '.env.prod.local'] as const;
 
 function checkLocalFile(root: string, rel: string, known: Set<string>): CheckResult {
   const errors: string[] = [];

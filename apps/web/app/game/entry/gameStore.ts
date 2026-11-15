@@ -2,7 +2,7 @@
 // chunk, no game code. The idle slime button calls `start`; GameHost mounts the lazy game while `running`;
 // the game announces through `announce` (the live region lives in GameHost so it exists before anything is said).
 
-export type GameSnapshot = {
+type GameSnapshot = {
   running: boolean;
   /** The polite live region's text. */
   announcement: string;
@@ -10,10 +10,10 @@ export type GameSnapshot = {
   note: 'ask' | null;
 };
 
-export type EntryPoint = 'ask';
+type EntryPoint = 'ask';
 
 /** `(hover: none) and (pointer: coarse)`: a phone or tablet without a pointer or keyboard (D24: desktop only). */
-export const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
+const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
 export const isTouchOnly = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_ONLY_QUERY).matches;
 
 /** Shown (and announced through the live region) on a touch-only device. */

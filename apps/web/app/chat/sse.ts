@@ -12,7 +12,7 @@ export class SseFrameTooLargeError extends Error {
   }
 }
 
-export type SseOptions = {
+type SseOptions = {
   /** Called with the byte length of every chunk read, before parsing: comment-only chunks (pings) included. */
   onChunk?: (byteLength: number) => void;
   /** Called for a frame that was skipped: not JSON, or JSON that is not a ChatEvent. */
