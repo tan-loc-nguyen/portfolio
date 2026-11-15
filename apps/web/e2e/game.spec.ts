@@ -204,22 +204,93 @@ test.describe('start, play, exit', () => {
 
   });
 
-  test('a one-line controls hint is shown at the start (text from the content file, aria-hidden so the live region is not doubled) and goes away on the first key', async ({ page }) => {
+  test('the how-to-play box opens in the middle with the goal and the controls, is a real labelled region, and stays until the visitor acts', async ({ page }) => {
     await play(page);
-    const hint = page.locator('.game-hint');
-    await expect(hint).toBeVisible();
-    await expect(hint).toHaveText('← → move · space jump · esc exit');
-    await expect(hint).toHaveAttribute('aria-hidden', 'true');
-    await expect(liveRegion(page)).not.toContainText('move');
-    await shot(page, 'controls-hint');
-    await page.keyboard.press('ArrowRight');
-    await expect(hint).toHaveCount(0);
+    const box = page.locator('.game-howto');
+    await expect(box).toBeVisible();
+    await expect(box).toHaveAccessibleName('how to play');
+    await expect(box).not.toHaveAttribute('aria-hidden', /.*/);
+    await expect(box).toContainText('reach the castle at the bottom of the page.');
+    await expect(box).toContainText(`get to know ${OWNER} along the way.`);
+    await expect(box).toContainText('collect the gems to learn something new.');
+    await expect(box).toContainText('drop through a platform');
+    await expect(box).toContainText('press any key to start');
+    const b = (await box.boundingBox())!;
+    const vp = page.viewportSize()!;
+    expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThan(2);
+    expect(Math.abs(b.y + b.height / 2 - vp.height / 2)).toBeLessThan(2);
+    await expect(liveRegion(page)).not.toContainText('castle'); // the box is real text now: the live region does not say it twice
+    await shot(page, 'how-to-play');
+    await page.waitForTimeout(7000); // the old hint went after 6 s
+    await expect(box).toBeVisible();
   });
 
-  test('the controls hint also goes away by itself after a few seconds', async ({ page }) => {
+  test('any key closes the box, the key still reaches the game, and the run clock starts at that moment', async ({ page }) => {
     await play(page);
-    await expect(page.locator('.game-hint')).toBeVisible();
-    await expect(page.locator('.game-hint')).toHaveCount(0, { timeout: 9000 });
+    const startedAt = () => page.evaluate(() => (window as unknown as W).__game!.state.run.startedAt);
+    const before = await startedAt();
+    await page.waitForTimeout(500);
+    expect(await startedAt(), 'the clock waits while the box is open').toBe(before);
+    const x0 = (await snap(page)).x;
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(400);
+    await page.keyboard.up('ArrowRight');
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+    expect(await startedAt()).toBeGreaterThanOrEqual(before + 400);
+    expect((await snap(page)).x).toBeGreaterThan(x0);
+  });
+
+  test('a key that is not a game key closes it too, and closing it never stops the game', async ({ page }) => {
+    await play(page);
+    await page.keyboard.press('q');
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-game', 'on'); // closing the box never stops the game
+  });
+
+  test('Esc is not a start key: with the box open it exits the game, as it always does', async ({ page }) => {
+    await play(page);
+    await expect(page.locator('.game-howto')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).not.toHaveAttribute('data-game', /.*/);
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+    await expect(liveRegion(page)).toHaveText('Game mode off');
+  });
+
+  test('its x closes it and starts the clock; the game never takes focus', async ({ page }) => {
+    await play(page);
+    const startedAt = () => page.evaluate(() => (window as unknown as W).__game!.state.run.startedAt);
+    const before = await startedAt();
+    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: 'Close how to play' }).click();
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+    expect(await startedAt()).toBeGreaterThanOrEqual(before + 300);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+    await expect(page.locator('html')).toHaveAttribute('data-game', 'on');
+  });
+
+  test('a "?" button under the navbar brings the box back, stays put while the page scrolls, and a reopened box never restarts the clock', async ({ page }) => {
+    await play(page);
+    await expect(page.getByRole('button', { name: 'How to play', exact: true }), 'no "?" while the box is open').toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    const help = page.getByRole('button', { name: 'How to play', exact: true });
+    await expect(help).toBeVisible();
+    const header = (await page.locator('header').first().boundingBox())!;
+    const at = (await help.boundingBox())!;
+    expect(at.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(at.y - (header.y + header.height)).toBeLessThan(24);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(200);
+    const after = (await help.boundingBox())!;
+    expect(after.x).toBe(at.x);
+    expect(after.y).toBe(at.y);
+    const clock = await page.evaluate(() => (window as unknown as W).__game!.state.run.startedAt);
+    await help.click();
+    await expect(page.locator('.game-howto')).toBeVisible();
+    await expect(help).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.game-howto')).toHaveCount(0);
+    await expect(help).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as W).__game!.state.run.startedAt)).toBe(clock);
   });
 
   test('a start that cannot work (no footer to stand the castle on) degrades quietly and says so in the live region', async ({ page }) => {
@@ -459,7 +530,7 @@ test.describe('the chat and the game side by side', () => {
     await page.waitForTimeout(400); // the canvas redraws on the 40 ms frame cadence
     await shot(page, 'panel-open');
     // closing gives the width back
-    await page.getByRole('button', { name: 'Close', exact: false }).first().click();
+    await page.getByRole('complementary', { name: `Chat with ${OWNER}'s assistant` }).getByRole('button', { name: 'Close', exact: false }).first().click();
     await expect.poll(async () => (await snap(page)).maxX).toBeGreaterThan(start.maxX - 40);
     expect((await snap(page)).standing).toBe(true);
   });

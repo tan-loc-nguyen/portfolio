@@ -794,6 +794,63 @@ describe('containment and the cleared state (final review)', () => {
   });
 });
 
+describe('the run clock can wait for the first close of the how-to-play box', () => {
+  const finishNow = (game: ReturnType<typeof createGame>) => {
+    const { castle, bounds } = game.state.world;
+    game.state.body = { ...game.state.body, x: castle.x + 8, y: bounds.floorY - SLIME.h, vx: 0, vy: 0, onGround: true };
+  };
+  const endFrames = Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS);
+
+  it('with deferClock, beginClock starts the clock at that moment, not at start', () => {
+    const { f, game } = started({}, {}, { deferClock: true });
+    const at = game.state.run.startedAt;
+    f.advanceClock(20_000);
+    game.beginClock();
+    expect(game.state.run.startedAt).toBeGreaterThanOrEqual(at + 20_000);
+  });
+
+  it('beginClock is one-shot: a later call (the box reopened and closed again) does not restart the clock', () => {
+    const { f, game } = started({}, {}, { deferClock: true });
+    f.advanceClock(5_000);
+    game.beginClock();
+    const begun = game.state.run.startedAt;
+    f.advanceClock(5_000);
+    game.beginClock();
+    expect(game.state.run.startedAt).toBe(begun);
+  });
+
+  it('without deferClock the clock already runs from the start and beginClock changes nothing', () => {
+    const { f, game } = started();
+    const at = game.state.run.startedAt;
+    f.advanceClock(5_000);
+    game.beginClock();
+    expect(game.state.run.startedAt).toBe(at);
+  });
+
+  it('play again starts its clock at once even if the box was never closed', () => {
+    const { f, game } = started({}, {}, { deferClock: true });
+    f.advanceClock(10_000);
+    game.restart();
+    const at = game.state.run.startedAt;
+    expect(at).toBeGreaterThanOrEqual(10_000);
+    f.advanceClock(5_000);
+    game.beginClock();
+    expect(game.state.run.startedAt).toBe(at);
+  });
+
+  it('the time spent reading the box is not in the summary time', () => {
+    let summary: { ms: number } | null = null;
+    const { f, game } = started({}, { onRun: (_r, s) => s && (summary = s) }, { deferClock: true });
+    f.advanceClock(60_000);
+    game.beginClock();
+    f.frames(10);
+    finishNow(game);
+    f.frames(endFrames);
+    expect(summary).not.toBeNull();
+    expect(summary!.ms).toBeLessThan(10_000);
+  });
+});
+
 describe('helpers', () => {
   it('parseLength reads the --chat-w token in rem and px', () => {
     expect(parseLength('26rem', 16)).toBe(416);

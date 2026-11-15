@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { UI } from '../copy';
+import { gameCopy, UI } from '../copy';
+import { PixelIcon } from '../theme/PixelIcon';
 import { Button } from '../ui/button';
 import { createGame, type Summary } from './controller';
 import { createDomHost } from './domHost';
@@ -9,19 +10,20 @@ import './game.css';
 
 const START_NOTICE = 'Game mode on, press Escape to exit';
 const TOAST_MS = 4000;
-const HINT_MS = 6000;
 
 const seconds = (ms: number): string => (Math.round(ms) / 1000).toFixed(1);
 
 /**
  * The slime game (D24, D31), lazy: this module and everything below it is its own chunk. The component renders the canvas, the
- * toast and the end card; the loop is controller.ts (framework-free, unit tested), the real DOM behind it is domHost.ts.
+ * how-to-play box (up until a key or its x; the run clock starts when it first closes; a "?" brings it back), the toast and the
+ * end card; the loop is controller.ts (framework-free, unit tested), the real DOM behind it is domHost.ts.
  *
  * Contract with the page: `html[data-game=on]` exists only while this is mounted; the canvas is fixed, `pointer-events: none` and
  * `aria-hidden`; the game never takes focus (it releases the opener's, which gets it back on exit); everything it adds or sets
  * (listeners, data attributes, the contact flash) is removed by `teardown`, which the unmount runs too.
  */
-export default function Game() {
+export default function Game({ first }: { first: string }) {
+  const c = gameCopy(first);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toastRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
@@ -29,16 +31,15 @@ export default function Game() {
   const exitRef = useRef<() => void>(() => undefined);
   const [toast, setToast] = useState<string | null>(null);
   const [end, setEnd] = useState<Summary | null>(null);
-  const [hint, setHint] = useState(true);
+  const [help, setHelp] = useState(true);
+  const [helpTop, setHelpTop] = useState<number | null>(null);
+  const beginClockRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const root = document.documentElement;
     let toastTimer = 0;
-    const hintTimer = window.setTimeout(() => setHint(false), HINT_MS);
-    const hideHint = () => setHint(false); // the first key ends the controls hint
-    window.addEventListener('keydown', hideHint, { once: true });
     let torn = false;
     let removeHook: (() => void) | undefined;
 
@@ -52,8 +53,6 @@ export default function Game() {
       if (torn) return;
       torn = true;
       clearTimeout(toastTimer);
-      clearTimeout(hintTimer);
-      window.removeEventListener('keydown', hideHint);
       removeHook?.();
       game?.stop();
       delete root.dataset['game'];
@@ -107,8 +106,9 @@ export default function Game() {
           const opener = gameStore.getOpener();
           if (opener?.isConnected) opener.focus();
         },
-      });
+      }, { deferClock: true });
       restartRef.current = () => game?.restart();
+      beginClockRef.current = () => game?.beginClock();
       exitRef.current = exit;
       if (!game.start()) throw new Error('the page has no ask section or footer to play on');
     } catch {
@@ -131,13 +131,76 @@ export default function Game() {
     if (end) playAgainRef.current?.focus();
   }, [end]);
 
+  // Any key but Esc closes the box (a held key repeating does not) and the first close starts the run clock. The key still reaches the game; Esc only exits it.
+  useEffect(() => {
+    if (!help) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.key === 'Escape') return;
+      setHelp(false);
+      beginClockRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [help]);
+
+  // The "?" sits under the real header (one row from 768px, two rows below), which can change size (fonts, resize).
+  useEffect(() => {
+    const header = document.querySelector('header');
+    if (!header || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setHelpTop(Math.round(header.getBoundingClientRect().bottom) + 12);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
+  const closeHelp = () => {
+    setHelp(false);
+    beginClockRef.current();
+  };
+
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" aria-hidden="true" data-game-ui />
-      {hint && !end ? (
-        <div className="game-hint" aria-hidden="true" data-game-ui>
-          {UI.game.controls}
-        </div>
+      {help && !end ? (
+        <section className="game-howto px-panel" aria-labelledby="game-howto-title" data-game-ui>
+          <div className="game-howto-head">
+            <h2 id="game-howto-title">{c.title}</h2>
+            <Button size="icon" aria-label={c.close} onClick={closeHelp}>
+              <PixelIcon name="x" />
+            </Button>
+          </div>
+          <ul className="game-goal">
+            <li>{c.goalCastle}</li>
+            <li>{c.goalKnow}</li>
+            <li>{c.goalGems}</li>
+          </ul>
+          <dl className="game-keys">
+            <dt>
+              <kbd className="px-corners game-key">←</kbd>
+              <kbd className="px-corners game-key">→</kbd>
+            </dt>
+            <dd>{c.move}</dd>
+            <dt>
+              <kbd className="px-corners game-key">space</kbd>
+            </dt>
+            <dd>{c.jump}</dd>
+            <dt>
+              <kbd className="px-corners game-key">↓</kbd>
+            </dt>
+            <dd>{c.drop}</dd>
+            <dt>
+              <kbd className="px-corners game-key">esc</kbd>
+            </dt>
+            <dd>{c.exit}</dd>
+          </dl>
+          <p className="game-start">{c.start}</p>
+        </section>
+      ) : null}
+      {!help && !end ? (
+        <Button size="icon" className="game-help" aria-label={c.reopen} title={c.reopen} style={helpTop === null ? undefined : { top: helpTop }} onClick={() => setHelp(true)} data-game-ui>
+          <span aria-hidden="true">?</span>
+        </Button>
       ) : null}
       {toast ? (
         <div ref={toastRef} className="game-toast" aria-hidden="true" data-game-ui>

@@ -20,7 +20,7 @@ class GameBoundary extends Component<{ onFail: () => void; children: ReactNode }
  * Static (initial chunk, tiny). Owns the polite live region (it exists from the first paint, so the first announcement is
  * spoken) and mounts the lazy game while it is running. Nothing here imports game code: Game.tsx is a dynamic import.
  */
-export function GameHost() {
+export function GameHost({ first }: { first: string }) {
   const { running, announcement } = useSyncExternalStore(gameStore.subscribe, gameStore.getSnapshot, gameStore.getServerSnapshot);
   const [Game, setGame] = useState(() => lazy(loadGame));
   const [attempt, setAttempt] = useState(0);
@@ -39,7 +39,7 @@ export function GameHost() {
       {running ? (
         <GameBoundary key={attempt} onFail={onFail}>
           <Suspense fallback={null}>
-            <Game />
+            <Game first={first} />
           </Suspense>
         </GameBoundary>
       ) : null}

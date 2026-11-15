@@ -54,21 +54,111 @@ html[data-game='on'] {
   will-change: transform;
 }
 
-/* The controls hint at the start (text from content/assistant/ui-copy.yaml): bottom centre, gone after a few seconds or the first key. aria-hidden: the live region says it. */
-.game-hint {
+/* How to play (the site panel look: 2px border, stepped corners, hard shadow): centred, up until the visitor presses a key or closes it. Text only; the keycaps are labels, not buttons. */
+.game-howto {
+  --bw: 2px;
+  --sd: var(--px);
+  --px-fill: var(--bg2);
+  --px-border: var(--fg-strong);
   position: fixed;
-  bottom: 1rem;
+  top: 50%;
   left: 50%;
   z-index: 40;
-  padding: 0.5rem 0.75rem;
-  background: var(--bg2);
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1rem 1.25rem 1.25rem;
+  transform: translate(-50%, -50%);
   color: var(--fg-strong);
-  border: 3px solid var(--fg-strong);
+}
+
+.game-howto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px dashed var(--line);
+}
+
+.game-howto h2 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.game-goal {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 0.875rem;
-  line-height: 1.4;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  pointer-events: none;
+}
+
+.game-goal li::before {
+  content: '>';
+  margin-right: 0.6rem;
+  font-family: var(--font-heading);
+  font-weight: 700;
+}
+
+.game-keys {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 1rem 0 0;
+  font-size: 0.875rem;
+}
+
+.game-keys dt {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.game-keys dd {
+  margin: 0;
+}
+
+.game-key {
+  --bw: 2px;
+  --px: 2px;
+  --sd: 2px;
+  --px-fill: var(--bg);
+  --px-border: var(--fg-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  color: var(--fg-strong);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.game-start {
+  margin: 1rem 0 0;
+  font-weight: 700;
+}
+
+/* The "?" that brings the box back: fixed like the navbar, so it stays in the corner while the camera scrolls the page. Game.tsx sets `top` from the real header (two rows under 768px). */
+.game-help {
+  position: fixed;
+  top: calc(var(--site-header-h) + 0.75rem);
+  left: 1rem;
+  z-index: 40;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+/* The chat pushes the page from 1024px: the box sits in the part that is left, like the end card. */
+@media (min-width: 1024px) {
+  html[data-chat='open'] .game-howto {
+    left: calc((100% - var(--chat-w)) / 2);
+  }
 }
 
 /* The end card (D31): centred over the page (and over the part the chat panel leaves free). */
@@ -152,8 +242,13 @@ html[data-chat='open'] .game-card {
 
 @media (forced-colors: active) {
   .game-toast,
-  .game-hint,
   .game-card {
     border-color: CanvasText;
+  }
+
+  /* the pixel border and the shadow are pseudo-elements, which this mode erases: a real border instead */
+  .game-howto,
+  .game-key {
+    border: 2px solid CanvasText;
   }
 }

@@ -75,7 +75,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       </div>
       {/* The chat itself is a separate chunk, mounted on the first open (D8) and kept mounted after. */}
       {/* The game (D24): a lazy easter egg; this is only its live region and the mount point (Task 9.4). */}
-      <GameHost />
+      <GameHost first={firstName(profile.name)} />
       {chat ? <ChatHost info={{ first: firstName(profile.name), email: profile.email, linkedin: profile.links.linkedin }} /> : null}
     </>
   );

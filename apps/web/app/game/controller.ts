@@ -61,6 +61,8 @@ export type GameHooks = {
 };
 
 export type GameOptions = {
+  /** The first run's clock waits for `beginClock()` (the how-to-play box is open); "play again" always starts its clock at once. */
+  deferClock?: boolean;
   /** Fill the page's climb-back gaps with stepping stones (safetyNet.ts). OFF by default (D33): the page is the level and nothing extra is added or drawn. */
   autoStones?: boolean;
 };
@@ -161,6 +163,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
   let hiddenAt: number | null = null;
   let ratio = 1;
   let spaceHandled = false;
+  let clockWaiting = false;
   let clearedDrawn = false;
   const keys = { left: false, right: false, down: false, jump: false };
   let latch = false;
@@ -493,6 +496,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
       return false;
     }
     attach();
+    clockWaiting = options.deferClock === true;
     last = now;
     lastCameraT = now;
     lastRenderTick = -1;
@@ -501,11 +505,19 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     return true;
   }
 
+  /** Starts the run clock of a `deferClock` game, once; any other call does nothing. */
+  function beginClock(): void {
+    if (!clockWaiting) return;
+    clockWaiting = false;
+    if (state.run.phase === 'playing') state.run = { ...state.run, startedAt: host.now() };
+  }
+
   function stop(): void {
     cancel();
     for (const u of unsubs) u();
     unsubs = [];
     state.running = false;
+    clockWaiting = false;
     clearKeys();
   }
 
@@ -515,6 +527,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     cancel();
     const now = host.now();
     if (!newRun(now)) return;
+    clockWaiting = false;
     last = now;
     lastCameraT = now;
     lastRenderTick = -1;
@@ -522,7 +535,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
     schedule();
   }
 
-  return { state, start, stop, restart, remeasure };
+  return { state, start, stop, restart, remeasure, beginClock };
 }
 
 export type GameController = ReturnType<typeof createGame>;

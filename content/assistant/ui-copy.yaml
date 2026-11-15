@@ -52,7 +52,17 @@ handoff:
   mailtoSubject: Question from your portfolio
 
 game:
-  controls: ← → move · space jump · esc exit
+  title: how to play
+  goalCastle: reach the castle at the bottom of the page.
+  goalKnow: get to know {{name}} along the way.
+  goalGems: collect the gems to learn something new.
+  move: move
+  jump: jump
+  drop: drop through a platform
+  exit: exit
+  start: press any key to start
+  close: Close how to play
+  reopen: How to play
   stopped: The game stopped. The page is back to normal.
   unavailable: The game is not available on this page.
 

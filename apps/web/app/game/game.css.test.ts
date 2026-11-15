@@ -36,6 +36,44 @@ describe('game.css', () => {
     expect(css).not.toMatch(/\b\d+(\.\d+)?m?s\b(?![\w-])/);
   });
 
+  it('the how-to-play box is the site panel (2px border, stepped corners, hard shadow), fixed in the middle and above the page and the chat panel', () => {
+    const block = /\.game-howto\s*\{([^}]*)\}/.exec(css)![1]!;
+    expect(block).toMatch(/position:\s*fixed/);
+    expect(block).toMatch(/top:\s*50%/);
+    expect(block).toMatch(/left:\s*50%/);
+    expect(block).toMatch(/transform:\s*translate\(-50%,\s*-50%\)/);
+    expect(block).toMatch(/z-index:\s*40/); // the chat panel is 30
+    expect(block).toMatch(/--bw:\s*2px/);
+    expect(block).toMatch(/--sd:\s*var\(--px\)/);
+    expect(block).toMatch(/--px-border:\s*var\(--fg-strong\)/);
+    expect(block).toMatch(/--px-fill:\s*var\(--bg2\)/);
+  });
+
+  it('with the chat open from 1024px (the page is pushed) the box is centred on the free part of the page, like the end card', () => {
+    const media = /@media\s*\(min-width:\s*1024px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+    expect(media, 'a min-width: 1024px block').not.toBeNull();
+    expect(media![1]).toMatch(/html\[data-chat='open'\]\s*\.game-howto\s*\{[^}]*left:\s*calc\(\(100% - var\(--chat-w\)\) \/ 2\)/);
+  });
+
+  it('the "?" button stays put in the viewport (the camera scrolls the page under it), above the canvas', () => {
+    const block = /\.game-help\s*\{([^}]*)\}/.exec(css)![1]!;
+    expect(block).toMatch(/position:\s*fixed/);
+    expect(block).toMatch(/left:\s*1rem/);
+    expect(block).toMatch(/top:\s*calc\(var\(--site-header-h\) \+ 0\.75rem\)/); // fallback; the component measures the real header
+    expect(block).toMatch(/z-index:\s*40/);
+  });
+
+  it('there is no floating hint any more', () => {
+    expect(css).not.toContain('.game-hint');
+  });
+
+  it('forced colours: the box and the keycaps get a real border (their pixel borders are pseudo-elements, which that mode erases)', () => {
+    const media = /@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?)\n\}/.exec(css.replace(/@media \(not[\s\S]*?\n\}\n/, ''));
+    expect(media, 'the forced-colors block').not.toBeNull();
+    expect(media![1]).toMatch(/\.game-howto[\s\S]*border(-color)?:/);
+    expect(media![1]).toContain('.game-key');
+  });
+
   it('text on the --bg2 cards is the strong colour', () => {
     for (const c of decls(css, 'color')) expect(c, c).toMatch(/^(var\(--(fg-strong|on-accent)\)|CanvasText)$/);
   });

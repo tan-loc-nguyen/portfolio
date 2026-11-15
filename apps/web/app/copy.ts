@@ -22,6 +22,9 @@ export const handoffCopy = (first: string) => ({
   copyFailed: UI.handoff.copyFailed,
 });
 
+/** The how-to-play box: `first` is the owner's first name. */
+export const gameCopy = (first: string) => ({ ...UI.game, goalKnow: fillTemplate(UI.game.goalKnow, { name: first }) });
+
 export const contactLine = (first: string): string => fillTemplate(UI.site.contact, { name: first });
 export const footerLine = (fullName: string, year: number): string => fillTemplate(UI.site.footer, { year, fullName });
 export const headerAskLabel = (first: string): string => fillTemplate(UI.header.askLabel, { name: first });
