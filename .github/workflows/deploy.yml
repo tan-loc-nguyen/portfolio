@@ -1,7 +1,10 @@
 name: Deploy
 
 on:
-  workflow_call: # ci.yml calls this after every green push to main
+  workflow_run: # when CI finishes on main; every green push deploys, so nothing is missed when an earlier push was red
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch: # by hand: also the emergency path (it skips CI) and the re-run after `pnpm corpus recheck` fixed a stale eval fingerprint
 
 permissions:
@@ -9,6 +12,10 @@ permissions:
 
 jobs:
   gate: # a copy of this repo without the secrets skips the deploy instead of failing
+    # only a green CI of the commit that is still the tip of main (github.sha is the tip for workflow_run): an older run
+    # that finishes late must not deploy older code over newer, and the code deployed is the code CI tested.
+    # This workflow never checks out a pull request: CI's event must be a push to main.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-latest
     environment: production
     outputs:
@@ -36,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
-    concurrency: # job level, so it holds when ci.yml calls this workflow
+    concurrency: # job level: a run the gate skips never takes the slot or displaces a queued deploy
       group: deploy
       cancel-in-progress: false # never cut a deploy in half
     env:
