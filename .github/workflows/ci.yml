@@ -8,9 +8,9 @@ on:
 permissions:
   contents: read # the token every job gets can only read the repo
 
-concurrency: # a newer push to the same branch cancels the older run
+concurrency: # a newer push to a pull request cancels the older run; runs on main queue, because they can deploy
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -48,3 +48,8 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+
+  deploy: # only a green main deploys: deploy.yml has the gate, the migrations, the function and the smoke tests
+    needs: [checks, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
