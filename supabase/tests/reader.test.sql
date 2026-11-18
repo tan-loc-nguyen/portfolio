@@ -10,7 +10,7 @@ begin;
 set local client_min_messages = warning; -- quiet "extension already exists" notice
 create extension if not exists pgtap with schema extensions;
 set local client_min_messages = notice;
-select plan(64);
+select plan(65);
 
 -- ----------------------------------------------------- corpus_reader is gone
 select hasnt_role('corpus_reader', 'role corpus_reader was dropped (0005)');
@@ -62,6 +62,13 @@ select is(
       and case when c.relkind = 'S' then has_sequence_privilege('anon', c.oid, 'usage,select,update') else false end),
   0::bigint,
   'anon holds no privilege on any sequence in public'
+);
+-- a table and its identity sequence created now (as a later migration would) get no anon privilege (0008)
+create table public.default_privilege_probe (id bigint generated always as identity);
+select ok(
+  not has_any_column_privilege('anon', 'public.default_privilege_probe', 'select,insert,update,references')
+  and not has_sequence_privilege('anon', 'public.default_privilege_probe_id_seq', 'usage,select,update'),
+  'a new table and its sequence get no anon privilege by default (0008)'
 );
 select cmp_ok(
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'),
