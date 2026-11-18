@@ -846,6 +846,18 @@ describe('cards mirror (the hand-off cards come back after a reload)', () => {
     expect(reload(storage).getSnapshot().cards).toMatchObject([{ kind: 'notice', question: 'q' }]);
   });
 
+  it('a card whose message the storage cap trimmed away is not stored', async () => {
+    const { chat, lives, storage } = setup();
+    chat.send('first');
+    await settle();
+    await feed(lives[0]!, text('No notes.'), handoff(), done());
+    expect(storedCards(storage)).toHaveLength(1);
+    chat.send('second');
+    await settle();
+    await feed(lives[1]!, ...Array.from({ length: 5 }, () => text('x'.repeat(50_000))), done());
+    expect(storedCards(storage)).toEqual([]);
+  });
+
   it('a card whose message was trimmed away is dropped, and so is one without any stored messages', () => {
     const trimmed = [{ id: 'z', role: 'assistant', text: 'later', citations: [], complete: true }];
     expect(reload(withStored([card()], trimmed)).getSnapshot().cards).toEqual([]);

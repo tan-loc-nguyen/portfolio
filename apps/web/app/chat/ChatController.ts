@@ -22,7 +22,7 @@ export type ChatSnapshot = Pick<
 > & { sessionId: string };
 
 type ChatControllerOptions = {
-  /** Public URL of the chat function, Missing = every send is `unavailable`. */
+  /** Public URL of the chat function; missing = every send is `unavailable`. */
   endpoint?: string | undefined;
   fetch?: typeof fetch;
   /** `undefined` = `window.sessionStorage` when it is usable; `null` = none (memory only). */

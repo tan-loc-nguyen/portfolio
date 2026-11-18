@@ -180,6 +180,13 @@ describe('environment handed to the corpus subprocess', () => {
     expect(Object.values(options.env)).not.toContain('https://prod.example');
   });
 
+  it('a failed import reports the head of stderr with the key scrubbed, even when the key straddles the cut', async () => {
+    runCommand.mockResolvedValue({ code: 1, stdout: '', stderr: `HEADER ${'e'.repeat(1985)}local-key${'f'.repeat(3000)}` });
+    const failure = seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/example/corpus' });
+    await expect(failure).rejects.toThrow('HEADER');
+    await expect(failure).rejects.not.toThrow('local-');
+  });
+
   it('refuses a non-loopback URL before spawning anything', async () => {
     await expect(seedFixtureCorpus({ apiUrl: 'https://abc.supabase.co', serviceKey: 'k', repoRoot: '/repo', corpusDir: 'data/example/corpus' })).rejects.toThrow(NonLocalDatabaseError);
     expect(runCommand).not.toHaveBeenCalled();

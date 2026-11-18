@@ -54,7 +54,7 @@ export async function seedFixtureCorpus(o: {
   );
   const versionId = /as draft version ([0-9a-f-]{36})/.exec(imported.stdout)?.[1];
   if (imported.code !== 0 || versionId === undefined) {
-    throw new Error(`seed: corpus import failed (exit ${imported.code}): ${imported.stderr.slice(-2000).replaceAll(o.serviceKey, '<key>')}`);
+    throw new Error(`seed: corpus import failed (exit ${imported.code}): ${imported.stderr.replaceAll(o.serviceKey, '<key>').slice(0, 2000)}`);
   }
 
   const rows = (await rest(o.apiUrl, o.serviceKey, `corpus_versions?id=eq.${versionId}&select=content_hash`)) as Array<{ content_hash: string | null }>;
