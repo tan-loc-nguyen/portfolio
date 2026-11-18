@@ -103,6 +103,7 @@ export async function eachVariant(url: string, fn: (v: { width: number; panel: b
       const context = await browser.newContext({ viewport: { width, height: HEIGHT }, colorScheme: 'light', reducedMotion: 'reduce' });
       const page = await context.newPage();
       await page.goto(url);
+      await page.addStyleTag({ content: 'html { scrollbar-width: none; }' }); // Linux draws 15 px classic scrollbars, macOS none: measure the same page on both
       await page.getByRole('button', { name: /^Switch to/ }).waitFor(); // hydrated
       await inject(page);
       if (panel) {

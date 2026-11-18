@@ -118,7 +118,7 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 | Workflow | When | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), initial JS budget | none |
+| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), initial JS budget, the game layout fixtures check (`game:measure:check`), and a `database` job (pgTAP and the chat function integration suite on a native local Supabase stack, no Docker) | none |
 | `secret-scan.yml` | PR, push, Mondays, manual | gitleaks over the full history (`.gitleaks.toml` allows the synthetic fixtures of four test files) | none |
 | `deploy.yml` | starts when `ci.yml` finishes on `main` and runs only if it was green for the commit that is still the tip of `main` (every such push, so nothing is missed when an earlier one was red); manual | `db push`, then `pnpm corpus fingerprint-check` (blocks a prompt/model change that has no passing eval), then deploys the `chat` function, then two smoke tests (a disallowed origin gets 403; with the `SITE_URL` variable set, the site origin gets the CORS header back) | production environment |
 | `cron.yml` | daily, manual | `pnpm corpus maintenance`: purges chats older than the retention, settles stale reservations, fails if no corpus is active or the project is paused (also keeps a Free-plan project awake) | production environment |
@@ -140,7 +140,7 @@ Two **variables** (not secrets) go in the same environment: `SITE_URL`, the exac
 
 **When a deploy goes wrong.** A red CI never deploys. A flaky CI job: use Re-run failed jobs; if no deploy follows, run **Deploy** by hand. An urgent fix: run **Deploy** by hand from the Actions tab (it skips CI on purpose). There is no automatic rollback: revert the commit and push, or run **Deploy** from an older tag. Migrations apply before the function, so keep each migration compatible with the previous function (add first, remove in a later change); a failed gate or smoke test leaves the migrations applied.
 
-Known gaps: 8 pixel-exact e2e layout checks are skipped on CI (Linux draws 15 px classic scrollbars, macOS none) and still run locally; the integration job (Supabase CLI plus Docker) is not in CI yet, so a migration is only exercised against a database on your machine and on deploy.
+Known gaps: 8 pixel-exact e2e layout checks are skipped on CI (Linux draws 15 px classic scrollbars, macOS none) and still run locally.
 
 ## Database (Supabase, local, no Docker)
 
