@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -65,5 +67,26 @@ describe('meta()', () => {
   it('adds og:url only when the site URL is known', () => {
     expect(run({ content, siteUrl: null, year: 2026 }).some((t) => t['property'] === 'og:url')).toBe(false);
     expect(run({ content, siteUrl: 'https://tan.dev', year: 2026 }).find((t) => t['property'] === 'og:url')?.['content']).toBe('https://tan.dev');
+  });
+  it('adds the share image and the large card only when the site URL is known (previews need an absolute URL)', () => {
+    const isImage = (t: Record<string, string>) => /^(og|twitter):image/.test(t['property'] ?? t['name'] ?? '');
+    expect(run({ content, siteUrl: null, year: 2026 }).some(isImage)).toBe(false);
+
+    const tags = run({ content, siteUrl: 'https://tan.dev', year: 2026 });
+    const get = (name: string) => tags.find((t) => (t['property'] ?? t['name']) === name)?.['content'];
+    expect(get('og:image')).toBe('https://tan.dev/og.png');
+    expect(get('og:image:type')).toBe('image/png');
+    expect(get('og:image:alt')).toContain('Alex Example');
+    expect(get('twitter:card')).toBe('summary_large_image');
+    expect(get('twitter:image')).toBe('https://tan.dev/og.png');
+    expect(get('twitter:image:alt')).toBe(get('og:image:alt'));
+  });
+  it('declares the real size of public/og.png', () => {
+    const png = readFileSync(fileURLToPath(new URL('../../public/og.png', import.meta.url)));
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    const tags = run({ content, siteUrl: 'https://tan.dev', year: 2026 });
+    const get = (name: string) => tags.find((t) => t['property'] === name)?.['content'];
+    expect(get('og:image:width')).toBe(String(png.readUInt32BE(16)));
+    expect(get('og:image:height')).toBe(String(png.readUInt32BE(20)));
   });
 });

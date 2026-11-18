@@ -24,14 +24,28 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
   const profile = loaderData?.content.profile;
   if (!profile) return []; // the loader failed: the error boundary renders, there is nothing to describe
   const title = `${profile.name}: ${profile.tagline.replace(/\.$/, '')}`;
+  const siteUrl = loaderData?.siteUrl;
+  const image = siteUrl ? `${siteUrl}/og.png` : null; // previews need an absolute URL
+  const imageAlt = `${profile.name} in pixel letters, above a prompt that says: ask about ${firstName(profile.name)}'s work`;
   return [
     { title },
     { name: 'description', content: profile.tagline },
     { property: 'og:title', content: title },
     { property: 'og:description', content: profile.tagline },
     { property: 'og:type', content: 'website' },
-    ...(loaderData?.siteUrl ? [{ property: 'og:url', content: loaderData.siteUrl }] : []),
-    { name: 'twitter:card', content: 'summary' },
+    ...(siteUrl ? [{ property: 'og:url', content: siteUrl }] : []),
+    ...(image
+      ? [
+          { property: 'og:image', content: image },
+          { property: 'og:image:type', content: 'image/png' },
+          { property: 'og:image:width', content: '1200' },
+          { property: 'og:image:height', content: '630' },
+          { property: 'og:image:alt', content: imageAlt },
+          { name: 'twitter:image', content: image },
+          { name: 'twitter:image:alt', content: imageAlt },
+        ]
+      : []),
+    { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' },
     { name: 'twitter:title', content: title },
     { name: 'twitter:description', content: profile.tagline },
   ];

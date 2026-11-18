@@ -19,6 +19,7 @@ test.describe('prerendered HTML, JavaScript off (D22)', () => {
     expect(html).toMatch(/<meta name="description" content="[^"]+"/);
     // the build has no SITE_URL: no domain is invented
     expect(html).not.toContain('og:url');
+    expect(html).not.toContain('og:image');
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Alex Example');
