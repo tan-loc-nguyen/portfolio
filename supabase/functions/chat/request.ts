@@ -4,8 +4,8 @@ import { LIMITS } from '@portfolio/shared/chat';
 /** The ONE client-IP header (D18, D32); NEEDS DEPLOYED VERIFICATION with forged headers, missing = 400 (fail closed). */
 export const CLIENT_IP_HEADER = 'cf-connecting-ip';
 
-/** Body is `{ sessionId, message }`: worst case 4 UTF-8 bytes per code point of the longest message, plus the JSON envelope. */
-export const MAX_BODY_BYTES = LIMITS.maxMessageChars * 4 + 1024;
+/** Body is `{ sessionId, message }`: worst case 6 bytes per code point (a JSON `\uXXXX` escape) of the longest message, plus the JSON envelope. */
+export const MAX_BODY_BYTES = LIMITS.maxMessageChars * 6 + 1024;
 
 const IPV4 = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/;
 

@@ -153,7 +153,7 @@ describe('readCappedBody', () => {
     expect(await readCappedBody(new Request('https://x', { method: 'POST' }), 100)).toEqual({ ok: false, reason: 'bad_body' });
   });
 
-  it('MAX_BODY_BYTES covers the longest message at 4 bytes per code point plus the envelope', () => expect(MAX_BODY_BYTES).toBe(LIMITS.maxMessageChars * 4 + 1024));
+  it('MAX_BODY_BYTES covers the longest message at 6 bytes per code point (a JSON escape) plus the envelope', () => expect(MAX_BODY_BYTES).toBe(LIMITS.maxMessageChars * 6 + 1024));
 });
 
 describe('parseChatRequest', () => {
@@ -200,6 +200,11 @@ describe('parseChatRequest', () => {
     const body = JSON.stringify({ sessionId: SESSION, message });
     expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(MAX_BODY_BYTES);
     expect(await parseChatRequest(post(body))).toMatchObject({ ok: true, message });
+  });
+
+  it('a message of maxMessageChars control characters (6-byte JSON escapes) fits the body cap', async () => {
+    const message = '\u0001'.repeat(LIMITS.maxMessageChars);
+    expect(await parseChatRequest(post(JSON.stringify({ sessionId: SESSION, message })))).toMatchObject({ ok: true });
   });
 
   it('413 for an oversized body, 415 for a wrong content type', async () => {

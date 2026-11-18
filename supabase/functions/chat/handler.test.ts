@@ -94,7 +94,7 @@ describe('request validation', () => {
     ['non-string message', { sessionId: SESSION, message: 5 }, 400],
     ['bad session id', { sessionId: 'abc', message: 'hi' }, 400],
     ['v1 session id', { sessionId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8', message: 'hi' }, 400],
-    ['oversized body', { sessionId: SESSION, message: 'a'.repeat(6000) }, 413],
+    ['oversized body', { sessionId: SESSION, message: 'a'.repeat(8000) }, 413],
   ])('%s: rejected with its status, JSON error body, CORS for the allowed origin, no db call', async (_name, body, status) => {
     const { handler, db } = setup();
     const res = await handler(chatRequest(body));
