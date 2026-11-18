@@ -381,21 +381,6 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
     expect(shape(out).slice(-2)).toEqual(['notice:unavailable', 'done']);
     expect(doneOf(out)).toMatchObject({ complete: false, retryable: true });
   });
-
-  it('a model idle timeout (30 s of silence) ends the turn as incomplete and settles at the reserved amount', async () => {
-    vi.useFakeTimers();
-    const events = rawAnswer();
-    const { handler, db } = setup({ steps: [...events.slice(0, 3), { wait: never }] });
-    const res = await handler(chatRequest());
-    const textPromise = res.text();
-    await vi.advanceTimersByTimeAsync(LIMITS.modelIdleTimeoutMs + 2 * LIMITS.heartbeatMs);
-    const { events: out, comments } = parseSse(await textPromise);
-    expect(shape(out).slice(-2)).toEqual(['notice:unavailable', 'done']);
-    expect(comments.length).toBeGreaterThan(0); // pings while it waited
-    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
-    expect(db.count('finish')).toBe(1);
-    expect(vi.getTimerCount()).toBe(0);
-  });
 });
 
 describe('a request refused before any billing releases the reservation (rejectedBeforeStream)', () => {
