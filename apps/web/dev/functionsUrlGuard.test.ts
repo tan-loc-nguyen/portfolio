@@ -30,7 +30,7 @@ describe('functionsBaseUrl', () => {
     expect(functionsBaseUrl(raw)).toBe(base);
   });
 
-  it.each([[undefined], [''], ['  '], ['abc.supabase.co'], ['/functions/v1'], ['ftp://x.example'], ['not a url']])('is undefined for %j (no chat)', (raw) => {
+  it.each([[undefined], [''], ['  '], ['abc.supabase.co'], ['/functions/v1'], ['ftp://x.example'], ['not a url'], ['https://user:pw@abc.supabase.co'], ['https://abc.supabase.co?x=1'], ['https://abc.supabase.co/#frag']])('is undefined for %j (no chat)', (raw) => {
     expect(functionsBaseUrl(raw)).toBeUndefined();
   });
 });

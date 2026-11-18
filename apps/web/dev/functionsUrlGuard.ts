@@ -16,12 +16,13 @@ export function assertFunctionsUrl(platform: { CI?: string | undefined; VERCEL?:
   }
 }
 
-/** `<SUPABASE_URL>/functions/v1` (no double slash), or undefined when SUPABASE_URL is unset or not an absolute http(s) URL. */
+/** `<SUPABASE_URL>/functions/v1` (no double slash), or undefined when SUPABASE_URL is unset or not a plain absolute http(s) URL (no credentials, query or fragment). */
 export function functionsBaseUrl(supabaseUrl: string | undefined): string | undefined {
   const root = supabaseUrl?.trim().replace(/\/+$/, '');
   if (!root) return undefined;
   try {
-    if (!/^https?:$/.test(new URL(root).protocol)) return undefined;
+    const url = new URL(root);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return undefined;
   } catch {
     return undefined;
   }
