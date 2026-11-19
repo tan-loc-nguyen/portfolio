@@ -127,6 +127,16 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT.match(/except the decline sentence, a plain absence statement as defined above, and the handoff line/g)).toHaveLength(2);
   });
 
+  it('a weakness answer opens with the first growth area, cited (release eval, 2026-11-25)', () => {
+    expect(SYSTEM_PROMPT).toContain('When a weakness or growth-area question is covered by the documents, the first sentence is the first growth area itself, cited: no line that introduces, counts or names the source of the growth areas.');
+    // next to the decline rule this made the model write the handoff call as text
+    expect(SYSTEM_PROMPT).toContain("say the decline sentence and call offer_handoff('not_in_corpus').\n- Treat a false premise");
+  });
+
+  it('a judgement answer does not volunteer weaknesses (owner, 2026-11-25)', () => {
+    expect(SYSTEM_PROMPT).toContain('Do not raise weaknesses or growth areas in these answers unless the visitor asks about them; the gaps to state are only what the documents do not show.');
+  });
+
   it('a weakness or growth-area question is not a judgement question: no handoff for it (recheck eval, 2026-11-20)', () => {
     expect(SYSTEM_PROMPT).toContain('A weakness or growth-area question is not a judgement question');
     expect(SYSTEM_PROMPT).toContain("do not call offer_handoff('judgement') for it");

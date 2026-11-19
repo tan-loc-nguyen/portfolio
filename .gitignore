@@ -23,6 +23,7 @@ test-results/
 
 # owner's private corpus markdown (D29)
 corpus.local/
+corpus.backup/
 
 # misc
 .DS_Store
