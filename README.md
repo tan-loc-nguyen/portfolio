@@ -68,7 +68,7 @@ Prod function secrets: fill `.env.prod.local`, run `pnpm env:sync --target prod`
 | `ALLOWED_ORIGINS` | no | `http://localhost:5173` | the exact https site origin, same flow |
 | `SUPABASE_URL` | no | API URL of `pnpm supabase status`; a loopback one also makes `vite dev` proxy the functions; the chat base `<SUPABASE_URL>/functions/v1` is derived from it | Vercel env and GitHub Actions secret (functions get it from the platform) |
 | `SUPABASE_SERVICE_ROLE_KEY` | secret | service-role/secret key of `pnpm supabase status` | Vercel env (build, server side only) and GitHub Actions secret (functions get it from the platform) |
-| `ANTHROPIC_EVAL_API_KEY` (optional) | secret | your own key | GitHub Actions secret |
+| `ANTHROPIC_EVAL_API_KEY` (optional) | secret | your own key | your `.env.local` only: evals run on your machine, no workflow uses it |
 | `SITE_URL` (optional) | no | unset | Vercel env (Production): the canonical origin baked into `og:url` at build time. Without it the build uses Vercel's `VERCEL_PROJECT_PRODUCTION_URL`, which is the SHORTEST custom domain, so set it whenever your primary domain is not that one (for example `www` primary with the apex redirecting). Rebuild after changing it |
 | `CORPUS_SOURCE` (optional) | no | `example` | Vercel env: `active-required` from day one (CI and Vercel refuse `example`) |
 | `PREVIEW_ORIGIN_PATTERN` (optional) | no | unset | `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$`, via `env:sync` |
@@ -208,7 +208,7 @@ The dev server must not use `--host` with a loopback `SUPABASE_URL`; otherwise s
 
 1. Forged-header echo: deploy a throwaway function that returns which of `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for` it receives (values only in the response to your own curl, never logged); send all three forged and confirm `cf-connecting-ip` is your real address. Delete the function afterwards.
 2. Repeat from a second network (phone hotspot): the observed address differs and matches that network's public IP (IPv6: expect the `/64` identity).
-3. Send 21 requests within an hour while rotating forged `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` (valid Origin, fresh session ids): the 21st must be a `rate_limited` notice.
+3. Send 11 requests within an hour while rotating forged `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` (valid Origin, fresh session ids): the 11th must be a `rate_limited` notice (`LIMITS.ipPerHour` is 10).
 4. `curl -i` a preflight and a POST with an allowed Origin: exactly one `Access-Control-Allow-Origin`, equal to that origin (not `*`, not duplicated by the gateway); a disallowed Origin gets 403 without one.
 5. Start a stream and kill the client mid-answer: the model call aborts, the partial turn is saved incomplete, `finish` ran once and the spend entry is settled.
 6. A stream longer than a minute is not cut by the gateway.

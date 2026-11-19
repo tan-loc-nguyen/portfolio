@@ -16,7 +16,7 @@ Text about a person is not here: that is `data/` (see `data/README.md`).
 
 `pnpm content:build` validates these files and writes git-ignored modules: `packages/shared/src/generated/prompt.ts` (the prompt template, for the Edge Function and the evals) and `apps/web/app/generated/ui-copy.json` and `fun-facts.json` (for the site). `pnpm dev`, `build`, `test`, `typecheck`, `deno:check`, `e2e` and the other scripts run it first, and the dev server rebuilds when a file here changes. **CI and deploy steps must run `pnpm content:build` first** (tools called directly, such as the function deploy, do not run the pre-hooks).
 
-An edit to the prompt or to the generic checks changes the assistant: the CI eval run covers it (it triggers on `content/**`); `pnpm corpus release` records only the corpus hash, so a prompt edit is not hash-gated.
+An edit to the prompt changes the assistant, and the eval fingerprint covers it: Deploy's `pnpm corpus fingerprint-check` fails until you re-run the paid eval on your machine with `pnpm corpus recheck`. No workflow runs evals, and an edit to the generic checks is not gated at all.
 
 ```sh
 pnpm content:check --example   # content/ and data/example (what `pnpm test` runs)
