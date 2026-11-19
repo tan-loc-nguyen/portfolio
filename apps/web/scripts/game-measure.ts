@@ -1,6 +1,6 @@
 // `game:measure` regenerates app/game/__fixtures__/layout-*.json from the real prerendered page (example corpus,
 // vite preview, headless Chromium at 768/1024/1440 px). Re-run after markup/CSS/corpus changes.
-// `game:measure:check` (--check) writes nothing, exits 1 on stale fixtures (+-2 px); CI runs it.
+// `game:measure:check` (--check) writes nothing, exits 1 on stale fixtures (+-2 px). Run it locally: the fixtures are measured on macOS and Linux text widths differ, so it fails in CI.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { compareLayouts } from '../app/game/layoutCompare.ts';
