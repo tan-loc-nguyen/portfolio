@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createSupabase } from './supabase';
+import { fakeRunner } from './fakes';
+
+const KEY = 'sb_secret_SERVICEKEY0123456789';
+const TOKEN = 'sbp_ACCESSTOKEN0123456789';
+const json = ['--output-format', 'json'];
+
+describe('supabase', () => {
+  it('lists projects from either a bare array or a wrapped one', async () => {
+    for (const stdout of [
+      '[{"id":"abc","name":"site","organization_id":"o1","region":"ap-southeast-2"}]',
+      '{"projects":[{"ref":"abc","name":"site","organization_slug":"o1","region":"ap-southeast-2"}]}',
+    ]) {
+      const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'list', ...json], stdout }]);
+      expect(await createSupabase({ run }).listProjects()).toEqual([{ ref: 'abc', name: 'site', orgId: 'o1', region: 'ap-southeast-2' }]);
+    }
+  });
+
+  it('creates a project and redacts the database password', async () => {
+    const args = ['projects', 'create', 'site', '--org-id', 'o1', '--region', 'ap-southeast-2', '--db-password', 'pw-SECRET-1', '--yes', ...json];
+    const run = fakeRunner([{ tool: 'supabase', args, stdout: '{"id":"abc","name":"site","organization_id":"o1"}' }]);
+    expect(await createSupabase({ run }).createProject({ orgId: 'o1', name: 'site', region: 'ap-southeast-2', dbPassword: 'pw-SECRET-1' })).toMatchObject({ ref: 'abc' });
+    expect(run.calls[0]?.opts?.secrets).toContain('pw-SECRET-1');
+  });
+
+  it('apiKeys fetches the secret key each call and derives the URL', async () => {
+    const call = { tool: 'supabase' as const, args: ['projects', 'api-keys', '--remote=abc', '--reveal', ...json], stdout: JSON.stringify([{ name: 'anon', api_key: 'a', type: 'legacy' }, { name: 'service_role', api_key: 'legacy-key', type: 'legacy' }, { name: 'default', api_key: KEY, type: 'secret' }]) };
+    const run = fakeRunner([call, call]);
+    const supabase = createSupabase({ run });
+    expect(await supabase.apiKeys('abc')).toEqual({ url: 'https://abc.supabase.co', serviceRoleKey: KEY });
+    await supabase.apiKeys('abc');
+    run.done();
+  });
+
+  it('apiKeys falls back to the legacy service_role key, and fails without printing any key', async () => {
+    const args = ['projects', 'api-keys', '--remote=abc', '--reveal', ...json];
+    const run = fakeRunner([
+      { tool: 'supabase', args, stdout: '[{"name":"service_role","api_key":"legacy-key"}]' },
+      { tool: 'supabase', args, stdout: `[{"name":"anon","api_key":"${KEY}"}]` },
+    ]);
+    const supabase = createSupabase({ run });
+    expect((await supabase.apiKeys('abc')).serviceRoleKey).toBe('legacy-key');
+    const error = await supabase.apiKeys('abc').catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/no service key/);
+    expect((error as Error).message).not.toContain(KEY);
+  });
+
+  it('refuses a project ref that is not a plain id', async () => {
+    const supabase = createSupabase({ run: fakeRunner([]) });
+    await expect(supabase.apiKeys('abc.evil.com/x')).rejects.toThrow(/not a project ref/);
+  });
+
+  it('localStatus returns the loopback URL and key, or null when the stack is not running', async () => {
+    const args = ['status', '--env', ...json];
+    const run = fakeRunner([
+      { tool: 'supabase', args, stdout: `{"API_URL":"http://127.0.0.1:54321","SERVICE_ROLE_KEY":"${KEY}"}` },
+      { tool: 'supabase', args, stdout: '{"_tag":"Error"}', code: 1 },
+    ]);
+    const supabase = createSupabase({ run });
+    expect(await supabase.localStatus()).toEqual({ url: 'http://127.0.0.1:54321', serviceRoleKey: KEY });
+    expect(await supabase.localStatus()).toBeNull();
+  });
+
+  it('localStatus refuses a URL that is not loopback', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['status', '--env', ...json], stdout: `{"API_URL":"https://abc.supabase.co","SERVICE_ROLE_KEY":"${KEY}"}` }]);
+    await expect(createSupabase({ run }).localStatus()).rejects.toThrow(/not a loopback/);
+  });
+
+  it('setFunctionSecrets posts through the Management API, with no CLI call', async () => {
+    const run = fakeRunner([]);
+    const fetch = vi.fn(async () => new Response(null, { status: 201 }));
+    await createSupabase({ run, fetch, accessToken: TOKEN }).setFunctionSecrets('abc', { IP_HASH_SALT: 'salt-value' });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.supabase.com/v1/projects/abc/secrets');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(init.body as string)).toEqual([{ name: 'IP_HASH_SALT', value: 'salt-value' }]);
+    run.done();
+  });
+
+  it('a refused Management API call redacts the token and the values', async () => {
+    const fetch = vi.fn(async () => new Response(`bad ${TOKEN} salt-value`, { status: 400 }));
+    const error = await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN })
+      .setFunctionSecrets('abc', { IP_HASH_SALT: 'salt-value' })
+      .catch((e: unknown) => e as Error);
+    expect((error as Error).message).toContain('HTTP 400');
+    expect((error as Error).message).not.toContain(TOKEN);
+    expect((error as Error).message).not.toContain('salt-value');
+  });
+
+  it('redacts before it cuts a long error body, so no part of a value survives', async () => {
+    const value = 'sk-FAKEPROVIDERKEY-0123456789';
+    const fetch = vi.fn(async () => new Response(`${'x'.repeat(485)}${value}`, { status: 400 }));
+    const error = await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).setFunctionSecrets('abc', { K: value }).catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('sk-FAKE');
+  });
+
+  it('a value echoed JSON-escaped is redacted', async () => {
+    const value = 'pa"ss\\word-FAKE';
+    const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => new Response(String(init?.body), { status: 400 }));
+    const error = await createSupabase({ run: fakeRunner([]), fetch: fetch as typeof globalThis.fetch, accessToken: TOKEN }).setFunctionSecrets('abc', { K: value }).catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('word-FAKE');
+  });
+
+  it('a token that breaks the request header never appears in the error', async () => {
+    const bad = 'sbp_FIRSTLINE\nsbp_SECONDLINE';
+    const error = await createSupabase({ run: fakeRunner([]), accessToken: bad }).poolerHost('abc').catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/access token/);
+    expect((error as Error).message).not.toMatch(/FIRSTLINE|SECONDLINE/);
+    expect((error as Error).cause).toBeUndefined();
+  });
+
+  it('a network failure is redacted and carries no cause', async () => {
+    const fetch = vi.fn(async () => {
+      throw new Error(`connect failed with ${TOKEN}`);
+    });
+    const error = await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).poolerHost('abc').catch((e: unknown) => e as Error);
+    expect((error as Error).message).toContain('connect failed with ***');
+    expect((error as Error).cause).toBeUndefined();
+  });
+
+  it('login hands the terminal to the CLI (it needs a TTY and prints a link)', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['login'] }]);
+    await createSupabase({ run }).login();
+    expect(run.calls[0]?.opts?.interactive).toBe(true);
+  });
+
+  it('without an access token the Management API calls say what is missing', async () => {
+    await expect(createSupabase({ run: fakeRunner([]) }).poolerHost('abc')).rejects.toThrow(/Supabase access token/);
+  });
+
+  it('poolerHost reads the primary pooler host', async () => {
+    const body = [{ database_type: 'READ_REPLICA', db_host: 'aws-1-x.pooler.supabase.com' }, { database_type: 'PRIMARY', db_host: 'aws-0-ap-southeast-2.pooler.supabase.com' }];
+    const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+    expect(await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).poolerHost('abc')).toBe('aws-0-ap-southeast-2.pooler.supabase.com');
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe('https://api.supabase.com/v1/projects/abc/config/database/pooler');
+  });
+
+  it('lists function secret names only', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['secrets', 'list', '--remote=abc', ...json], stdout: '[{"name":"ALLOWED_ORIGINS","value":"digest"}]' }]);
+    expect(await createSupabase({ run }).listFunctionSecretNames('abc')).toEqual(['ALLOWED_ORIGINS']);
+  });
+});

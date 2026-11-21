@@ -1,0 +1,42 @@
+// .portfolio/state.json: which projects this clone is set up against. Non-secret ids only.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export type StepId = 'tools' | 'github' | 'accounts' | 'login' | 'supabase' | 'vercel' | 'provider' | 'secrets' | 'data' | 'release' | 'deploy';
+
+export type State = {
+  github?: { repo: string };
+  supabase?: { ref: string; name: string; orgId: string };
+  vercel?: { projectId: string; orgId: string; name: string };
+  siteUrl?: string;
+  steps: Partial<Record<StepId, 'done'>>;
+};
+
+const stateFile = (root: string) => join(root, '.portfolio', 'state.json');
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function readState(root: string): State {
+  const file = stateFile(root);
+  if (!existsSync(file)) return { steps: {} };
+  const invalid = () => new Error(`${file} is not valid: fix it, or delete it and run \`pnpm portfolio\` again (it finds your existing projects)`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw invalid();
+  }
+  if (!isObject(parsed) || (parsed['steps'] !== undefined && !isObject(parsed['steps']))) throw invalid();
+  return { ...(parsed as Partial<State>), steps: (parsed['steps'] ?? {}) as State['steps'] };
+}
+
+/** Merges `patch` (steps are merged, other keys replaced) and writes the file in one rename. */
+export function writeState(root: string, patch: Partial<State>): State {
+  const current = readState(root);
+  const next: State = { ...current, ...patch, steps: { ...current.steps, ...patch.steps } };
+  const file = stateFile(root);
+  mkdirSync(join(root, '.portfolio'), { recursive: true });
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(`${file}.tmp`, file);
+  return next;
+}

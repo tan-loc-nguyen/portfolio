@@ -1,0 +1,21 @@
+{
+  "name": "@portfolio/platform-tools",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./state": "./src/state.ts",
+    "./run": "./src/run.ts",
+    "./github": "./src/github.ts",
+    "./supabase": "./src/supabase.ts",
+    "./vercel": "./src/vercel.ts",
+    "./fakes": "./src/fakes.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6"
+  }
+}
