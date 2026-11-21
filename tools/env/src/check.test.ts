@@ -78,11 +78,16 @@ describe('checkLocal (names only, never values)', () => {
       expect(errors.join('\n')).toContain(`.env.local has ${old}`);
     }
     expect(errors.join('\n')).toContain('use SUPABASE_URL');
-    expect(errors.join('\n')).toContain('CORPUS_SOURCE=active-required');
+    expect(errors.join('\n')).toContain('removed: the build picks the corpus from where it runs');
     expect(errors.join('\n')).toContain('SUPABASE_SERVICE_ROLE_KEY');
     expect(warnings.join('\n')).toContain('STRANGE_NAME');
     expect(warnings.join('\n')).not.toContain('A_VAR');
     expect(JSON.stringify({ errors, warnings })).not.toContain(secret);
+  });
+
+  it('CORPUS_SOURCE is listed as an old name', () => {
+    const { errors } = checkLocal(repo({ '.env.local': 'CORPUS_SOURCE=example\n' }));
+    expect(errors).toEqual(['.env.local has CORPUS_SOURCE, which was removed: removed: the build picks the corpus from where it runs']);
   });
 
   it('is quiet for a clean root .env.local, and when there is none', () => {

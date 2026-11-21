@@ -7,11 +7,9 @@ const PORT = 4173;
 const SHOWCASE_PORT = 4174;
 const DEV_PORT = 4175;
 
-// Fictional corpus (D29): e2e never touches a database. Ambient output-changing vars are cleared (a value set here,
-// even empty, wins over .env.local); CI and VERCEL refuse CORPUS_SOURCE=example.
+// Fictional corpus (D29): every build and dev server here uses `--mode example-corpus`, so data/personal and the database
+// are never read. Ambient output-changing vars are cleared (a value set here, even empty, wins over .env.local).
 const buildEnv = {
-  CORPUS_SOURCE: 'example',
-  CORPUS_REQUIRE_ACTIVE: '',
   SUPABASE_SERVICE_ROLE_KEY: '',
   SITE_URL: '',
   CI: '',
@@ -39,7 +37,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+      command: `pnpm build --mode example-corpus && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
       env: buildEnv,
       url: `http://127.0.0.1:${PORT}`,
       timeout: 180_000,
@@ -47,7 +45,7 @@ export default defineConfig({
     },
     {
       // waits for the production build: two builds at once would share .react-router/ and the Vite cache
-      command: `node scripts/wait-for.ts http://127.0.0.1:${PORT} && UI_SHOWCASE=1 pnpm build && UI_SHOWCASE=1 pnpm preview --host 127.0.0.1 --port ${SHOWCASE_PORT} --strictPort`,
+      command: `node scripts/wait-for.ts http://127.0.0.1:${PORT} && UI_SHOWCASE=1 pnpm build --mode example-corpus && UI_SHOWCASE=1 pnpm preview --host 127.0.0.1 --port ${SHOWCASE_PORT} --strictPort`,
       env: buildEnv,
       url: `http://127.0.0.1:${SHOWCASE_PORT}`,
       timeout: 300_000,
@@ -55,7 +53,7 @@ export default defineConfig({
     },
     {
       // after the showcase server is up (dev and build share .react-router/ and the Vite cache)
-      command: `node scripts/wait-for.ts http://127.0.0.1:${SHOWCASE_PORT} && pnpm dev --host 127.0.0.1 --port ${DEV_PORT} --strictPort`,
+      command: `node scripts/wait-for.ts http://127.0.0.1:${SHOWCASE_PORT} && pnpm dev --mode example-corpus --host 127.0.0.1 --port ${DEV_PORT} --strictPort`,
       env: devEnv,
       url: `http://127.0.0.1:${DEV_PORT}`,
       timeout: 360_000,

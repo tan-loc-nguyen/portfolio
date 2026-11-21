@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 // Root .env.local -> process.env for a few names only (process env wins); parseEnv like ops/env:sync, since Vite loadEnv expands `$`.
-export const BUILD_ENV_NAMES = ['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
+export const BUILD_ENV_NAMES = ['SITE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
 
 /** An unquoted `#` glued to text cuts the value: refuse (` # comment` is fine). */
 export function assertNoTruncatedValues(text: string): void {

@@ -19,14 +19,14 @@ describe('applyBuildEnv', () => {
       },
       target,
     );
-    expect(applied.sort()).toEqual(['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
-    expect(Object.keys(target).sort()).toEqual(['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
+    expect(applied.sort()).toEqual(['SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
+    expect(Object.keys(target).sort()).toEqual(['SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
   });
 
   it('never overrides a value the process already has, even an empty one', () => {
-    const target: NodeJS.ProcessEnv = { CORPUS_SOURCE: 'example', SITE_URL: '' };
-    applyBuildEnv({ CORPUS_SOURCE: 'active', SITE_URL: 'https://x.example' }, target);
-    expect(target).toEqual({ CORPUS_SOURCE: 'example', SITE_URL: '' });
+    const target: NodeJS.ProcessEnv = { SUPABASE_URL: 'http://127.0.0.1:1', SITE_URL: '' };
+    applyBuildEnv({ SUPABASE_URL: 'http://127.0.0.1:2', SITE_URL: 'https://x.example' }, target);
+    expect(target).toEqual({ SUPABASE_URL: 'http://127.0.0.1:1', SITE_URL: '' });
   });
 
   it('does nothing for an empty file env', () => {
@@ -36,7 +36,7 @@ describe('applyBuildEnv', () => {
   });
 
   it('carries exactly the build names, and no server-only secret besides the service key', () => {
-    expect([...BUILD_ENV_NAMES].sort()).toEqual(['CORPUS_SOURCE', 'SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
+    expect([...BUILD_ENV_NAMES].sort()).toEqual(['SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']);
   });
 });
 
@@ -48,7 +48,7 @@ const fileWith = (content: string) => {
 
 describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:sync)', () => {
   it('keeps `$` in a value untouched (Vite loadEnv would expand pa$word to pa)', () => {
-    const root = fileWith('SUPABASE_SERVICE_ROLE_KEY=k$word\nCORPUS_SOURCE=active\n');
+    const root = fileWith('SUPABASE_SERVICE_ROLE_KEY=k$word\nSITE_URL=https://x.example\n');
     expect(readBuildEnvFile(root)['SUPABASE_SERVICE_ROLE_KEY']).toBe('k$word');
     const quoted = fileWith("SUPABASE_SERVICE_ROLE_KEY='k$$w${x}rd'\n");
     expect(readBuildEnvFile(quoted)['SUPABASE_SERVICE_ROLE_KEY']).toBe('k$$w${x}rd');
@@ -58,14 +58,14 @@ describe('readBuildEnvFile (util.parseEnv, the parser of the ops tools and env:s
     expect(readBuildEnvFile(fileWith("SUPABASE_SERVICE_ROLE_KEY='k#ss'\n"))['SUPABASE_SERVICE_ROLE_KEY']).toBe('k#ss');
     expect(() => readBuildEnvFile(fileWith('SUPABASE_SERVICE_ROLE_KEY=k#ss\n'))).toThrow(/SUPABASE_SERVICE_ROLE_KEY.*unquoted '#'/);
     expect(() => assertNoTruncatedValues('SITE_URL=https://x.example/#top\n')).toThrow(/SITE_URL/);
-    expect(() => assertNoTruncatedValues('CORPUS_SOURCE=active # prod\n')).not.toThrow();
+    expect(() => assertNoTruncatedValues('SITE_URL=https://x.example # prod\n')).not.toThrow();
     // names the web build does not read are none of its business
     expect(() => assertNoTruncatedValues('IP_HASH_SALT=a#b\n')).not.toThrow();
   });
 
   it('returns only the allow-listed names, and nothing when there is no file', () => {
-    const root = fileWith('CORPUS_SOURCE=example\nANTHROPIC_API_KEY=k\nVITE_X=1\nSUPABASE_URL=http://127.0.0.1:1\n');
-    expect(readBuildEnvFile(root)).toEqual({ CORPUS_SOURCE: 'example', SUPABASE_URL: 'http://127.0.0.1:1' });
+    const root = fileWith('SITE_URL=https://x.example\nANTHROPIC_API_KEY=k\nVITE_X=1\nSUPABASE_URL=http://127.0.0.1:1\n');
+    expect(readBuildEnvFile(root)).toEqual({ SITE_URL: 'https://x.example', SUPABASE_URL: 'http://127.0.0.1:1' });
     expect(readBuildEnvFile(mkdtempSync(join(tmpdir(), 'root-env-')))).toEqual({});
   });
 

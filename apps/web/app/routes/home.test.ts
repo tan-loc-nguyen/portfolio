@@ -11,13 +11,11 @@ type Props = Parameters<typeof Home>[0];
 const render = (content: SiteContent, siteUrl: string | null = null) =>
   renderToStaticMarkup(createElement(Home, { loaderData: { content, siteUrl, year: 2026 } } as unknown as Props));
 
-// No database and no data/personal here: the fallback page is built from the committed example profile.
-const fallback = (): Promise<SiteContent> =>
-  loadSiteContent('active', { warn: () => undefined, env: {} as NodeJS.ProcessEnv, personalDir: '/nonexistent/data/personal/corpus' });
+// A corpus with a profile and nothing else: the page must still be honest and complete without the other sections.
+const example = await loadSiteContent({ example: true, warn: () => undefined, env: {} as NodeJS.ProcessEnv });
+const fallbackContent: SiteContent = { profile: example.profile, experience: [], skills: null, projects: [], versionId: null };
 
-const fallbackContent = await fallback();
-
-describe('Home with the fallback content (D29): hero and contact only', () => {
+describe('Home with a profile only: hero and contact', () => {
   const html = render(fallbackContent);
   it('renders the name, the links and the contact section', () => {
     expect(html).toContain('Alex Example');
@@ -42,7 +40,7 @@ describe('Home with the fallback content (D29): hero and contact only', () => {
 
 describe('Home with the example corpus', () => {
   it('renders every section and every item anchor, newest experience first', async () => {
-    const html = render(await loadSiteContent('example', { warn: () => undefined, env: {} as NodeJS.ProcessEnv }));
+    const html = render(example);
     for (const id of ['top', 'experience', 'skills', 'projects', 'contact', 'experience-acme', 'experience-globex', 'project-wishlists'])
       expect(html).toContain(`id="${id}"`);
     expect(html.indexOf('experience-acme')).toBeLessThan(html.indexOf('experience-globex'));

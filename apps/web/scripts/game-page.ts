@@ -20,8 +20,6 @@ type Collect = () => PlatformSample[];
 function buildEnv(port: number) {
   return {
     ...process.env,
-    CORPUS_SOURCE: 'example',
-    CORPUS_REQUIRE_ACTIVE: '',
     SUPABASE_SERVICE_ROLE_KEY: '',
     SITE_URL: '',
     CI: '',
@@ -35,7 +33,7 @@ function buildEnv(port: number) {
 /** Builds the site with the example corpus and serves it with `vite preview` on `port`; `stop()` kills the server. */
 export function buildAndServe(port: number): { url: string; stop(): void } {
   const env = buildEnv(port);
-  execFileSync('pnpm', ['build'], { cwd: WEB, env, stdio: 'inherit' });
+  execFileSync('pnpm', ['build', '--mode', 'example-corpus'], { cwd: WEB, env, stdio: 'inherit' });
   const server: ChildProcess = spawn('pnpm', ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: WEB, env, stdio: 'inherit' });
   execFileSync('node', ['scripts/wait-for.ts', `http://127.0.0.1:${port}`], { cwd: WEB, stdio: 'inherit' });
   return { url: `http://127.0.0.1:${port}/`, stop: () => void server.kill() };

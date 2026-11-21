@@ -21,7 +21,7 @@ export type LoadDeps = {
   /** The fetch of the default reader, so tests can see its request. */
   fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
-  /** Build-time warnings (stderr). Never receives a URL or a key. */
+  /** Build-time notices (stderr). Never receives a URL or a key. */
   warn?: (message: string) => void;
   timeoutMs?: number;
   /** data/example/corpus and data/personal/corpus; the defaults are found from the repo root. */
@@ -31,18 +31,18 @@ export type LoadDeps = {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-/** An env flag that is set to something other than '', '0' or 'false' (so `CI=false` is not strict). */
+export type LoadOptions = LoadDeps & {
+  /** Test builds only (vite mode, routes/home.tsx): the example corpus, whatever data/personal holds. */
+  example?: boolean;
+};
+
+/** An env flag that is set to something other than '', '0' or 'false'. */
 function isOn(value: string | undefined): boolean {
   return value !== undefined && value !== '' && !/^(0|false)$/i.test(value);
 }
 
-/** A CI or Vercel build: it publishes, so it must never ship the example person. */
-const onPlatform = (env: NodeJS.ProcessEnv): boolean => isOn(env['CI']) || isOn(env['VERCEL']);
-
-/** CORPUS_SOURCE; empty or unset is `active`, or `active-required` on CI and Vercel. */
-function sourceOf(explicit: string | undefined, env: NodeJS.ProcessEnv): string {
-  return explicit || env['CORPUS_SOURCE'] || (onPlatform(env) ? 'active-required' : 'active');
-}
+/** A build on Vercel, or `vercel build` in Deploy: it publishes. A plain CI build is not one. */
+const isDeployBuild = (env: NodeJS.ProcessEnv): boolean => isOn(env['VERCEL']);
 
 class SafeError extends Error {
   override readonly name = 'SafeError';
@@ -96,40 +96,15 @@ function docsToContent(docs: CorpusDoc[], versionId: string | null, where: strin
   return { profile, experience: sortExperience(experience), skills, projects: sortProjects(projects), versionId };
 }
 
-/**
- * D29, D34: with no active corpus the page shows only the hero and contact sections. They are built from the profile of
- * data/personal/corpus when the owner has one on this machine, else from the committed example (so CI and a fresh clone
- * build). No person is written into the code. `active-required` never gets here: it fails instead of shipping this page.
- */
-async function loadFallback(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void, why: string): Promise<SiteContent> {
-  const root = repoRoot();
-  const personal = deps.personalDir ?? corpusDir(layout(root).personal);
-  const example = deps.exampleDir ?? corpusDir(layout(root).example);
-  const own = existsSync(personal);
-  if (!own && onPlatform(env)) throw new SafeError(`${why} CI and Vercel refuse the example profile as a fallback: set CORPUS_SOURCE=active-required`);
-  const docs = (await parseCorpusDir(own ? personal : example)).filter((d) => d.type === 'profile');
-  if (docs.length === 0) {
-    throw new SafeError(`${own ? 'data/personal/corpus' : 'data/example/corpus'} has no profile.md for the fallback page${own ? ' (run `pnpm content:check`)' : ''}`);
-  }
-  // one warning: why there is a fallback, and (without data/personal) that it shows the example person
-  warn(own ? why : `${why} It shows the example profile because data/personal/corpus does not exist here (\`cp -r data/example data/personal\`, then edit it).`);
-  return docsToContent(docs, null, 'the fallback profile');
-}
-
-async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: string) => void, requireActive: boolean): Promise<SiteContent> {
-  // `requireActive` = CORPUS_SOURCE=active-required: the build must have a real active corpus (set on Vercel production once
-  // the first corpus is released), so a missing URL, key or version fails the build instead of shipping the fallback page.
-  const strict = requireActive || isOn(env['CI']) || isOn(env['VERCEL']);
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
+/** A deploy build ships the active corpus version or nothing. */
+async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv): Promise<SiteContent> {
   let read = deps.read;
   if (read === undefined) {
     const url = env['SUPABASE_URL'];
     const key = env['SUPABASE_SERVICE_ROLE_KEY'];
-    const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean).join(' and ');
     if (!url || !key) {
-      if (requireActive) throw new SafeError(`CORPUS_SOURCE=active-required but ${missing} is not set`);
-      return loadFallback(deps, env, warn, `${missing} is not set: building the fallback page (hero and contact only).`);
+      const missing = [url ? '' : 'SUPABASE_URL', key ? '' : 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean).join(' and ');
+      throw new SafeError(`deploy build: ${missing} not set`);
     }
     read = (signal) => readActiveRows(url, key, { signal, ...(deps.fetch && { fetch: deps.fetch }) });
   }
@@ -138,69 +113,65 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv, warn: (m: 
   try {
     let rows: readonly ActiveRow[];
     try {
-      rows = await withTimeout(read(controller.signal), timeoutMs);
+      rows = await withTimeout(read(controller.signal), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     } catch (error) {
       throw new SafeError(`could not read the active corpus (${describeError(error)})`);
     }
-    if (rows.length === 0) {
-      if (requireActive) throw new SafeError('CORPUS_SOURCE=active-required but there is no active corpus version');
-      return await loadFallback(deps, env, warn, 'There is no active corpus version: building the fallback page (hero and contact only).');
-    }
+    if (rows.length === 0) throw new SafeError('deploy build: no active corpus version (release one with `pnpm corpus`)');
     return docsToContent(activeRowsToDocs(rows), rows[0]?.version_id ?? null, 'the active corpus');
-  } catch (error) {
-    // A configured database that fails must not ship a blank site from CI or Vercel; locally it is a loud fallback.
-    if (strict) throw error;
-    return await loadFallback(deps, env, warn, `${describeError(error)}: building the fallback page.`);
   } finally {
     controller.abort();
   }
 }
 
-/** CORPUS_REQUIRE_ACTIVE=1 became CORPUS_SOURCE=active-required: a leftover old setting must not silently turn the guard off. */
-function rejectRemovedNames(env: NodeJS.ProcessEnv): void {
-  const old = env['CORPUS_REQUIRE_ACTIVE'];
-  if (old !== undefined && old !== '') {
-    throw new Error('CORPUS_REQUIRE_ACTIVE was removed: set CORPUS_SOURCE=active-required instead and delete CORPUS_REQUIRE_ACTIVE');
-  }
+async function loadDir(dir: string, where: string): Promise<SiteContent> {
+  return docsToContent(await parseCorpusDir(dir), null, where);
+}
+
+const noticed = new Set<string>();
+
+/** Once per process: the dev server loads the content on every request. */
+function warnOnce(message: string): void {
+  if (noticed.has(message)) return;
+  noticed.add(message);
+  console.warn(`[site content] ${message}`);
 }
 
 /**
- * The content of the page, chosen by CORPUS_SOURCE (empty or unset = `active`, or `active-required` on CI and Vercel):
- *  - `example`: the committed fictional corpus, data/example/corpus (CI, e2e, local work);
- *  - `active`: the active corpus version; without a database URL or a version it builds the fallback page with a warning;
- *  - `active-required`: like `active`, but the build FAILS in those two cases (production, once the first corpus is released).
+ * The content of the page, chosen by where the build runs: a deploy build reads the active corpus from the database;
+ * every other build reads data/personal/corpus, else the committed fictional data/example/corpus.
  */
-export async function loadSiteContent(
-  explicitSource?: string,
-  deps: LoadDeps = {},
-): Promise<SiteContent> {
-  const env = deps.env ?? process.env;
-  rejectRemovedNames(env);
-  const source = sourceOf(explicitSource, env);
-  const warn = deps.warn ?? ((message: string) => console.warn(`[site content] ${message}`));
-  if (source === 'fixtures') throw new Error("CORPUS_SOURCE=fixtures was renamed: use CORPUS_SOURCE=example");
-  if (source === 'example') {
-    if (onPlatform(env)) throw new Error('CORPUS_SOURCE=example is refused on CI and Vercel (it would publish the example person): use CORPUS_SOURCE=active-required');
-    const dir = deps.exampleDir ?? corpusDir(layout(repoRoot()).example);
-    return docsToContent(await parseCorpusDir(dir), null, 'the example corpus');
+export async function loadSiteContent(options: LoadOptions = {}): Promise<SiteContent> {
+  const env = options.env ?? process.env;
+  const deploy = isDeployBuild(env);
+  if (deploy) {
+    if (options.example) throw new Error('the example corpus is refused on a deploy build (it would publish the example person)');
+    return loadFromActive(options, env);
   }
-  if (source !== 'active' && source !== 'active-required') {
-    throw new Error(`unknown CORPUS_SOURCE '${source}' (use 'example', 'active' or 'active-required')`);
+  const exampleDir = () => options.exampleDir ?? corpusDir(layout(repoRoot()).example);
+  if (options.example) return loadDir(exampleDir(), 'the example corpus');
+
+  const warn = options.warn ?? warnOnce;
+  const personal = options.personalDir ?? corpusDir(layout(repoRoot()).personal);
+  if (existsSync(personal)) {
+    warn('using data/personal/corpus');
+    return loadDir(personal, 'data/personal/corpus');
   }
-  return loadFromActive(deps, env, warn, source === 'active-required');
+  warn('using the example corpus (data/personal/corpus not found)');
+  return loadDir(exampleDir(), 'the example corpus');
 }
 
-const once = new Map<string, Promise<SiteContent>>();
+const once = new Map<boolean, Promise<SiteContent>>();
 
 /**
- * `loadSiteContent`, but at most once per source in this process: React Router prerenders `/` and its `.data` file
- * separately, and both must come from one query (one corpus version).
+ * `loadSiteContent`, but at most once in this process: React Router prerenders `/` and its `.data` file separately,
+ * and both must come from one query (one corpus version).
  */
-export function loadSiteContentOnce(explicitSource?: string, deps: LoadDeps = {}): Promise<SiteContent> {
-  const key = sourceOf(explicitSource, deps.env ?? process.env);
+export function loadSiteContentOnce(options: LoadOptions = {}): Promise<SiteContent> {
+  const key = options.example === true;
   let pending = once.get(key);
   if (pending === undefined) {
-    pending = loadSiteContent(key, deps);
+    pending = loadSiteContent(options);
     once.set(key, pending);
   }
   return pending;

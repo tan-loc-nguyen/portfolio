@@ -15,8 +15,10 @@ import { Skills } from '../sections/Skills';
 
 // Build-time (D21, D22): runs once while React Router prerenders `/`; nothing of it ships to the browser.
 export async function loader() {
+  // e2e and game scripts build with `--mode example-corpus`, so they never depend on data/personal (a mode `example` would load .env.example).
+  const options = { example: import.meta.env.MODE === 'example-corpus' };
   // Once per build; in dev every request re-reads, so edited content shows up.
-  const content = await (import.meta.env.DEV ? loadSiteContent() : loadSiteContentOnce());
+  const content = await (import.meta.env.DEV ? loadSiteContent(options) : loadSiteContentOnce(options));
   return { content, siteUrl: resolveSiteUrl(), year: new Date().getFullYear() };
 }
 

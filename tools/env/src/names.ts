@@ -16,7 +16,8 @@ export const TOOLING_ONLY = [
 export const REMOVED_NAMES: readonly (readonly [string, string])[] = [
   ['VITE_CHAT_ENDPOINT', 'use SUPABASE_URL (the chat base is derived: <SUPABASE_URL>/functions/v1)'],
   ['CHAT_DEV_PROXY_TARGET', 'use SUPABASE_URL (the local API origin: `vite dev` proxies /functions/v1 to it)'],
-  ['CORPUS_REQUIRE_ACTIVE', 'use CORPUS_SOURCE=active-required'],
+  ['CORPUS_REQUIRE_ACTIVE', 'removed: the build picks the corpus from where it runs'],
+  ['CORPUS_SOURCE', 'removed: the build picks the corpus from where it runs'],
   ['ANTHROPIC_BASE_URL', 'delete it: only the test harness sets it (it redirects the paid key)'],
   ['SUPABASE_INTEGRATION', 'delete it: `pnpm test:integration` sets it itself'],
   ['CORPUS_READER_DATABASE_URL', 'use SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (they read the active corpus)'],
