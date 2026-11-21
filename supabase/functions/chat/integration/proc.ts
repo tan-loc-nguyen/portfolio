@@ -26,6 +26,11 @@ export const inFlight = new Set<ChildProcess>();
 
 export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
+  // Windows has no process groups, so only the child itself can be signalled
+  if (process.platform === 'win32') {
+    child.kill(signal);
+    return;
+  }
   try {
     process.kill(-child.pid, signal);
   } catch {
@@ -43,7 +48,8 @@ export function killInFlight(): void {
  */
 export function runCommand(command: string, args: string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: o.cwd, env: o.env ?? scrubbedEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // detached is what makes the process group; on Windows it would open a console window instead
+    const child = spawn(command, args, { cwd: o.cwd, env: o.env ?? scrubbedEnv(), detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
     inFlight.add(child);
     let stdout = '';
     let stderr = '';

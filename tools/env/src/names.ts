@@ -7,7 +7,7 @@ export const PLATFORM_PROVIDED = [
 
 /** Test and build-mode knobs, never in .env.local. */
 export const TOOLING_ONLY = [
-  'UI_SHOWCASE', 'INTEGRATION_FAKE_HOST', 'GAME_SHOT_DIR', 'CHAT_SHOT_DIR', 'UI_SHOT_DIR',
+  'UI_SHOWCASE', 'GAME_SHOT_DIR', 'CHAT_SHOT_DIR', 'UI_SHOT_DIR',
   'API_URL', 'SERVICE_ROLE_KEY', // `supabase status --env` output
   'ANTHROPIC_BASE_URL', // only tests set it
 ] as const;

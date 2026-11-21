@@ -1,4 +1,4 @@
-// TEST ONLY (Task 6.4): the chat function end to end. Real HTTP to `supabase functions serve chat` on the local native stack,
+// TEST ONLY (Task 6.4): the chat function end to end. Real HTTP to `supabase functions serve chat` on the local Docker stack,
 // the real SDK, the real PostgREST and SQL functions; only Anthropic is replaced (fakeAnthropic.ts replays recorded streams).
 // SKIPPED unless SUPABASE_INTEGRATION is set (`pnpm test:integration` sets it). See ./README.md.
 import { randomUUID } from 'node:crypto';

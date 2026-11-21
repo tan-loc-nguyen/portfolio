@@ -3,11 +3,12 @@
 # Rounds 1-2: parallel reservations never exceed the cap. Rounds 3/3b: a held month lock proves the
 # lock serialises, and is taken before the sum is read (rounds 1-2 alone did not show the race).
 # Local stack only (refuses other hosts): pnpm db:start && pnpm db:reset && pnpm db:test:concurrency
+# Contributor-only, bash: macOS, Linux or WSL.
 # Cleans up the ledger entries it created on exit, including on failure or kill.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 
-STATUS_JSON="$(pnpm --silent exec supabase status --env --output-format json 2>/dev/null)"
+STATUS_JSON="$(pnpm --silent exec supabase status --output-format json 2>/dev/null)"
 json() { node -e 'const o=JSON.parse(process.argv[1]);console.log(o[process.argv[2]]??"")' "$STATUS_JSON" "$1"; }
 REST_URL="$(json REST_URL)"
 KEY="$(json SERVICE_ROLE_KEY)"

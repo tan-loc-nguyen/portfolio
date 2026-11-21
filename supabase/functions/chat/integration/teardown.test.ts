@@ -15,6 +15,7 @@ function fakes(rig: Partial<Rig> = {}, failing: string[] = []) {
     killInFlight: () => step('killInFlight'),
     killServe: async () => step('killServe'),
     removeDir: () => step('removeDir'),
+    removeContainers: async (names) => step(`removeContainers ${names.join(',')}`),
     stopStack: async () => step('stopStack'),
   };
   return { calls, rig: full, ops };
@@ -53,6 +54,12 @@ describe('createTeardown', () => {
     const { calls, rig, ops } = fakes({ startedStack: true }, ['killServe', 'removeDir']);
     await expect(createTeardown(rig, ops)()).resolves.toBeUndefined();
     expect(calls).toEqual(['killInFlight', 'killServe', 'fake.close', 'removeDir', 'stopStack']);
+  });
+
+  it('removes the bridge containers first (one shares the function\'s network), also when only their names exist', async () => {
+    const own = fakes({ startedStack: true, bridges: ['a', 'b'] });
+    await createTeardown(own.rig, own.ops)();
+    expect(own.calls).toEqual(['killInFlight', 'removeContainers a,b', 'killServe', 'fake.close', 'removeDir', 'stopStack']);
   });
 
   it('sees resources that are added to the rig after it was created', async () => {

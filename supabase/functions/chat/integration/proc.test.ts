@@ -1,6 +1,6 @@
 // Unit tests for the harness's child-process helpers (no Supabase needed; runs in plain `pnpm test`).
-import { afterEach, describe, expect, it } from 'vitest';
-import { inFlight, runCommand, scrubbedEnv } from './proc.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inFlight, killGroup, runCommand, scrubbedEnv } from './proc.ts';
 
 const LEAKY = {
   SUPABASE_ACCESS_TOKEN: 'sbp_x',
@@ -25,6 +25,27 @@ describe('scrubbedEnv', () => {
 
   it('skips undefined values', () => {
     expect(scrubbedEnv({ A: undefined, B: 'b' })).toEqual({ B: 'b' });
+  });
+});
+
+describe('killGroup', () => {
+  const platform = process.platform;
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platform });
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['win32', 'the child itself (Windows has no process groups)', 1, 0],
+    ['linux', 'the whole group', 0, 1],
+  ])('on %s kills %s', (os, _what, direct, group) => {
+    Object.defineProperty(process, 'platform', { value: os });
+    const processKill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const kill = vi.fn();
+    killGroup({ pid: 4242, kill } as never, 'SIGKILL');
+    expect(kill).toHaveBeenCalledTimes(direct);
+    expect(processKill).toHaveBeenCalledTimes(group);
+    if (group > 0) expect(processKill).toHaveBeenCalledWith(-4242, 'SIGKILL');
   });
 });
 

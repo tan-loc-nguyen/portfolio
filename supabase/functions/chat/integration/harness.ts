@@ -1,19 +1,21 @@
 // TEST ONLY (Task 6.4): starts everything the chat integration suite and `pnpm record:sse` need, and always tears it down.
 //
-//   local Supabase (native stack) -> db reset -> fixture corpus seeded + activated -> fake Anthropic on a free port ->
-//   temp env file (os.tmpdir, mode 0600, outside the repo) -> `supabase functions serve chat --env-file <it>` -> ready.
+//   local Supabase (Docker) -> db reset -> fixture corpus seeded + activated -> fake Anthropic on a free port ->
+//   temp env file (os.tmpdir, mode 0600, outside the repo) -> `supabase functions serve chat --env-file <it>` ->
+//   two bridge containers (bridge.ts) -> ready.
 //
 // Plain Node, no workspace imports (runs under Vitest and under `node --import tsx`). Secrets (the local service key, the
 // random salt, the fake API key) live in memory and in the 0600 temp file only: never printed, never in an error message.
 // Every child process gets a scrubbed environment (proc.ts) and a timeout. Resources are recorded in a `Rig` the moment they
 // exist, so `stopActiveHarness()` (afterAll), SIGINT/SIGTERM and a failed start all clean up exactly what is there.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dockerNames, functionBridgeArgs, hostRoute, modelBridgeArgs, publishedUrl } from './bridge.ts';
 import { startFakeAnthropic } from './fakeAnthropic.ts';
 import type { FakeAnthropic } from './fakeAnthropic.ts';
 import { killGroup as killGroupNow, killInFlight, runCommand, scrubbedEnv } from './proc.ts';
@@ -29,10 +31,10 @@ const WORKDIR = ['--workdir', REPO_ROOT];
 // The CLI's default output format depends on the environment (agent shell: JSON, terminal: table), so ask for JSON explicitly.
 const JSON_OUT = ['--output-format', 'json'];
 
-/** Per-command timeouts (ms). `db:start` may download the native binaries on a first run. */
+/** Per-command timeouts (ms). `db:start` and `functions serve` pull their Docker images on a first run. */
 const TIMEOUTS = { command: 180_000, stackStart: 600_000, query: 60_000, status: 30_000 } as const;
 /** The longest a whole `startHarness` can take (every step at its limit, plus the readiness wait). Hook timeouts must cover it. */
-export const WORST_CASE_START_MS = TIMEOUTS.status * 2 + TIMEOUTS.stackStart + TIMEOUTS.command + 120_000 + 150_000;
+export const WORST_CASE_START_MS = TIMEOUTS.status * 2 + TIMEOUTS.stackStart + TIMEOUTS.command + 120_000 + 2 * 150_000; // two readiness waits
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -49,6 +51,18 @@ export async function waitFor<T>(what: string, check: () => Promise<T | false | 
 
 // ---------------------------------------------------------------------------------------------------------- processes
 const run = (command: string, args: string[], timeoutMs: number = TIMEOUTS.command) => runCommand(command, args, { cwd: REPO_ROOT, timeoutMs });
+
+async function docker(args: string[]): Promise<string> {
+  const result = await run('docker', args, TIMEOUTS.command);
+  if (result.code !== 0) throw new Error(`docker ${args[0]} failed (exit ${result.code}): ${scrub(result.stderr).slice(-400)}`);
+  return result.stdout;
+}
+
+function projectDockerNames() {
+  const projectId = /^project_id *= *"([\w-]+)"/m.exec(readFileSync(join(REPO_ROOT, 'supabase/config.toml'), 'utf8'))?.[1];
+  if (projectId === undefined) throw new Error('supabase/config.toml has no project_id');
+  return dockerNames(projectId);
+}
 
 /** Local keys and JWTs look like this; anything echoed from a child process goes through here first. */
 function scrub(text: string): string {
@@ -85,7 +99,7 @@ export async function sql<T = Record<string, unknown>>(query: string): Promise<T
 export type Harness = {
   /** `http://127.0.0.1:<port>`: the local Supabase API. */
   apiUrl: string;
-  /** `<apiUrl>/functions/v1/chat` */
+  /** The served function, reached past Kong (bridge.ts). */
   functionUrl: string;
   fake: FakeAnthropic;
   versionId: string;
@@ -93,24 +107,26 @@ export type Harness = {
   stop(): Promise<void>;
 };
 
+const stackStatus = () => run(SUPABASE_BIN, ['status', ...JSON_OUT, ...WORKDIR], TIMEOUTS.status);
+
 export async function stackRunning(): Promise<boolean> {
-  const result = await run(SUPABASE_BIN, ['status', ...JSON_OUT, ...WORKDIR], TIMEOUTS.status);
+  // exit 1 when the stack's containers are not there
+  const result = await stackStatus();
   if (result.code !== 0) return false;
   try {
-    const status = jsonFrom(result.stdout);
-    return status['owner'] === 'reachable' && status['lifecycle'] === 'running';
+    return typeof jsonFrom(result.stdout)['API_URL'] === 'string';
   } catch {
     return false;
   }
 }
 
 export async function stackEnv(): Promise<{ apiUrl: string; serviceKey: string }> {
-  const result = await run(SUPABASE_BIN, ['status', '--env', ...JSON_OUT, ...WORKDIR], TIMEOUTS.status);
-  if (result.code !== 0) throw new Error('supabase status --env failed: is the local stack running?');
+  const result = await stackStatus();
+  if (result.code !== 0) throw new Error('supabase status failed: is the local stack running?');
   const env = jsonFrom(result.stdout);
   const apiUrl = env['API_URL'];
   const serviceKey = env['SERVICE_ROLE_KEY'];
-  if (typeof apiUrl !== 'string' || typeof serviceKey !== 'string') throw new Error('supabase status --env did not report API_URL and SERVICE_ROLE_KEY');
+  if (typeof apiUrl !== 'string' || typeof serviceKey !== 'string') throw new Error('supabase status did not report API_URL and SERVICE_ROLE_KEY');
   return { apiUrl, serviceKey };
 }
 
@@ -127,8 +143,6 @@ async function killServe(child: ChildProcess): Promise<void> {
 }
 
 type StartOptions = {
-  /** Host the fake Anthropic binds to and the function is told to call. Default 127.0.0.1 (the only kind the function accepts). */
-  fakeHost?: string;
   /** Seconds to wait for the function to answer. Default 150 (the first start downloads/compiles). */
   readyTimeoutSec?: number;
   log?: (line: string) => void;
@@ -146,7 +160,7 @@ export async function stopActiveHarness(): Promise<void> {
 export async function startHarness(options: StartOptions = {}): Promise<Harness> {
   if (activeTeardown !== undefined) throw new Error('a harness is already running in this process');
   const log = options.log ?? (() => undefined);
-  const fakeHost = options.fakeHost ?? process.env['INTEGRATION_FAKE_HOST'] ?? '127.0.0.1';
+  const names = projectDockerNames();
   const rig: Rig = { startedStack: false, cancelled: false };
   const output: string[] = [];
 
@@ -154,6 +168,7 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     killInFlight,
     killServe: (serve) => killServe(serve as ChildProcess),
     removeDir: (dir) => rmSync(dir, { recursive: true, force: true }),
+    removeContainers: async (containers) => void (await run('docker', ['rm', '--force', ...containers])),
     stopStack: async () => {
       log('resetting and stopping the local stack (this run started it)');
       await run('pnpm', ['--silent', 'db:reset', ...WORKDIR]).catch(() => undefined);
@@ -165,6 +180,7 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
   // Last resort (a normal exit with something still alive): synchronous only.
   const onExit = () => {
     killInFlight();
+    if (rig.bridges !== undefined) spawnSync('docker', ['rm', '--force', ...rig.bridges], { stdio: 'ignore', timeout: 10_000 });
     if (rig.serve?.pid !== undefined) killGroupNow(rig.serve as ChildProcess, 'SIGKILL');
     if (rig.envDir !== undefined) rmSync(rig.envDir, { recursive: true, force: true });
   };
@@ -205,7 +221,8 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     live();
 
     // 3. Fake Anthropic + the function's env file (os.tmpdir, 0600, never inside the repo).
-    const fake = await startFakeAnthropic({ host: fakeHost });
+    const route = hostRoute(process.platform, await docker(['network', 'inspect', '--format', '{{(index .IPAM.Config 0).Gateway}}', names.network]));
+    const fake = await startFakeAnthropic({ host: route.bind });
     rig.fake = fake;
     live();
     const envDir = mkdtempSync(join(tmpdir(), 'chat-it-'));
@@ -216,7 +233,8 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
       `IP_HASH_SALT=${randomBytes(24).toString('hex')}`,
       `ALLOWED_ORIGINS=${ALLOWED_ORIGIN}`,
       'ANTHROPIC_API_KEY=sk-ant-fake',
-      `ANTHROPIC_BASE_URL=${fake.baseUrl}`,
+      // the function container's own loopback, which the model bridge forwards to the fake
+      `ANTHROPIC_BASE_URL=http://127.0.0.1:${fake.port}`,
     ];
     writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
     chmodSync(envFile, 0o600);
@@ -239,12 +257,27 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     let serveExit: number | null | undefined;
     serve.once('exit', (code) => (serveExit = code));
 
-    const functionUrl = `${apiUrl}/functions/v1/chat`;
+    const alive = () => {
+      live();
+      if (serveExit !== undefined) throw new Error(`functions serve exited early (code ${serveExit})`);
+    };
+    const readyTimeoutMs = (options.readyTimeoutSec ?? 150) * 1000;
+
+    // 5. The bridges. The CLI prints this once its container is up (a leftover from a killed run is replaced by then).
+    await waitFor('functions serve to start its container', () => (alive(), output.some((line) => line.includes('Serving functions on'))), readyTimeoutMs, 200);
+    await run('docker', ['rm', '--force', names.modelBridge, names.functionBridge]); // leftovers of a killed run
+    live();
+    const image = (await docker(['inspect', '--format', '{{.Config.Image}}', names.gateway])).trim();
+    rig.bridges = [names.modelBridge, names.functionBridge]; // before the commands: a half-started bridge must still be removed
+    await docker(modelBridgeArgs(names, { image, port: fake.port, host: route.target }));
+    live();
+    await docker(functionBridgeArgs(names, { image }));
+    const functionUrl = publishedUrl(await docker(['port', names.functionBridge, '9000']));
+
     await waitFor(
       'the chat function to answer',
       async () => {
-        live();
-        if (serveExit !== undefined) throw new Error(`functions serve exited early (code ${serveExit})`);
+        alive();
         try {
           const response = await fetch(functionUrl, {
             method: 'POST',
@@ -257,7 +290,7 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
           return false;
         }
       },
-      (options.readyTimeoutSec ?? 150) * 1000,
+      readyTimeoutMs,
       500,
     );
     log('ready');

@@ -1,0 +1,2 @@
+# LF on every OS: Git for Windows converts to CRLF by default, and the icon sprite, SSE fixtures and content are compared byte for byte.
+* text=auto eol=lf

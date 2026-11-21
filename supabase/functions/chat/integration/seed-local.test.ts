@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const runCommand = vi.hoisted(() => vi.fn());
 vi.mock('./proc.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('./proc.ts')>()), runCommand }));
 
-import { alreadySeededId, isStackRunning, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedNote } from './seed-local.ts';
+import { alreadySeededId, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedNote } from './seed-local.ts';
 import { NonLocalDatabaseError, assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
 describe('parseStackEnv', () => {
@@ -31,26 +31,26 @@ describe('parseStackEnv', () => {
   });
 });
 
-describe('isStackRunning', () => {
-  it('needs a reachable owner and a running lifecycle', () => {
-    expect(isStackRunning('{"owner":"reachable","lifecycle":"running"}')).toBe(true);
-    expect(isStackRunning('{"owner":"reachable","lifecycle":"stopped"}')).toBe(false);
-    expect(isStackRunning('{"owner":"unreachable","lifecycle":"running"}')).toBe(false);
-    expect(isStackRunning('not json')).toBe(false);
-  });
-});
-
 describe('readLocalStack', () => {
-  const statusJson = JSON.stringify({ owner: 'reachable', lifecycle: 'running' });
-  const envJson = JSON.stringify({ API_URL: 'http://127.0.0.1:1', SERVICE_ROLE_KEY: 'k' });
+  const statusJson = JSON.stringify({ linked_project: null, API_URL: 'http://127.0.0.1:1', SERVICE_ROLE_KEY: 'k', message: '' });
   afterEach(() => runCommand.mockReset());
 
-  it('asks for JSON explicitly on both status calls', async () => {
-    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' }).mockResolvedValueOnce({ code: 0, stdout: envJson, stderr: '' });
+  it('asks the Docker CLI once, for JSON', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' });
     await expect(readLocalStack()).resolves.toEqual({ apiUrl: 'http://127.0.0.1:1', serviceKey: 'k' });
-    const calls = runCommand.mock.calls as Array<[string, string[]]>;
-    expect(calls[0]![1]).toEqual(expect.arrayContaining(['status', '--output-format', 'json']));
-    expect(calls[1]![1]).toEqual(expect.arrayContaining(['status', '--env', '--output-format', 'json']));
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    const [, args] = runCommand.mock.calls[0] as [string, string[]];
+    expect(args).toEqual(expect.arrayContaining(['status', '--output-format', 'json']));
+    expect(args).not.toContain('--env');
+  });
+
+  // the forker's chat preview seeds through this: Windows cannot spawn node_modules/.bin/supabase.cmd without a shell
+  it('runs the CLI\'s JS entry with node, never the .bin shim', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' });
+    await readLocalStack();
+    const [command, args] = runCommand.mock.calls[0] as [string, string[]];
+    expect(command).toBe(process.execPath);
+    expect(args[0]).toMatch(/node_modules[/\\]supabase[/\\]dist[/\\]supabase\.js$/);
   });
 
   it('reports a pretty table as non-JSON, not as a stopped stack', async () => {
@@ -58,15 +58,13 @@ describe('readLocalStack', () => {
     await expect(readLocalStack()).rejects.toThrow('did not return JSON');
   });
 
-  it('reports KEY=value output from `status --env` as non-JSON', async () => {
-    runCommand.mockResolvedValueOnce({ code: 0, stdout: statusJson, stderr: '' }).mockResolvedValueOnce({ code: 0, stdout: 'API_URL="http://127.0.0.1:1"', stderr: '' });
+  it('reports KEY=value output as non-JSON', async () => {
+    runCommand.mockResolvedValueOnce({ code: 0, stdout: 'API_URL="http://127.0.0.1:1"', stderr: '' });
     await expect(readLocalStack()).rejects.toThrow('did not return JSON');
   });
 
-  it('says to run pnpm db:start when the stack is stopped or the command fails', async () => {
-    runCommand.mockResolvedValueOnce({ code: 0, stdout: '{"owner":"reachable","lifecycle":"stopped"}', stderr: '' });
-    await expect(readLocalStack()).rejects.toThrow('pnpm db:start');
-    runCommand.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'failed' });
+  it('says to run pnpm db:start when the stack is stopped (the command fails)', async () => {
+    runCommand.mockResolvedValueOnce({ code: 1, stdout: '{"_tag":"Error"}', stderr: '' });
     await expect(readLocalStack()).rejects.toThrow('pnpm db:start');
   });
 });

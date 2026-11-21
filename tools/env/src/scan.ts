@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'build', 'build-showcase', 'dist', 'docs', '.superpowers', '.playwright-mcp', 'test-results',
@@ -14,9 +14,9 @@ export function sourceFiles(root: string): string[] {
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      const rel = relative(root, path);
+      const rel = relative(root, path).split(sep).join('/');
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || rel === join('tools', 'env')) continue;
+        if (SKIP_DIRS.has(entry.name) || rel === 'tools/env') continue;
         walk(path);
       } else if (entry.isFile() && CODE.test(entry.name) && !TESTS.test(entry.name)) {
         out.push(rel);

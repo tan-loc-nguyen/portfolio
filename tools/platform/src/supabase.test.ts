@@ -52,18 +52,19 @@ describe('supabase', () => {
   });
 
   it('localStatus returns the loopback URL and key, or null when the stack is not running', async () => {
-    const args = ['status', '--env', ...json];
+    const args = ['status', ...json];
+    // the Docker CLI's replies: the variables (with others beside them), or exit 1 when its containers are gone
     const run = fakeRunner([
-      { tool: 'supabase', args, stdout: `{"API_URL":"http://127.0.0.1:54321","SERVICE_ROLE_KEY":"${KEY}"}` },
-      { tool: 'supabase', args, stdout: '{"_tag":"Error"}', code: 1 },
+      { tool: 'supabase', args, stdout: `{"linked_project":null,"API_URL":"http://127.0.0.1:55321","SERVICE_ROLE_KEY":"${KEY}","message":""}` },
+      { tool: 'supabase', args, stdout: '{"linked_project":null,"_tag":"Error","error":{"code":"StatusDbInspectError"}}', code: 1 },
     ]);
     const supabase = createSupabase({ run });
-    expect(await supabase.localStatus()).toEqual({ url: 'http://127.0.0.1:54321', serviceRoleKey: KEY });
+    expect(await supabase.localStatus()).toEqual({ url: 'http://127.0.0.1:55321', serviceRoleKey: KEY });
     expect(await supabase.localStatus()).toBeNull();
   });
 
   it('localStatus refuses a URL that is not loopback', async () => {
-    const run = fakeRunner([{ tool: 'supabase', args: ['status', '--env', ...json], stdout: `{"API_URL":"https://abc.supabase.co","SERVICE_ROLE_KEY":"${KEY}"}` }]);
+    const run = fakeRunner([{ tool: 'supabase', args: ['status', ...json], stdout: `{"API_URL":"https://abc.supabase.co","SERVICE_ROLE_KEY":"${KEY}"}` }]);
     await expect(createSupabase({ run }).localStatus()).rejects.toThrow(/not a loopback/);
   });
 

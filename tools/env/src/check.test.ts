@@ -3,7 +3,7 @@ import { parseEnv } from 'node:util';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkLocal, checkTemplate, listKeys, liveLookingSecretLines, runCheck } from './check.ts';
-import { fakeRepo, template } from './testkit.ts';
+import { canSymlink, fakeRepo, template } from './testkit.ts';
 
 const VARS = '# A_VAR=\n# B_VAR=\n';
 const repo = (files: Record<string, string> = {}) =>
@@ -114,7 +114,7 @@ describe('checkLocal (names only, never values)', () => {
     expect(warnings.join('\n')).toContain('apps/web/.env.example still exists');
   });
 
-  it('also warns about a dangling symlink at those paths', () => {
+  it.skipIf(!canSymlink)('also warns about a dangling symlink at those paths', () => {
     const root = repo();
     mkdirSync(join(root, 'apps/web'), { recursive: true });
     symlinkSync('/nonexistent-target', join(root, 'apps/web/.env.local'));

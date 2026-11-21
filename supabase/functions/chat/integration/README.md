@@ -1,6 +1,6 @@
 # Chat function integration suite (TEST ONLY)
 
-Real HTTP to `supabase functions serve chat` on the **local native stack**, the real SDK, PostgREST and SQL functions. Only
+Real HTTP to `supabase functions serve chat` on the **local Docker stack**, the real SDK, PostgREST and SQL functions. Only
 Anthropic is faked: `fakeAnthropic.ts` replays the recorded streams in `packages/shared/src/chat/__fixtures__` (and a few
 synthetic ones: text only, cut, 529, slow start, stall) and records every request body it receives.
 
@@ -11,7 +11,7 @@ in config.toml are added, and there are none). Do not import from here in functi
 ## Run
 
 ```
-pnpm test:integration   # SUPABASE_INTEGRATION=1, only integration.test.ts; plain `pnpm test` skips it
+pnpm test:integration   # only integration.test.ts; vitest.integration.config.ts opts in, so plain `pnpm test` skips it
 pnpm record:sse         # rewrites apps/web/e2e/fixtures/{cited-answer,handoff,session-limit}.sse (deterministic or it fails)
 ```
 
@@ -19,24 +19,29 @@ Both: `pnpm db:start` if the stack is not running, **`pnpm db:reset` (the local 
 corpus (`seed.ts`: the corpus tools' import, in process, + the real `record_eval_skip` with the DB-computed hash (no fake report) + the real
 `activate_corpus_version`; refuses any URL that is not loopback), start the fake on a free port, write
 `os.tmpdir()/chat-it-*/chat.env` (mode 0600: random `IP_HASH_SALT`, `ALLOWED_ORIGINS`, a fake API key, `ANTHROPIC_BASE_URL`),
-serve the function with it and poll until it answers. Teardown always kills the function, closes the fake and deletes the env
+serve the function with it, start the two bridges (below) and poll until it answers. Teardown always kills the function, closes the fake and deletes the env
 file; if the run started the stack it also resets and stops it (a stack that was already running is left running).
 
-## Environment
+## The two bridges (`bridge.ts`)
 
-- `INTEGRATION_FAKE_HOST` (default `127.0.0.1`): the host the fake binds to and the function is told to call. The function only
-  accepts a loopback `ANTHROPIC_BASE_URL` (env.ts); do not weaken that.
-- Secrets (the local service key) are read with `supabase status --env` and never printed; failures are scrubbed.
+With the Docker CLI the function runs in a container behind the Kong gateway. Two containers from the Kong image the stack
+already has, each running a few lines of Perl that forward TCP, make the suite see the function as it is:
 
-## CI (Task 10.1)
+- **model:** shares the function container's network and listens on its `127.0.0.1:<port>`, which forwards to the fake on
+  the host. `ANTHROPIC_BASE_URL` stays loopback, the only kind `env.ts` accepts; do not weaken that.
+- **function:** a free loopback port on the host, forwarded to the edge runtime itself. Kong's `cors` plugin would replace
+  the function's CORS headers with `*` (the hosted gateway does not), so the suite goes past it.
 
-Use the native runtime (`pnpm db:start` is `--runtime native`) so the fake server is on the runner's loopback and nothing needs
-`host.docker.internal`; the loopback-only `ANTHROPIC_BASE_URL` guard in env.ts stays as it is. **Native on `ubuntu-latest` is
-not proven yet** (this suite has only run on macOS/arm64): try it first, and if it does not work serve the function with host
-networking instead of weakening the guard. Needs: Node 26, `pnpm install` (brings the pinned `supabase` CLI), **Deno** (for
-`pnpm deno:check`, a separate step), network for the first `db:start`, and a job timeout of 15 to 20 minutes (the suite is
-~90 s warm; the first start downloads the native binaries). Cache `~/.supabase` between runs. The harness's own limits: 10 min for
-`db:start`, 3 min for other commands, 2.5 min for the function to answer.
+Docker Desktop forwards `host.docker.internal` to the host's loopback. Linux does not, so there the fake binds to the stack
+network's gateway address (the host, as containers see it). Docker Desktop inside WSL is not covered.
+
+Secrets (the local service key) are read with `supabase status` and never printed; failures are scrubbed.
+
+## CI
+
+The `database` job runs on `ubuntu-latest`, which has Docker. It needs Node 26 and `pnpm install` (brings the pinned
+`supabase` CLI), network for the image pulls, and a job timeout of 15 to 20 minutes (the suite is ~80 s warm). The
+harness's own limits: 10 min for `db:start`, 3 min for other commands, 2.5 min for the function to answer.
 
 ## Teardown
 

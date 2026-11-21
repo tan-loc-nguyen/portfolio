@@ -51,3 +51,21 @@ describe('the corpus script', () => {
     expect(scripts['corpus']).toBe('node --import tsx tools/corpus/src/cli.ts');
   });
 });
+
+describe('ci.yml', () => {
+  type Job = { 'runs-on': string; env?: Record<string, string>; steps: Array<{ run?: string; uses?: string }> };
+  const { jobs } = parse(readFileSync(new URL('ci.yml', workflows), 'utf8')) as { jobs: Record<string, Job> };
+  const commands = (job: Job | undefined) => (job?.steps ?? []).flatMap((s) => (s.run === undefined ? [] : [s.run]));
+
+  it('runs pnpm test on Windows, with the same setup as the other jobs', () => {
+    expect(jobs['windows']?.['runs-on']).toBe('windows-latest');
+    expect(commands(jobs['windows'])).toEqual(['pnpm test']);
+    expect(jobs['windows']?.steps.map((s) => s.uses)).toContain('./.github/actions/setup');
+    expect(jobs['windows']?.env).toEqual(jobs['checks']?.env);
+  });
+
+  it('checks the database on Linux, where the runner has Docker', () => {
+    expect(jobs['database']?.['runs-on']).toBe('ubuntu-latest');
+    expect(commands(jobs['database'])).toEqual(['pnpm db:start', 'pnpm db:reset', 'pnpm db:test', 'pnpm test:integration']);
+  });
+});

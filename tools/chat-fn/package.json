@@ -12,7 +12,7 @@
     "precheck:deno": "node --import tsx ../../tools/content/src/cli.ts build",
     "check:deno": "deno check --no-lock --config ../../supabase/functions/chat/deno.json ../../supabase/functions/chat/handler.ts ../../supabase/functions/chat/request.ts ../../supabase/functions/chat/sse.ts ../../supabase/functions/chat/spend.ts ../../supabase/functions/chat/turn.ts ../../supabase/functions/chat/util.ts ../../supabase/functions/chat/env.ts ../../supabase/functions/chat/deps.ts ../../supabase/functions/chat/app.ts ../../supabase/functions/chat/index.ts",
     "pretest:integration": "node --import tsx ../../tools/content/src/cli.ts build",
-    "test:integration": "SUPABASE_INTEGRATION=1 vitest run integration/integration.test.ts --testTimeout=90000 --hookTimeout=1500000"
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.8.0",

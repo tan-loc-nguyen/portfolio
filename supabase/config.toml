@@ -7,6 +7,8 @@ project_id = "portfolio"
 
 [api]
 enabled = true
+# This project's own ports (553xx): on the CLI defaults another local stack can answer instead, and db commands then hit its database.
+port = 55321
 # Schemas to expose in your API. Tables, views and stored procedures in this schema will get API
 # endpoints. `public` and `graphql_public` schemas are included by default.
 schemas = ["public", "graphql_public"]
@@ -29,6 +31,8 @@ enabled = false
 # key_path = "../certs/my-key.pem"
 
 [db]
+port = 55322
+shadow_port = 55320
 # Maximum amount of time to wait for health check when starting the local database.
 health_timeout = "2m"
 # The database major version to use. This has to be the same as your remote database's. Run `SHOW
@@ -39,6 +43,7 @@ orioledb_version = ""
 
 [db.pooler]
 enabled = false
+port = 55329
 # Specifies when a server connection can be reused by other clients.
 # Configure one of the supported pooler modes: `transaction`, `session`.
 pool_mode = "transaction"
@@ -89,6 +94,7 @@ enabled = true
 
 [studio]
 enabled = true
+port = 55323
 # External URL of the API server that frontend connects to.
 api_url = "http://127.0.0.1"
 # OpenAI API Key to use for Supabase AI in the Supabase Studio.
@@ -98,6 +104,7 @@ api_url = "http://127.0.0.1"
 # are monitored, and you can view the emails that would have been sent from the web interface.
 [local_smtp]
 enabled = true
+port = 55324
 # Uncomment to expose additional ports for testing user applications that send emails.
 # smtp_port = 54325
 # pop3_port = 54326
@@ -376,6 +383,7 @@ allow_dynamic_registration = false
 
 [edge_runtime]
 enabled = true
+inspector_port = 55328
 # Supported request policies: `oneshot`, `per_worker`.
 # `per_worker` (default) — enables hot reload during local development.
 # `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
@@ -397,13 +405,12 @@ verify_jwt = false
 
 [analytics]
 enabled = true
+port = 55327
 # Configure one of the supported backends: `postgres`, `bigquery`.
 backend = "postgres"
 
 # Experimental features may be deprecated any time
 [experimental]
-# Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.
-stack = true
 # Configures S3 bucket URL, eg. <bucket_name>.s3-<region>.amazonaws.com
 # s3_host = "env(S3_HOST)"
 # Configures S3 bucket region, eg. us-east-1

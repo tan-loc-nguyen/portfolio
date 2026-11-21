@@ -118,7 +118,7 @@ UI_SHOWCASE=1 CORPUS_SOURCE=example pnpm -F @portfolio/web dev   # open http://l
 
 | Workflow | When | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), initial JS budget, and a `database` job (pgTAP and the chat function integration suite on a native local Supabase stack, no Docker) | none |
+| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), initial JS budget, a `windows` job (`pnpm test` on `windows-latest`), and a `database` job (pgTAP and the chat function integration suite on the local Supabase stack, in Docker) | none |
 | `secret-scan.yml` | PR, push, Mondays, manual | gitleaks over the full history (`.gitleaks.toml` allows the synthetic fixtures of four test files) | none |
 | `deploy.yml` | starts when `ci.yml` finishes on `main` and runs only if it was green for the commit that is still the tip of `main` (every such push, so nothing is missed when an earlier one was red); manual | `db push`, then `pnpm corpus fingerprint-check` (blocks a prompt/model change that has no passing eval), then deploys the `chat` function, then two smoke tests (a disallowed origin gets 403; with the `SITE_URL` variable set, the site origin gets the CORS header back) | production environment |
 | `cron.yml` | daily, manual | `pnpm corpus maintenance`: purges chats older than the retention, settles stale reservations, fails if no corpus is active or the project is paused (also keeps a Free-plan project awake) | production environment |
@@ -142,19 +142,21 @@ Two **variables** (not secrets) go in the same environment: `SITE_URL`, the exac
 
 Known gaps: 8 pixel-exact e2e layout checks are skipped on CI (Linux draws 15 px classic scrollbars, macOS none) and still run locally.
 
-## Database (Supabase, local, no Docker)
+## Database (Supabase, local, Docker)
 
-Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs as native processes (no Docker) via the experimental `stack` backend (`[experimental] stack = true` in `supabase/config.toml`); it needs macOS on Apple silicon or Linux and downloads service archives on first start.
+Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs in Docker (Docker Desktop on macOS and Windows) and the first start pulls the images. It uses this project's own ports (`supabase/config.toml`: API 55321, database 55322). Keep them off the CLI defaults (5432x): if another local stack already listens there, `db:start` and `db:reset` can reach its database instead of this one. The CLI may suggest its experimental "new local stack"; this repo does not use it.
 
 ```sh
-pnpm db:start   # start the local stack (first run downloads the services)
+pnpm db:start   # start the local stack (first run pulls the images)
 pnpm db:test    # run every pgTAP file in supabase/tests/ (needs a clean DB: db:reset first, db:seed-local makes it fail)
 pnpm db:reset   # drop the local database and re-apply migrations
-pnpm db:stop    # stop the stack (data kept; runs on dynamic ports)
-pnpm supabase status --env   # local URLs and dev keys (local only, never commit them)
+pnpm db:stop    # stop the stack (data kept)
+pnpm supabase status -o env   # local URLs and dev keys (local only, never commit them)
 ```
 
-`supabase/supabase.lock` pins the service versions and is committed; `supabase/.temp` and the native data dir (`~/.supabase/stacks/`) are not. Do not commit the lock after running `supabase link`: `link` rewrites the pins to the hosted versions and adds a `linked` block, and a local database created on older versions then refuses to start (`git checkout -- supabase/supabase.lock` undoes it).
+Docker publishes these ports on all network interfaces and the database keeps the CLI's default password, so run `pnpm db:stop` on a network you do not trust.
+
+`pnpm db:test:concurrency` (parallel spend reservations against a running stack) is a bash script for contributors: macOS, Linux or WSL.
 
 ### Reading the active corpus
 
@@ -190,7 +192,7 @@ pnpm supabase secrets set --env-file supabase/functions/.env.prod
 
 **Runtime limits** (docs, hosted): worker wall clock 150 s free / 400 s paid, request idle timeout 150 s (504), CPU 2 s per request (async I/O excluded), memory 256 MB. The turn limits (`LIMITS.modelTotalTimeoutMs` 90 s, in-flight lock 120 s, 5 s heartbeat) sit inside them.
 
-**Local smoke** (no Anthropic spend): `pnpm db:start && pnpm db:reset`, import and release a corpus (the eval gate needs a passing `record_eval_pass`), then serve the function with an env file (outside the repo) holding the variables above plus `ANTHROPIC_BASE_URL` pointing at a local fake Anthropic server: `pnpm supabase functions serve chat --env-file <file outside the repo>` (the CLI supplies `SUPABASE_URL` and the keys). Call it with `curl -N -H 'Origin: http://localhost:5173' -H 'cf-connecting-ip: 127.0.0.1' -H 'content-type: application/json' -d '{"sessionId":"<uuid v4>","message":"..."}'` (no gateway locally, so add the client-IP header by hand). `pnpm db:start` excludes the functions service on purpose.
+**Local smoke** (no Anthropic spend): `pnpm test:integration` serves the real function against a fake Anthropic server (it resets the local database; see `supabase/functions/chat/integration/README.md`). The function runs in a container, so a fake on your own loopback is not reachable from a hand-run `functions serve`. A hand-run one answers at `<API URL>/functions/v1/chat`: send `Origin` and `cf-connecting-ip` yourself. The local gateway replaces the CORS headers with `*`; the hosted one does not. `pnpm db:start` excludes the functions service on purpose.
 
 ### Local real-AI run
 

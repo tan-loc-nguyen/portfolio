@@ -113,7 +113,7 @@ export function createSupabase(deps: Deps = {}) {
 
     /** The local stack's URL and service key, or null when it is not running. */
     async localStatus(): Promise<{ url: string; serviceRoleKey: string } | null> {
-      const result = await run('supabase', ['status', '--env', ...JSON_OUT]);
+      const result = await run('supabase', ['status', ...JSON_OUT]);
       if (result.code !== 0) return null;
       let env: Row;
       try {

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, relative } from 'node:path';
+import { dirname, relative, sep } from 'node:path';
 import { PROMPT_PLACEHOLDERS, placeholderProblems } from '@portfolio/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
@@ -9,7 +9,8 @@ import { UiCopySchema, type UiCopy } from './uiCopy.ts';
 
 export type Problem = string;
 
-export const rel = (l: Layout, path: string): string => relative(l.root, path);
+/** Repo-relative, with `/` on every OS. */
+export const rel = (l: Layout, path: string): string => relative(l.root, path).split(sep).join('/');
 
 function issues(error: z.ZodError): string[] {
   return error.issues.map((i) => (i.path.length > 0 ? `${i.path.join('.')}: ${i.message}` : i.message));

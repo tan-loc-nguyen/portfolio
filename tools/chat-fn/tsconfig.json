@@ -2,7 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "include": [
     "../../supabase/functions/chat/**/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "vitest.integration.config.ts"
   ],
   "compilerOptions": {
     "types": [

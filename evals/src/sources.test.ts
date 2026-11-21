@@ -39,8 +39,8 @@ describe('personal and example sources', () => {
 
   it('the example cases are the generic ones plus data/example/checks', () => {
     const dirs = caseDirsFor({ kind: 'example' });
-    expect(dirs[0]).toMatch(/content\/assistant\/checks$/);
-    expect(dirs[1]).toMatch(/data\/example\/checks$/);
+    expect(dirs[0]).toMatch(/content[/\\]assistant[/\\]checks$/);
+    expect(dirs[1]).toMatch(/data[/\\]example[/\\]checks$/);
   });
 });
 

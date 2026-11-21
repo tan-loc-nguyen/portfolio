@@ -11,12 +11,15 @@ export type Rig = {
   serve?: { pid?: number | undefined };
   fake?: { close(): Promise<void> };
   envDir?: string;
+  /** Names of the bridge containers, set BEFORE each is started. */
+  bridges?: string[];
 };
 
 export type TeardownOps = {
   killInFlight(): void;
   killServe(serve: NonNullable<Rig['serve']>): Promise<void>;
   removeDir(dir: string): void;
+  removeContainers(names: string[]): Promise<void>;
   stopStack(): Promise<void>;
 };
 
@@ -34,6 +37,7 @@ export function createTeardown(rig: Rig, ops: TeardownOps): () => Promise<void> 
     running ??= (async () => {
       rig.cancelled = true;
       await attempt(() => ops.killInFlight());
+      if (rig.bridges !== undefined) await attempt(() => ops.removeContainers(rig.bridges as string[]));
       if (rig.serve !== undefined) await attempt(() => ops.killServe(rig.serve as NonNullable<Rig['serve']>));
       if (rig.fake !== undefined) await attempt(() => (rig.fake as NonNullable<Rig['fake']>).close());
       if (rig.envDir !== undefined) await attempt(() => ops.removeDir(rig.envDir as string));

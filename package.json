@@ -26,7 +26,7 @@
     "env:check": "node tools/env/src/cli.ts check",
     "content:build": "node --import tsx tools/content/src/cli.ts build",
     "content:check": "node --import tsx tools/content/src/cli.ts check",
-    "db:start": "supabase start --runtime native -x studio,realtime,storage,functions,mail,analytics,pooler",
+    "db:start": "supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,mailpit,postgres-meta,logflare,vector,supavisor",
     "db:test": "supabase test db",
     "db:reset": "supabase db reset",
     "db:stop": "supabase stop",

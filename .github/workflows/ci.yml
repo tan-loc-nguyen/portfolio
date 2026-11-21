@@ -31,6 +31,18 @@ jobs:
           deno-version: v2.x
       - run: pnpm deno:check
 
+  windows: # a forker's commands must work on Windows too
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://placeholder.supabase.co # as in `checks`; never contacted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -49,7 +61,7 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
-  database: # migrations against a real local Postgres before Deploy applies them to production
+  database: # migrations against a real local Postgres (Docker) before Deploy applies them to production
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -60,7 +72,7 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5 (the integration suite serves the function)
         with:
           deno-version: v2.x
-      - run: pnpm db:start # native stack, no Docker; downloads the pinned service binaries
+      - run: pnpm db:start # pulls the CLI's Docker images
       - run: pnpm db:reset
       - run: pnpm db:test # pgTAP: needs the clean database db:reset just made
       - run: pnpm test:integration # resets the database itself, fake Anthropic, no secrets

@@ -44,8 +44,7 @@ type RecordedRequest = {
 };
 
 export type FakeAnthropic = {
-  /** `http://<host>:<port>`: the value for ANTHROPIC_BASE_URL. */
-  baseUrl: string;
+  port: number;
   /** Every request received since the last `reset()`, in arrival order. */
   readonly requests: readonly RecordedRequest[];
   /** Queues the scenario(s) for the next request(s), first in, first out. */
@@ -116,8 +115,8 @@ function readBody(req: IncomingMessage): Promise<string> {
 }
 
 /**
- * Starts the fake on `host` (default: loopback, which is also all the function accepts as ANTHROPIC_BASE_URL) and a free
- * port. For CI the host is a parameter: set INTEGRATION_FAKE_HOST (see ./README.md).
+ * Starts the fake on `host` (default: loopback) and a free port. The harness picks the host a container can reach
+ * (bridge.ts); the function itself only ever sees its own loopback.
  */
 export async function startFakeAnthropic(opts: { host?: string; port?: number } = {}): Promise<FakeAnthropic> {
   const host = opts.host ?? '127.0.0.1';
@@ -245,7 +244,7 @@ export async function startFakeAnthropic(opts: { host?: string; port?: number } 
   };
 
   return {
-    baseUrl: `http://${host}:${port}`,
+    port,
     requests,
     script: (...scenarios) => {
       queue.push(...scenarios);

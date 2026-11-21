@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { describeFunctionEnv, formatEnvLine, FUNCTION_ENV_PATH, SyncError, syncFunctionEnv, TARGETS } from './sync.ts';
-import { fakeRepo } from './testkit.ts';
+import { canSymlink, fakeRepo } from './testkit.ts';
 
 const GOOD_LOCAL = [
   'ANTHROPIC_API_KEY=sk-FUNCTION-SECRET', 'IP_HASH_SALT=salt-value-0123456789', 'ALLOWED_ORIGINS=http://localhost:5173',
@@ -56,7 +56,8 @@ describe('syncFunctionEnv', () => {
     expect(() => syncFunctionEnv(repo(null))).toThrow(/\.env\.local not found/);
   });
 
-  it('creates the file with mode 0600, and keeps it 0600 on a re-run', () => {
+  // Windows has no POSIX file modes
+  it.skipIf(process.platform === 'win32')('creates the file with mode 0600, and keeps it 0600 on a re-run', () => {
     const root = repo();
     syncFunctionEnv(root);
     expect(statSync(join(root, FUNCTION_ENV_PATH)).mode & 0o777).toBe(0o600);
@@ -65,7 +66,7 @@ describe('syncFunctionEnv', () => {
     expect(statSync(join(root, FUNCTION_ENV_PATH)).mode & 0o777).toBe(0o600);
   });
 
-  it('refuses to overwrite a symlink, and leaves its target alone', () => {
+  it.skipIf(!canSymlink)('refuses to overwrite a symlink, and leaves its target alone', () => {
     const root = repo();
     mkdirSync(join(root, 'supabase/functions'), { recursive: true });
     const target = join(root, 'victim.txt');
@@ -76,7 +77,7 @@ describe('syncFunctionEnv', () => {
     expect(lstatSync(join(root, FUNCTION_ENV_PATH)).isSymbolicLink()).toBe(true);
   });
 
-  it('refuses a dangling symlink too', () => {
+  it.skipIf(!canSymlink)('refuses a dangling symlink too', () => {
     const root = repo();
     mkdirSync(join(root, 'supabase/functions'), { recursive: true });
     symlinkSync(join(root, 'nowhere'), join(root, FUNCTION_ENV_PATH));
@@ -140,7 +141,7 @@ describe('syncFunctionEnv --target prod (separate source, separate output)', () 
     expect(TARGETS.prod).toEqual({ source: '.env.prod.local', out: 'supabase/functions/.env.prod' });
     expect(syncFunctionEnv(root, 'prod')).toEqual({ path: 'supabase/functions/.env.prod', names: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] });
     const file = join(root, 'supabase/functions/.env.prod');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600); // Windows has no POSIX file modes
     expect(parseEnv(readFileSync(file, 'utf8'))).toMatchObject({ ANTHROPIC_API_KEY: 'sk-PROD', ALLOWED_ORIGINS: 'https://site.example,https://www.site.example' });
     expect(readFileSync(file, 'utf8')).not.toContain('sk-LOCAL');
     expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
@@ -203,7 +204,7 @@ describe('syncFunctionEnv --target prod (separate source, separate output)', () 
     expect(messageOf(() => syncFunctionEnv(prodRepo('ALLOWED_ORIGINS=https://site.example\n'), 'prod'))).toMatch(/missing required function variables in \.env\.prod\.local: ANTHROPIC_API_KEY, IP_HASH_SALT/);
   });
 
-  it('refuses a symlink at the prod output', () => {
+  it.skipIf(!canSymlink)('refuses a symlink at the prod output', () => {
     const root = prodRepo(GOOD);
     mkdirSync(join(root, 'supabase/functions'), { recursive: true });
     writeFileSync(join(root, 'victim'), 'precious');

@@ -9,14 +9,21 @@ import { rowsArray, stackEnv, stackRunning } from './harness.ts';
 afterEach(() => runCommand.mockReset());
 
 describe('status calls', () => {
-  it('ask for JSON explicitly', async () => {
-    runCommand.mockResolvedValueOnce({ code: 0, stdout: '{"owner":"reachable","lifecycle":"running"}', stderr: '' });
+  const running = '{"linked_project":null,"API_URL":"http://127.0.0.1:1","SERVICE_ROLE_KEY":"k","message":""}';
+
+  it('ask the Docker CLI for JSON, without the stack backend\'s --env', async () => {
+    runCommand.mockResolvedValue({ code: 0, stdout: running, stderr: 'Stopped services: [supabase_studio_portfolio]' });
     await expect(stackRunning()).resolves.toBe(true);
-    runCommand.mockResolvedValueOnce({ code: 0, stdout: '{"API_URL":"http://127.0.0.1:1","SERVICE_ROLE_KEY":"k"}', stderr: '' });
     await expect(stackEnv()).resolves.toEqual({ apiUrl: 'http://127.0.0.1:1', serviceKey: 'k' });
-    const calls = runCommand.mock.calls as Array<[string, string[]]>;
-    expect(calls[0]![1]).toEqual(expect.arrayContaining(['status', '--output-format', 'json']));
-    expect(calls[1]![1]).toEqual(expect.arrayContaining(['status', '--env', '--output-format', 'json']));
+    for (const [, args] of runCommand.mock.calls as Array<[string, string[]]>) {
+      expect(args).toEqual(expect.arrayContaining(['status', '--output-format', 'json']));
+      expect(args).not.toContain('--env');
+    }
+  });
+
+  it('a stopped stack (exit 1) is not running', async () => {
+    runCommand.mockResolvedValueOnce({ code: 1, stdout: '{"_tag":"Error","error":{"code":"StatusDbInspectError"}}', stderr: '' });
+    await expect(stackRunning()).resolves.toBe(false);
   });
 
   it('treat a table as not running and KEY=value as an error', async () => {
