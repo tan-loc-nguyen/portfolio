@@ -350,7 +350,7 @@ describe('buildDeps', () => {
   it('wires env, clock and waitUntil', () => {
     const waitUntil = vi.fn();
     const deps = buildDeps(env, waitUntil);
-    expect(deps.env).toEqual({ IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: ['https://tan.dev'], PREVIEW_ORIGIN_PATTERN: env.previewOriginPattern });
+    expect(deps.env).toEqual({ IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: ['https://tan.dev'] });
     expect(deps.waitUntil).toBe(waitUntil);
     expect(deps.now()).toBeInstanceOf(Date);
     expect(Object.keys(deps.db).sort()).toEqual(['beginTurn', 'docs', 'finish', 'logUnanswered', 'release', 'reserve', 'saveTurn', 'settle']);

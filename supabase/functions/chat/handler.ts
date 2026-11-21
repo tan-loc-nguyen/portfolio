@@ -32,7 +32,7 @@ export type Deps = {
   now: () => Date;
   /** Keeps the runtime alive until the promise settles (`EdgeRuntime.waitUntil`); never rejects; optional. */
   waitUntil?: (promise: Promise<unknown>) => void;
-  env: { IP_HASH_SALT: string; ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
+  env: { IP_HASH_SALT: string; ALLOWED_ORIGINS: string[] };
 };
 
 /** Memoises `docs(versionId)` (immutable once released); failed or empty fetches are dropped. */

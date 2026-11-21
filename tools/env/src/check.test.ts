@@ -96,6 +96,11 @@ describe('checkLocal (names only, never values)', () => {
     expect(errors.join()).not.toContain('SECRET-HOOK');
   });
 
+  it('PREVIEW_ORIGIN_PATTERN is an old name', () => {
+    const { errors } = checkLocal(repo({ '.env.local': 'PREVIEW_ORIGIN_PATTERN=SECRET-PATTERN\n' }));
+    expect(errors).toEqual(['.env.local has PREVIEW_ORIGIN_PATTERN, which was removed: delete it: preview deployments are gone (the chat accepts only ALLOWED_ORIGINS)']);
+  });
+
   it('is quiet for a clean root .env.local, and when there is none', () => {
     expect(checkLocal(repo({ '.env.local': 'A_VAR=1\nB_VAR=2\n' }))).toEqual({ errors: [], warnings: [] });
     expect(checkLocal(repo())).toEqual({ errors: [], warnings: [] });

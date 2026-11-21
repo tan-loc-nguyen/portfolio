@@ -4,7 +4,6 @@ import { CLIENT_IP_HEADER, MAX_BODY_BYTES, clientIp, hashIp, isAllowedOrigin, is
 
 const env = {
   ALLOWED_ORIGINS: ['https://tan.dev', 'http://localhost:5173'],
-  PREVIEW_ORIGIN_PATTERN: /^https:\/\/portfolio-[a-z0-9-]+-tan\.vercel\.app$/,
 };
 
 const SESSION = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f';
@@ -82,11 +81,11 @@ describe('isAllowedOrigin', () => {
     expect(isAllowedOrigin('https://tan.dev.evil.com', env)).toBe(false);
   });
 
-  it("allows the project's preview URL and nothing else on vercel.app", () => {
-    expect(isAllowedOrigin('https://portfolio-git-feature-x-tan.vercel.app', env)).toBe(true);
-    expect(isAllowedOrigin('https://evil.vercel.app', env)).toBe(false);
-    expect(isAllowedOrigin('https://portfolio-x-tan.vercel.app.evil.com', env)).toBe(false);
-    expect(isAllowedOrigin('http://portfolio-x-tan.vercel.app', env)).toBe(false);
+  it('request.ts allows only ALLOWED_ORIGINS', () => {
+    // a pattern left over from an older deployment changes nothing
+    const old = { ...env, PREVIEW_ORIGIN_PATTERN: /^https:\/\/portfolio-[a-z0-9-]+-tan\.vercel\.app$/ };
+    expect(isAllowedOrigin('https://portfolio-git-feature-x-tan.vercel.app', old)).toBe(false);
+    expect(isAllowedOrigin('https://tan.dev', old)).toBe(true);
   });
 
   it('rejects a missing or null origin', () => {
@@ -95,15 +94,8 @@ describe('isAllowedOrigin', () => {
     expect(isAllowedOrigin('null', env)).toBe(false);
   });
 
-  it('must match the whole origin even if the configured pattern was left unanchored; a /g pattern keeps no state', () => {
-    const loose = { ALLOWED_ORIGINS: [], PREVIEW_ORIGIN_PATTERN: /https:\/\/portfolio-[a-z0-9-]+-tan\.vercel\.app/g };
-    expect(isAllowedOrigin('https://evil.com/https://portfolio-x-tan.vercel.app', loose)).toBe(false);
-    expect(isAllowedOrigin('https://portfolio-x-tan.vercel.app', loose)).toBe(true);
-    expect(isAllowedOrigin('https://portfolio-x-tan.vercel.app', loose)).toBe(true);
-  });
-
   it('an empty ALLOWED_ORIGINS entry never matches an empty origin', () => {
-    expect(isAllowedOrigin('', { ALLOWED_ORIGINS: [''], PREVIEW_ORIGIN_PATTERN: env.PREVIEW_ORIGIN_PATTERN })).toBe(false);
+    expect(isAllowedOrigin('', { ALLOWED_ORIGINS: [''] })).toBe(false);
   });
 });
 

@@ -59,15 +59,11 @@ export function clientIp(req: Request): string | null {
   return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
 }
 
-type OriginEnv = { ALLOWED_ORIGINS: string[]; PREVIEW_ORIGIN_PATTERN: RegExp };
+type OriginEnv = { ALLOWED_ORIGINS: string[] };
 
-/** Exact ALLOWED_ORIGINS match or whole-origin PREVIEW_ORIGIN_PATTERN match (`g`/`y` dropped); missing Origin is refused. */
+/** Exact ALLOWED_ORIGINS match; missing Origin is refused. */
 export function isAllowedOrigin(origin: string | null, env: OriginEnv): boolean {
-  if (!origin) return false;
-  if (env.ALLOWED_ORIGINS.includes(origin)) return true;
-  const pattern = new RegExp(env.PREVIEW_ORIGIN_PATTERN.source, env.PREVIEW_ORIGIN_PATTERN.flags.replace(/[gy]/g, ''));
-  const match = pattern.exec(origin);
-  return match !== null && match[0] === origin;
+  return !!origin && env.ALLOWED_ORIGINS.includes(origin);
 }
 
 /** sha256 hex of `${salt}:${ip}`; the database only sees this hash (D18). */

@@ -19,6 +19,7 @@ export const REMOVED_NAMES: readonly (readonly [string, string])[] = [
   ['CORPUS_REQUIRE_ACTIVE', 'removed: the build picks the corpus from where it runs'],
   ['CORPUS_SOURCE', 'removed: the build picks the corpus from where it runs'],
   ['VERCEL_DEPLOY_HOOK_URL', 'delete it: the CLI reads the deploy hook from your Vercel project'],
+  ['PREVIEW_ORIGIN_PATTERN', 'delete it: preview deployments are gone (the chat accepts only ALLOWED_ORIGINS)'],
   ['ANTHROPIC_BASE_URL', 'delete it: only the test harness sets it (it redirects the paid key)'],
   ['SUPABASE_INTEGRATION', 'delete it: `pnpm test:integration` sets it itself'],
   ['CORPUS_READER_DATABASE_URL', 'use SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (they read the active corpus)'],

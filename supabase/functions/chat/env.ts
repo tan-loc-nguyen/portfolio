@@ -17,8 +17,6 @@ export type ChatEnv = {
   anthropicApiKey: string;
   ipHashSalt: string;
   allowedOrigins: string[];
-  /** Matches nothing when unset. */
-  previewOriginPattern: RegExp;
 };
 
 export type GetEnv = (name: string) => string | undefined;
@@ -27,9 +25,6 @@ const MIN_SALT_LENGTH = 16;
 
 /** Loopback http base URL with an optional port and single trailing slash. */
 const LOOPBACK_BASE_URL = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/?$/;
-
-/** Never matches (not even the empty string). */
-const MATCH_NOTHING = /(?!)/;
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -55,23 +50,6 @@ export function parseAllowedOrigins(raw: string | undefined): string[] {
     }
   }
   return entries;
-}
-
-const SLUG = '[a-z0-9]+(?:-[a-z0-9]+)*';
-/** The one accepted spelling of PREVIEW_ORIGIN_PATTERN. */
-const PREVIEW_SHAPE = new RegExp(String.raw`^\^https://(${SLUG})-\[a-z0-9-\]\+-(${SLUG})\\\.vercel\\\.app\$$`);
-
-/** Unset/blank: no preview origins. Else exact `^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$`, matcher rebuilt from the slugs. */
-export function parsePreviewPattern(raw: string | undefined): RegExp {
-  const source = (raw ?? '').trim();
-  if (source === '') return MATCH_NOTHING;
-  const match = PREVIEW_SHAPE.exec(source);
-  if (match === null) {
-    throw new EnvError('PREVIEW_ORIGIN_PATTERN', String.raw`must be exactly ^https://<project>-[a-z0-9-]+-<team>\.vercel\.app$ with literal lower-case project and team slugs`);
-  }
-  const [, project, team] = match;
-  // slugs are [a-z0-9-] only, nothing to escape
-  return new RegExp(String.raw`^https://${project}-[a-z0-9-]+-${team}\.vercel\.app$`);
 }
 
 /** An unsalted or short-salted IP hash can be reversed by enumeration (D18). */
@@ -122,6 +100,5 @@ export function readChatEnv(getEnv: GetEnv): ChatEnv {
     anthropicApiKey: nonEmpty(getEnv, 'ANTHROPIC_API_KEY'),
     ipHashSalt: parseSalt(getEnv('IP_HASH_SALT')),
     allowedOrigins: parseAllowedOrigins(getEnv('ALLOWED_ORIGINS')),
-    previewOriginPattern: parsePreviewPattern(getEnv('PREVIEW_ORIGIN_PATTERN')),
   };
 }

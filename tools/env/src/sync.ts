@@ -15,7 +15,7 @@ export const TARGETS: Record<Target, { source: string; out: string }> = {
 };
 export const FUNCTION_ENV_PATH = TARGETS.local.out;
 /** Function runtime secrets; SUPABASE_* are provided to functions by the platform. */
-const FUNCTION_SECRETS = { required: ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'], optional: ['PREVIEW_ORIGIN_PATTERN'] } as const;
+const FUNCTION_SECRETS = ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] as const;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** Why a prod file must not be uploaded (names only). */
@@ -82,8 +82,8 @@ function computeFunctionEnv(root: string, target: Target = 'local'): FunctionEnv
     if (problems.length > 0) throw new SyncError(`refusing to build the prod file from ${source}:\n  - ${problems.join('\n  - ')}`);
   }
   const set = (name: string) => (local[name] ?? '').trim() !== '';
-  const missing = FUNCTION_SECRETS.required.filter((name) => !set(name));
-  const entries = [...FUNCTION_SECRETS.required, ...FUNCTION_SECRETS.optional].filter(set).map((name): [string, string] => [name, local[name] as string]);
+  const missing = FUNCTION_SECRETS.filter((name) => !set(name));
+  const entries = FUNCTION_SECRETS.filter(set).map((name): [string, string] => [name, local[name] as string]);
   return { entries, missing };
 }
 

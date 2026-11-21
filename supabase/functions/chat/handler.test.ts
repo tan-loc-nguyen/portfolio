@@ -6,7 +6,7 @@ import type { ChatEvent } from '@portfolio/shared/chat';
 import { createHandler, runAdmittedTurn, withDocsCache } from './handler.ts';
 import type { AdmittedTurn, Deps } from './handler.ts';
 import { hashIp } from './request.ts';
-import { ADMITTED, GATEWAY_IP, ORIGIN, PREVIEW, SESSION, TEST_ENV, VERSION, chatRequest, makeFakeDb, readEvents } from './testkit.ts';
+import { ADMITTED, GATEWAY_IP, ORIGIN, SESSION, TEST_ENV, VERSION, chatRequest, makeFakeDb, readEvents } from './testkit.ts';
 
 const NOW = new Date('2026-11-17T23:59:30.000Z');
 
@@ -70,13 +70,12 @@ describe('CORS and method', () => {
     expect(db.calls).toHaveLength(0);
   });
 
-  it("allows the project's preview URL and echoes that exact origin (never *)", async () => {
-    const { handler } = setup();
-    const res = await handler(chatRequest(undefined, { origin: PREVIEW }));
-    expect(res.status).toBe(200);
-    expect(res.headers.get('access-control-allow-origin')).toBe(PREVIEW);
-    expect(res.headers.get('vary')).toContain('Origin');
-    await res.text();
+  it('403s a preview URL of the project (preview deployments are gone)', async () => {
+    const { handler, db } = setup();
+    const res = await handler(chatRequest(undefined, { origin: 'https://portfolio-git-feature-x-tan.vercel.app' }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    expect(db.calls).toHaveLength(0);
   });
 
   it('405s other methods (with Allow) and still carries CORS for an allowed origin', async () => {

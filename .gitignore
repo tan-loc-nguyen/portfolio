@@ -41,3 +41,6 @@ apps/web/app/generated/
 
 # which projects this clone is set up against (ids only)
 .portfolio/
+
+# `vercel pull` and `vercel build`: pulled env files and build output
+.vercel/

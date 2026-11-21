@@ -16,7 +16,6 @@ describe('the committed .env.example', () => {
   it('is the flat list of standard names', () => {
     expect(parsed.vars.map((v) => v.name)).toEqual([
       'ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_EVAL_API_KEY', 'SITE_URL',
-      'PREVIEW_ORIGIN_PATTERN',
     ]);
   });
 
@@ -37,7 +36,7 @@ describe('the committed .env.example', () => {
     for (const old of [
       'VITE_CHAT_ENDPOINT', 'CHAT_DEV_PROXY_TARGET', 'CORPUS_REQUIRE_ACTIVE', 'ANTHROPIC_BASE_URL', 'SUPABASE_INTEGRATION', 'SUPABASE_ACCESS_TOKEN',
       'SUPABASE_PROJECT_REF', 'CORPUS_READER_DATABASE_URL', 'LOCAL_API_URL', 'SUPABASE_PUBLISHABLE_KEY',
-      'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION', 'CORPUS_SOURCE', 'VERCEL_DEPLOY_HOOK_URL',
+      'VITE_FUNCTIONS_URL', 'VITE_FUNCTIONS_REGION', 'CORPUS_SOURCE', 'VERCEL_DEPLOY_HOOK_URL', 'PREVIEW_ORIGIN_PATTERN',
     ]) {
       expect(names).not.toContain(old);
     }

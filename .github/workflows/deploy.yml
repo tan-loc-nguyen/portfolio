@@ -29,12 +29,20 @@ jobs:
           SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
-          if [ -n "$SUPABASE_ACCESS_TOKEN" ] && [ -n "$SUPABASE_PROJECT_REF" ] && [ -n "$SUPABASE_DB_PASSWORD" ] && [ -n "$SUPABASE_POOLER_HOST" ] && [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+          missing=''
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            [ -n "${!name}" ] || missing="$missing, secret $name"
+          done
+          [ -n "$SUPABASE_POOLER_HOST" ] || missing="$missing, variable SUPABASE_POOLER_HOST"
+          if [ -z "$missing" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Deploy skipped: the production environment lacks Supabase secrets or the SUPABASE_POOLER_HOST variable (see README, CI/CD)."
+            echo "::notice::Deploy skipped, missing in the production environment: ${missing#, } (see README, CI/CD)."
           fi
 
   supabase:
@@ -46,13 +54,6 @@ jobs:
     concurrency: # job level: a run the gate skips never takes the slot or displaces a queued deploy
       group: deploy
       cancel-in-progress: false # never cut a deploy in half
-    env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,11 @@ jobs:
       # GitHub runners have no IPv6 and the direct database host is IPv6-only, and v3 never stores a link on CI (frozen
       # lock), so connect through the IPv4 session pooler with a URL built here
       - name: Apply migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
         run: |
           pass="$(jq -rn --arg v "$SUPABASE_DB_PASSWORD" '$v|@uri')"
           url="postgresql://postgres.${SUPABASE_PROJECT_REF}:${pass}@${SUPABASE_POOLER_HOST}:5432/postgres"
@@ -69,17 +75,67 @@ jobs:
           echo "::add-mask::${url}"
           pnpm supabase db push --remote="$url" --yes
       - name: Deploy the chat function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
         run: pnpm supabase functions deploy chat --remote="$SUPABASE_PROJECT_REF" --yes
+      # exit 3 means no active version; only the exit code counts (the pre-hook prints too)
+      - name: Check for an active corpus
+        id: corpus
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          code=0
+          pnpm corpus active-version || code=$?
+          if [ "$code" = 3 ]; then
+            echo "active=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::no active corpus: run pnpm corpus publish; the site build was skipped"
+          elif [ "$code" = 0 ]; then
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+      - name: Pull the Vercel project settings
+        if: steps.corpus.outputs.active == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: pnpm vercel pull --yes --environment=production
+      - name: Build the site
+        if: steps.corpus.outputs.active == 'true'
+        env: # no VERCEL_TOKEN: this step runs the repo's own build, and `vercel build` reads what pull wrote
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }} # a Sensitive value cannot be pulled from Vercel
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        # defence in depth: drop the pulled Supabase copies (empty or placeholder); only this step's values should exist
+        run: |
+          sed -i.bak '/^SUPABASE_URL=/d;/^SUPABASE_SERVICE_ROLE_KEY=/d' .vercel/.env.production.local
+          rm .vercel/.env.production.local.bak
+          pnpm vercel build --prod
+      - name: Deploy the site
+        if: steps.corpus.outputs.active == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: pnpm vercel deploy --prebuilt --prod
       - name: Smoke test (a disallowed origin must be refused, not crash)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: |
           status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SUPABASE_URL/functions/v1/chat" \
             -H 'content-type: application/json' -H 'Origin: https://not-allowed.invalid' \
             -d '{"sessionId":"00000000-0000-4000-8000-000000000000","message":"hi"}')
           echo "HTTP $status"
+          if [ "$status" = "503" ]; then echo "::error::function secrets missing or invalid: run pnpm portfolio secrets"; fi
           test "$status" = "403"
       - name: Smoke test (the site origin must be allowed, or the chat silently breaks)
         if: vars.SITE_URL != ''
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
           headers=$(curl -s -D - -o /dev/null -X OPTIONS "$SUPABASE_URL/functions/v1/chat" \

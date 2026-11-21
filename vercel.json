@@ -1,0 +1,7 @@
+{
+  "git": { "deploymentEnabled": false },
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm content:build && pnpm -F @portfolio/web build",
+  "outputDirectory": "apps/web/build/client",
+  "framework": null
+}

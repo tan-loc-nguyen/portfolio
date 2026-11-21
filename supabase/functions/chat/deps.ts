@@ -224,7 +224,7 @@ export function buildDeps(env: ChatEnv, waitUntil?: Deps['waitUntil']): Deps {
     db: createChatDb(createServiceClient(env.supabaseUrl, env.serviceKey)),
     anthropic: createAnthropicClient(env.anthropicApiKey),
     now: () => new Date(),
-    env: { IP_HASH_SALT: env.ipHashSalt, ALLOWED_ORIGINS: env.allowedOrigins, PREVIEW_ORIGIN_PATTERN: env.previewOriginPattern },
+    env: { IP_HASH_SALT: env.ipHashSalt, ALLOWED_ORIGINS: env.allowedOrigins },
   };
   if (waitUntil) deps.waitUntil = waitUntil;
   return deps;

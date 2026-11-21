@@ -4,7 +4,6 @@ import type { ChatEvent, CorpusDoc } from '@portfolio/shared/chat';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
 export const ORIGIN = 'https://tan.dev';
-export const PREVIEW = 'https://portfolio-git-feature-x-tan.vercel.app';
 export const GATEWAY_IP = '203.0.113.7';
 export const SESSION = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f';
 export const VERSION = '11111111-1111-4111-8111-111111111111';
@@ -12,7 +11,6 @@ export const VERSION = '11111111-1111-4111-8111-111111111111';
 export const TEST_ENV: Deps['env'] = {
   IP_HASH_SALT: 'test-salt',
   ALLOWED_ORIGINS: [ORIGIN, 'http://localhost:5173'],
-  PREVIEW_ORIGIN_PATTERN: /^https:\/\/portfolio-[a-z0-9-]+-tan\.vercel\.app$/,
 };
 
 export type FakeDb = ChatDb & {

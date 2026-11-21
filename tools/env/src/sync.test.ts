@@ -31,11 +31,10 @@ describe('syncFunctionEnv', () => {
     expect(parseEnv(read(root))).toMatchObject({ ANTHROPIC_API_KEY: 'sk-FUNCTION-SECRET', IP_HASH_SALT: 'salt-value-0123456789', ALLOWED_ORIGINS: 'http://localhost:5173' });
   });
 
-  it('skips blank optional variables and includes set ones', () => {
-    const root = repo(`${GOOD_LOCAL}\nPREVIEW_ORIGIN_PATTERN=\n`);
+  it('never writes PREVIEW_ORIGIN_PATTERN, even when .env.local still has it', () => {
+    const root = repo(`${GOOD_LOCAL}\nPREVIEW_ORIGIN_PATTERN=^x$\n`);
     expect(syncFunctionEnv(root).names).not.toContain('PREVIEW_ORIGIN_PATTERN');
-    const root2 = repo(`${GOOD_LOCAL}\nPREVIEW_ORIGIN_PATTERN=^x$\n`);
-    expect(syncFunctionEnv(root2).names).toContain('PREVIEW_ORIGIN_PATTERN');
+    expect(read(root)).not.toContain('PREVIEW_ORIGIN_PATTERN');
   });
 
   it('fails with a clear message listing the missing REQUIRED names, writes nothing and never prints a value', () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedOrigin } from './request.ts';
-import { EnvError, parseAllowedOrigins, parsePreviewPattern, parseSalt, readChatEnv, resolveServiceKey } from './env.ts';
+import { EnvError, parseAllowedOrigins, parseSalt, readChatEnv, resolveServiceKey } from './env.ts';
 
 const SALT = 'a-long-enough-random-salt';
 const goodEnv: Record<string, string> = {
@@ -63,92 +62,6 @@ describe('parseAllowedOrigins', () => {
   });
 });
 
-describe('parsePreviewPattern', () => {
-  const good = String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`;
-  it('unset or empty means no preview origins (matches nothing)', () => {
-    for (const raw of [undefined, '', '   ']) {
-      const re = parsePreviewPattern(raw);
-      expect(re.test('https://myproject-x-myteam.vercel.app')).toBe(false);
-      expect(re.test('')).toBe(false);
-      expect(re.test('https://tan.dev')).toBe(false);
-    }
-  });
-  it('accepts the one canonical shape and rebuilds the matcher itself', () => {
-    const re = parsePreviewPattern(good);
-    expect(re.source).toBe(String.raw`^https:\/\/myproject-[a-z0-9-]+-myteam\.vercel\.app$`); // rebuilt (RegExp.source escapes the slashes)
-    expect(re.flags).toBe('');
-    expect(parsePreviewPattern(`  ${good}\n`).source).toBe(re.source); // surrounding whitespace (a pasted secret) is trimmed
-    expect(parsePreviewPattern(String.raw`^https://my-project-1-[a-z0-9-]+-my-team\.vercel\.app$`).test('https://my-project-1-git-x-my-team.vercel.app')).toBe(true);
-  });
-  it('the rebuilt matcher accepts previews and rejects look-alikes', () => {
-    const re = parsePreviewPattern(good);
-    for (const ok of ['https://myproject-git-feature-x-myteam.vercel.app', 'https://myproject-abc123-myteam.vercel.app']) expect(re.test(ok)).toBe(true);
-    for (const bad of [
-      'https://evil.vercel.app',
-      'https://myproject-x-evil.vercel.app',
-      'https://myproject-x-myteam.vercel.app.evil.com',
-      'https://myproject-x-myteam.vercel.app/',
-      'https://myproject-x-myteam.vercel.app\n',
-      '\nhttps://myproject-x-myteam.vercel.app',
-      'http://myproject-x-myteam.vercel.app',
-      'https://myproject--myteam.vercel.app', // the middle part needs at least one character
-      'https://myproject-x-myteam.vercelxapp',
-      'https://Myproject-x-myteam.vercel.app',
-      'https://evil.com#myproject-x-myteam.vercel.app',
-      'https://evil.com/.myproject-x-myteam.vercel.app',
-    ]) {
-      expect(re.test(bad), bad).toBe(false);
-    }
-  });
-  it.each([
-    ['match anything .*', String.raw`^https://.*\.vercel\.app$`],
-    ['any vercel site (class, no literal prefix)', String.raw`^https://[a-z0-9-]+\.vercel\.app$`],
-    ['no literal project prefix', String.raw`^https://[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['no literal team', String.raw`^https://myproject-[a-z0-9-]+-[a-z0-9-]+\.vercel\.app$`],
-    ['missing team', String.raw`^https://myproject-[a-z0-9-]+-\.vercel\.app$`],
-    ['no middle part', String.raw`^https://myproject-myteam\.vercel\.app$`],
-    ['middle part with a different class', String.raw`^https://myproject-[a-z0-9]+-myteam\.vercel\.app$`],
-    ['middle part with .*', String.raw`^https://myproject-.*-myteam\.vercel\.app$`],
-    ['alternation after', String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$|.*$`],
-    ['alternation after (exact origin)', String.raw`^https://x\.vercel\.app$|.*$`],
-    ['alternation to http', String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$|^http://.*$`],
-    ['alternation inside the project slug', String.raw`^https://(?:a|b)-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['lookahead', String.raw`^(?=.*)https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['lookahead after the anchor', String.raw`^https://(?!evil)myproject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['group', String.raw`^https://(myproject)-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['optional', String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$?`],
-    ['no start anchor', String.raw`https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['no end anchor', String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app`],
-    ['double anchor', String.raw`^^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['http only', String.raw`^http://myproject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['uppercase', String.raw`^https://MyProject-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['extra path', String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app/x$`],
-    ['unescaped dot', String.raw`^https://myproject-[a-z0-9-]+-myteam.vercel.app$`],
-    ['other domain', String.raw`^https://myproject-[a-z0-9-]+-myteam\.example\.com$`],
-    ['slug with a trailing hyphen', String.raw`^https://myproject--[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['slug with a dot', String.raw`^https://my.project-[a-z0-9-]+-myteam\.vercel\.app$`],
-    ['inner newline', '^https://myproject-[a-z0-9-]+-myteam\\.vercel\\.app$\n|.*'],
-    ['does not compile', String.raw`^https://(\.vercel\.app$`],
-  ])('rejects %s', (_name, raw) => {
-    expect(() => parsePreviewPattern(raw)).toThrow(EnvError);
-  });
-  it('names the variable, never the pattern', () => {
-    const msg = messageOf(() => parsePreviewPattern(String.raw`^https://UNIQUE-MARKER.*\.vercel\.app$`));
-    expect(msg).toContain('PREVIEW_ORIGIN_PATTERN');
-    expect(msg).not.toContain('UNIQUE-MARKER');
-  });
-});
-
-describe('preview pattern through isAllowedOrigin', () => {
-  it('only the exact preview origins pass, nothing else on vercel.app', () => {
-    const env = { ALLOWED_ORIGINS: ['https://tan.dev'], PREVIEW_ORIGIN_PATTERN: parsePreviewPattern(String.raw`^https://myproject-[a-z0-9-]+-myteam\.vercel\.app$`) };
-    expect(isAllowedOrigin('https://myproject-git-feature-x-myteam.vercel.app', env)).toBe(true);
-    for (const bad of ['https://evil.vercel.app', 'https://myproject-x-evil.vercel.app', 'https://myproject-x-myteam.vercel.app.evil.com', 'https://myproject-x-myteam.vercel.app/', 'https://myproject-x-myteam.vercel.app\n']) {
-      expect(isAllowedOrigin(bad, env), bad).toBe(false);
-    }
-  });
-});
-
 describe('parseSalt', () => {
   it('accepts 16+ characters', () => expect(parseSalt('x'.repeat(16))).toBe('x'.repeat(16)));
   it.each([undefined, '', 'x'.repeat(15)])('rejects %j', (raw) => expect(() => parseSalt(raw)).toThrow(EnvError));
@@ -187,7 +100,10 @@ describe('readChatEnv', () => {
       ipHashSalt: SALT,
       allowedOrigins: ['https://tan.dev', 'http://localhost:5173'],
     });
-    expect(cfg.previewOriginPattern.test('https://anything-x.vercel.app')).toBe(false);
+  });
+  it('env.ts ignores PREVIEW_ORIGIN_PATTERN', () => {
+    expect(readChatEnv(getter({ ...goodEnv, PREVIEW_ORIGIN_PATTERN: '.*' }))).toEqual(readChatEnv(getter(goodEnv)));
+    expect(readChatEnv(getter(goodEnv))).not.toHaveProperty('previewOriginPattern');
   });
   it.each(['SUPABASE_URL', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'])('fails when %s is missing, naming it', (name) => {
     const env = { ...goodEnv, [name]: undefined };
