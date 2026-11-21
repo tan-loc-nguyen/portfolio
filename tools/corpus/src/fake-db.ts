@@ -5,8 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { CorpusDoc } from '@portfolio/shared';
 import type { ActiveVersion, CorpusDb, CorpusVersion } from './db';
 
-type Row = CorpusVersion &
-  Pick<ActiveVersion, 'eval_mode' | 'eval_cases' | 'eval_full_fingerprint'> & { note: string; docs: CorpusDoc[]; skipped: boolean };
+type Row = CorpusVersion & { note: string; docs: CorpusDoc[]; skipped: boolean };
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 function assertPassArgs(fingerprint: string, cases: string[]): void {
@@ -38,8 +37,8 @@ export class FakeCorpusDb implements CorpusDb {
   }
 
   async getVersion(versionId: string): Promise<CorpusVersion> {
-    const { status, content_hash, eval_passed_at, eval_fingerprint } = this.row(versionId);
-    return { status, content_hash, eval_passed_at, eval_fingerprint };
+    const { status, content_hash, eval_passed_at, eval_fingerprint, eval_mode, eval_cases, eval_full_fingerprint } = this.row(versionId);
+    return { status, content_hash, eval_passed_at, eval_fingerprint, eval_mode, eval_cases, eval_full_fingerprint };
   }
 
   async getDocs(versionId: string): Promise<CorpusDoc[]> {

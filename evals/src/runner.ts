@@ -83,6 +83,13 @@ const CONCURRENCY = 4;
 const DEFAULT_MAX_COST_USD = 3;
 const ESTIMATE_FACTOR = 1.44;
 
+/** The cases of the picked categories (`--evals pick`); every picked category must have one. */
+export function casesForCategories(cases: EvalCase[], categories: readonly string[]): EvalCase[] {
+  const missing = categories.filter((category) => !cases.some((c) => c.category === category));
+  if (missing.length > 0) throw new Error(`no eval case for: ${missing.join(', ')}`);
+  return cases.filter((c) => categories.includes(c.category));
+}
+
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** D19: a critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */

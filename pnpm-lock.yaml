@@ -323,6 +323,9 @@ importers:
       '@portfolio/content-tools':
         specifier: workspace:*
         version: link:../content
+      '@portfolio/platform-tools':
+        specifier: workspace:*
+        version: link:../platform
       '@portfolio/shared':
         specifier: workspace:*
         version: link:../../packages/shared

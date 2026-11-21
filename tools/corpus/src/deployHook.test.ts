@@ -23,21 +23,20 @@ describe('triggerDeployHook', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('reads VERCEL_DEPLOY_HOOK_URL when no url is passed', async () => {
+  it('never takes the url from the environment', async () => {
     vi.stubEnv('VERCEL_DEPLOY_HOOK_URL', SECRET_URL);
     const fetchFn = vi.fn(async () => okResponse(200));
-    await triggerDeployHook(undefined, { fetch: fetchFn, warn: vi.fn() });
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await triggerDeployHook(null, { fetch: fetchFn, warn: vi.fn() });
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, ''])('warns and skips when the url is %j, without touching the network', async (url) => {
-    vi.stubEnv('VERCEL_DEPLOY_HOOK_URL', '');
+  it.each([null, ''])('warns and skips when the url is %j, without touching the network', async (url) => {
     const fetchFn = vi.fn();
     const warn = vi.fn();
     await triggerDeployHook(url, { fetch: fetchFn, warn });
     expect(fetchFn).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('VERCEL_DEPLOY_HOOK_URL');
+    expect(warn.mock.calls[0]?.[0]).toMatch(/no deploy hook.*pnpm portfolio vercel/);
   });
 
   it('throws on a non-2xx status naming only the status, never the URL', async () => {

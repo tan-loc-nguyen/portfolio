@@ -131,6 +131,33 @@ describe('content:check (personal)', () => {
   });
 });
 
+describe('release checks per eval mode (spec 7.5)', () => {
+  const withoutPersonalChecks = () => {
+    const { l } = temp({ personal: true });
+    rmSync(join(l.personal, 'checks'), { recursive: true });
+    return l;
+  };
+
+  it('--evals none (no release flag) needs no personal checks', () => {
+    expect(checkContent(withoutPersonalChecks(), { data: 'personal' }).errors).toEqual([]);
+  });
+
+  it('pick needs cases only for the picked categories: generic ones count', () => {
+    const l = withoutPersonalChecks();
+    expect(checkContent(l, { data: 'personal', release: true, categories: ['attack', 'off_topic'] }).errors).toEqual([]);
+  });
+
+  it('pick names each picked category that has no case', () => {
+    const errors = checkContent(withoutPersonalChecks(), { data: 'personal', release: true, categories: ['attack', 'fact', 'weakness'] }).errors;
+    expect(errors).toEqual([expect.stringMatching(/no eval case for the picked categor(y|ies): fact, weakness.*data\/personal\/checks/)]);
+  });
+
+  it('pick counts the personal cases', () => {
+    const { l } = temp({ personal: true });
+    expect(checkContent(l, { data: 'personal', release: true, categories: ['fact', 'weakness'] }).errors).toEqual([]);
+  });
+});
+
 describe('mixed icon groups (a warning)', () => {
   const withGroups = (groups: string) => {
     const { l } = temp();

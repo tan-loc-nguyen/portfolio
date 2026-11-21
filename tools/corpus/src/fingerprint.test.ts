@@ -57,25 +57,25 @@ beforeEach(() => {
 describe('checkFingerprint (the free deploy check)', () => {
   it('passes when the recorded fingerprint is the current one', async () => {
     await activeVersion('current');
-    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'full' });
+    expect(await checkFingerprint(db, 'local')).toEqual({ ok: true, mode: 'full' });
   });
 
   it('fails with advice when the prompt/model/config part changed (recorded fingerprint differs)', async () => {
     await activeVersion('c'.repeat(64));
-    const result = await checkFingerprint(db);
+    const result = await checkFingerprint(db, 'local');
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/prompt, tools, config or model changed since the last full eval.*pnpm corpus recheck/s);
   });
 
   it('fails when the active version has no fingerprint (a legacy pass can never satisfy it)', async () => {
     await activeVersion(null);
-    const result = await checkFingerprint(db);
+    const result = await checkFingerprint(db, 'local');
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/no recorded full eval.*pnpm corpus recheck/s);
   });
 
   it('fails when there is no active version', async () => {
-    const result = await checkFingerprint(db);
+    const result = await checkFingerprint(db, 'local');
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/no active corpus version/);
   });
@@ -83,7 +83,7 @@ describe('checkFingerprint (the free deploy check)', () => {
   it('uses the config it is given (a model change is detected)', async () => {
     await activeVersion('current');
     const other = { ...CHAT_CONFIG, maxTokens: CHAT_CONFIG.maxTokens + 1 };
-    expect((await checkFingerprint(db, other)).ok).toBe(false);
+    expect((await checkFingerprint(db, 'local', other)).ok).toBe(false);
   });
 });
 
@@ -91,31 +91,31 @@ describe('recheckActive (pnpm corpus recheck)', () => {
   it('a passing eval records the new fingerprint for the active version and changes nothing else', async () => {
     await activeVersion('c'.repeat(64));
     const runEvals = vi.fn(async (_docs: CorpusDoc[], h: string) => report(h));
-    const result = await recheckActive({ db, runEvals, log });
+    const result = await recheckActive({ db, target: 'local', runEvals, log });
     expect(result.pass).toBe(true);
     expect(runEvals).toHaveBeenCalledWith([doc], hash);
     expect((await db.getVersion(id)).eval_fingerprint).toBe(await evalFingerprint(hash));
     expect((await db.getVersion(id)).status).toBe('active');
-    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'full' });
+    expect(await checkFingerprint(db, 'local')).toEqual({ ok: true, mode: 'full' });
   });
 
   it('a failing eval records nothing', async () => {
     await activeVersion('c'.repeat(64));
     const failing = (h: string) => report(h, { pass: false, cases: report(h).cases.map((c) => (c.id === 'b' ? { ...c, passed: 1, pass: false } : c)) });
-    const result = await recheckActive({ db, runEvals: async (_d, h) => failing(h), log });
+    const result = await recheckActive({ db, target: 'local', runEvals: async (_d, h) => failing(h), log });
     expect(result.pass).toBe(false);
     expect((await db.getVersion(id)).eval_fingerprint).toBe('c'.repeat(64));
   });
 
   it('a report that is not a full run on this content is refused and records nothing', async () => {
     await activeVersion('c'.repeat(64));
-    const result = await recheckActive({ db, runEvals: async (_d, h) => report(h, { partial: true }), log });
+    const result = await recheckActive({ db, target: 'local', runEvals: async (_d, h) => report(h, { partial: true }), log });
     expect(result.pass).toBe(false);
     expect((await db.getVersion(id)).eval_fingerprint).toBe('c'.repeat(64));
   });
 
   it('refuses when there is no active version', async () => {
-    await expect(recheckActive({ db, runEvals: async (_d, h) => report(h), log })).rejects.toThrow(/no active corpus version/);
+    await expect(recheckActive({ db, target: 'local', runEvals: async (_d, h) => report(h), log })).rejects.toThrow(/no active corpus version/);
   });
 
   it('refuses when the active version changed while the evals ran', async () => {
@@ -124,13 +124,13 @@ describe('recheckActive (pnpm corpus recheck)', () => {
       await activeVersion('d'.repeat(64)); // another version becomes active mid-run
       return report(h);
     };
-    await expect(recheckActive({ db, runEvals, log })).rejects.toThrow(/changed while the evals ran/);
+    await expect(recheckActive({ db, target: 'local', runEvals, log })).rejects.toThrow(/changed while the evals ran/);
   });
 
   it('onReport sees the report before anything is recorded', async () => {
     await activeVersion('c'.repeat(64));
     let seen = '';
-    await recheckActive({ db, runEvals: async (_d, h) => report(h), log, onReport: async () => void (seen = (await db.getVersion(id)).eval_fingerprint as string) });
+    await recheckActive({ db, target: 'local', runEvals: async (_d, h) => report(h), log, onReport: async () => void (seen = (await db.getVersion(id)).eval_fingerprint as string) });
     expect(seen).toBe('c'.repeat(64));
   });
 });

@@ -13,9 +13,9 @@ export type CorpusVersion = {
   eval_passed_at: string | null;
   /** sha-256 of the content hash and the chat request the last passing eval ran on (D19); null before any fingerprinted pass. */
   eval_fingerprint: string | null;
-};
+} & Pick<ActiveVersion, 'eval_mode' | 'eval_cases' | 'eval_full_fingerprint'>;
 
-/** The active version as the deploy check and the warnings see it. */
+/** The active version as `fingerprint-check` and the warnings see it. */
 export type ActiveVersion = {
   id: string;
   content_hash: string | null;
@@ -99,7 +99,7 @@ export function createSupabaseCorpusDb(url: string, serviceRoleKey: string): Cor
     async getVersion(versionId) {
       const { data, error } = await client
         .from('corpus_versions')
-        .select('status, content_hash, eval_passed_at, eval_fingerprint')
+        .select('status, content_hash, eval_passed_at, eval_fingerprint, eval_mode, eval_cases, eval_full_fingerprint')
         .eq('id', versionId)
         .maybeSingle();
       if (error) fail('read version', error);

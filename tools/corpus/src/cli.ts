@@ -1,27 +1,44 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseArgs as parseNodeArgs } from 'node:util';
+import { parseArgs as parseNodeArgs, parseEnv } from 'node:util';
 import { LAYOUT, PERSONAL_HINT, checkContent, corpusDir } from '@portfolio/content-tools';
+import { CATEGORIES } from '@portfolio/content-tools/cases';
+import { CHAT_MODEL } from '@portfolio/shared/chat';
+import type { CorpusDoc } from '@portfolio/shared';
+import { createGithub, type CiState, type Github } from '@portfolio/platform-tools/github';
+import { workspaceRoot } from '@portfolio/platform-tools/run';
+import { readState, type State } from '@portfolio/platform-tools/state';
+import { createSupabase } from '@portfolio/platform-tools/supabase';
+import { createVercel, type Vercel } from '@portfolio/platform-tools/vercel';
 import { activateVersion } from './activate';
-import { createSupabaseCorpusDb } from './db';
-import { triggerDeployHook } from './deployHook';
+import { createSupabaseCorpusDb, type CorpusDb } from './db';
+import { DEPLOY_HOOK_NAME, DeployHookError, triggerDeployHook } from './deployHook';
 import { exportCorpus } from './export';
 import { checkFingerprint } from './fingerprint';
 import { assessMaintenance, runMaintenance } from './maintenance';
 import type { RecheckCommand } from './fingerprint';
 import { assertImportAllowed, importCorpus } from './import';
-import { RELEASE_COMMAND_URL, parseReleaseArgs } from './release';
-import type { ReleaseArgs, ReleaseCommand } from './release';
+import { publishCorpus } from './publish';
+import { RELEASE_COMMAND_URL, evaluateDraft, parseReleaseArgs } from './release';
+import type { EvalChoice, EvalSelection, GateReport, ReleaseArgs, ReleaseCommand } from './release';
+import { resolveTarget, type Target, type TargetDeps, type TargetKind } from './target';
+import { warnBeforeActivate, warnBeforeRelease } from './warnings';
 
 const USAGE = `usage:
-  pnpm corpus import [<dir>] [--note "text"]   (no <dir>: data/personal/corpus)
-  pnpm corpus export <versionId> <outDir>
-  pnpm corpus release <draftId> [--model <id>] [--max-cost <usd>]   (full eval; on pass: ready -> active -> deploy hook; needs ANTHROPIC_EVAL_API_KEY)
-  pnpm corpus activate <versionId>   (also the rollback; re-runnable; then triggers VERCEL_DEPLOY_HOOK_URL if set)
-  pnpm corpus recheck [--max-cost <usd>]   (after a prompt/tool/config/model change: full eval on the ACTIVE corpus; on pass records the new eval fingerprint; needs ANTHROPIC_EVAL_API_KEY)
-  pnpm corpus maintenance   (the daily cron: purge old chats, settle stale reservations, report the active version; fails when none is active)
-  pnpm corpus fingerprint-check   (free: exits 1 unless the active version has a passing eval for today's prompt, config and model; the deploy gate)`;
+  pnpm corpus publish --target local|prod --evals all|none|pick [--categories a,b] [--max-cost <usd>] [--yes]
+      (import data/personal/corpus, run the chosen evals, show what is untested, confirm, activate, rebuild the site)
+  pnpm corpus import [<dir>] --target local|prod [--note "text"] [--yes]   (no <dir>: data/personal/corpus)
+  pnpm corpus export <versionId> <outDir> --target local|prod
+  pnpm corpus release <draftId> --target local|prod [--evals all|none|pick] [--categories a,b] [--model <id>] [--max-cost <usd>] [--yes]
+      (default --evals all; on a pass or a skip: ready -> active -> deploy hook)
+  pnpm corpus activate <versionId> --target local|prod [--yes]   (also the rollback; re-runnable; then rebuilds the site)
+  pnpm corpus recheck --target local|prod [--max-cost <usd>] [--yes]   (after a prompt/config/model change: full eval on the ACTIVE corpus)
+  pnpm corpus fingerprint-check --target local|prod   (free: exits 1 unless the active version has a full eval for today's prompt, config and model)
+  pnpm corpus maintenance      (CI cron, reads SUPABASE_URL: purge old chats, settle stale reservations; fails when no version is active)
+  pnpm corpus active-version   (CI, reads SUPABASE_URL: prints the active version id, exit 3 when there is none)
+  Evals are paid and need ANTHROPIC_EVAL_API_KEY. Categories: ${CATEGORIES.join(', ')}.`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -30,61 +47,102 @@ export class CliUsageError extends Error {
   }
 }
 
-type Command =
-  | { command: 'import'; dir: string | null; note: string }
-  | { command: 'export'; versionId: string; outDir: string }
-  | { command: 'activate'; versionId: string }
-  | { command: 'recheck'; maxCostUsd: number | undefined }
-  | { command: 'fingerprint-check' }
-  | { command: 'maintenance' }
-  | ReleaseArgs;
+type TargetFlags = { target?: TargetKind; yes?: boolean };
+
+export type Command = TargetFlags &
+  (
+    | { command: 'import'; dir: string | null; note: string }
+    | { command: 'export'; versionId: string; outDir: string }
+    | { command: 'activate'; versionId: string }
+    | { command: 'publish'; evals?: EvalChoice; maxCostUsd: number | undefined }
+    | { command: 'recheck'; maxCostUsd: number | undefined }
+    | { command: 'fingerprint-check' }
+    | { command: 'maintenance' }
+    | { command: 'active-version' }
+    | (ReleaseArgs & { evals?: EvalChoice })
+  );
+
+/** Which commands each flag belongs to. */
+const FLAG_COMMANDS: Record<string, readonly string[]> = {
+  note: ['import'],
+  model: ['release'],
+  'max-cost': ['release', 'publish', 'recheck'],
+  evals: ['release', 'publish'],
+  categories: ['release', 'publish'],
+  target: ['import', 'export', 'release', 'activate', 'publish', 'recheck', 'fingerprint-check'],
+  yes: ['import', 'release', 'activate', 'publish', 'recheck'],
+};
+
+const COMMANDS = ['import', 'export', 'activate', 'release', 'publish', 'recheck', 'fingerprint-check', 'maintenance', 'active-version'];
+
+export function parseEvalChoice(evals: string, categories: string | undefined): EvalChoice {
+  if (evals !== 'all' && evals !== 'none' && evals !== 'pick') throw new CliUsageError('--evals must be all, none or pick');
+  if (evals !== 'pick') {
+    if (categories !== undefined) throw new CliUsageError('--categories only applies to --evals pick');
+    return { mode: evals };
+  }
+  const picked = [...new Set((categories ?? '').split(',').map((c) => c.trim()).filter(Boolean))];
+  if (picked.length === 0) throw new CliUsageError(`--evals pick needs --categories (${CATEGORIES.join(', ')})`);
+  const unknown = picked.filter((c) => !(CATEGORIES as readonly string[]).includes(c));
+  if (unknown.length > 0) throw new CliUsageError(`unknown categor(y|ies): ${unknown.join(', ')} (use ${CATEGORIES.join(', ')})`);
+  return { mode: 'pick', categories: picked };
+}
 
 export function parseArgs(argv: string[]): Command {
   let parsed;
   try {
-    parsed = parseNodeArgs({ args: argv, allowPositionals: true, strict: true, options: { note: { type: 'string' }, model: { type: 'string' }, 'max-cost': { type: 'string' } } });
+    parsed = parseNodeArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: { note: { type: 'string' }, model: { type: 'string' }, 'max-cost': { type: 'string' }, target: { type: 'string' }, yes: { type: 'boolean' }, evals: { type: 'string' }, categories: { type: 'string' } },
+    });
   } catch (error) {
     throw new CliUsageError(error instanceof Error ? error.message : String(error));
   }
   const [command, ...rest] = parsed.positionals;
-  const { note, model } = parsed.values;
+  if (command === undefined) throw new CliUsageError('missing command');
+  if (!COMMANDS.includes(command)) throw new CliUsageError(`unknown command '${command}'`);
+  for (const flag of Object.keys(parsed.values)) {
+    const allowed = FLAG_COMMANDS[flag] ?? [];
+    if (!allowed.includes(command)) throw new CliUsageError(`--${flag} only applies to ${allowed.join(', ')}`);
+  }
+  const { note, model, target, yes, categories } = parsed.values;
   const maxCost = parsed.values['max-cost'];
-  if (command !== 'release' && model !== undefined) throw new CliUsageError('--model only applies to release');
-  if (command !== 'release' && command !== 'recheck' && maxCost !== undefined) throw new CliUsageError('--max-cost only applies to release and recheck');
+  if (target !== undefined && target !== 'local' && target !== 'prod') throw new CliUsageError('--target must be local or prod');
+  if (categories !== undefined && parsed.values.evals === undefined) throw new CliUsageError('--categories only applies to --evals pick');
+  const evals = parsed.values.evals === undefined ? undefined : parseEvalChoice(parsed.values.evals, categories);
+  const flags: TargetFlags = { ...(target && { target }), ...(yes && { yes }) };
+  const only = (count: number, what: string) => {
+    if (rest.length !== count) throw new CliUsageError(`${command} takes ${what}`);
+  };
 
-  if (command === 'import') {
-    if (rest.length > 1) throw new CliUsageError('import takes at most one <dir>');
-    return { command, dir: rest[0] ?? null, note: note ?? '' };
+  switch (command) {
+    case 'import':
+      if (rest.length > 1) throw new CliUsageError('import takes at most one <dir>');
+      return { command, dir: rest[0] ?? null, note: note ?? '', ...flags };
+    case 'export':
+      only(2, '<versionId> and <outDir>');
+      return { command, versionId: rest[0] as string, outDir: rest[1] as string, ...flags };
+    case 'activate':
+      only(1, 'exactly one <versionId>');
+      return { command, versionId: rest[0] as string, ...flags };
+    case 'release':
+      try {
+        return { ...parseReleaseArgs(rest, { model, 'max-cost': maxCost }), ...flags, ...(evals && { evals }) };
+      } catch (error) {
+        throw new CliUsageError(error instanceof Error ? error.message : String(error));
+      }
+    case 'publish':
+      only(0, 'no arguments');
+      return { command, maxCostUsd: parseMaxCost(maxCost), ...flags, ...(evals && { evals }) };
+    case 'recheck':
+      only(0, 'no arguments');
+      return { command, maxCostUsd: parseMaxCost(maxCost), ...flags };
+    default:
+      only(0, 'no arguments');
+      return { command: command as 'fingerprint-check' | 'maintenance' | 'active-version', ...flags };
   }
-  if (command === 'export') {
-    if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    if (rest.length !== 2) throw new CliUsageError('export takes <versionId> and <outDir>');
-    return { command, versionId: rest[0] as string, outDir: rest[1] as string };
-  }
-  if (command === 'activate') {
-    if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    if (rest.length !== 1) throw new CliUsageError('activate takes exactly one <versionId>');
-    return { command, versionId: rest[0] as string };
-  }
-  if (command === 'release') {
-    if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    try {
-      return parseReleaseArgs(rest, { model, 'max-cost': maxCost });
-    } catch (error) {
-      throw new CliUsageError(error instanceof Error ? error.message : String(error));
-    }
-  }
-  if (command === 'recheck') {
-    if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    if (rest.length !== 0) throw new CliUsageError('recheck takes no arguments');
-    return { command, maxCostUsd: parseMaxCost(maxCost) };
-  }
-  if (command === 'fingerprint-check' || command === 'maintenance') {
-    if (note !== undefined) throw new CliUsageError('--note only applies to import');
-    if (rest.length !== 0) throw new CliUsageError(`${command} takes no arguments`);
-    return { command };
-  }
-  throw new CliUsageError(command === undefined ? 'missing command' : `unknown command '${command}'`);
 }
 
 function parseMaxCost(raw: string | undefined): number | undefined {
@@ -101,13 +159,13 @@ export function resolveImportDir(dir: string | null, personal: string = corpusDi
   return personal;
 }
 
-/** The release gate needs the owner's whole data set: corpus and eval cases (D17, D34). Throws with every problem and its fix. */
-export function assertReleaseReady(layout: typeof LAYOUT = LAYOUT): void {
-  const { errors } = checkContent(layout, { data: 'personal', release: true });
+/** What a release needs from data/personal: the corpus always, eval cases as far as the chosen evals use them. */
+export function assertReleaseReady(layout: typeof LAYOUT = LAYOUT, evals: EvalChoice = { mode: 'all' }): void {
+  const { errors } = checkContent(layout, { data: 'personal', release: evals.mode === 'all', ...(evals.mode === 'pick' && { categories: evals.categories }) });
   if (errors.length > 0) throw new Error(`pnpm content:check --release failed (${errors.length} problem${errors.length === 1 ? '' : 's'}):\n${errors.map((e) => `  - ${e}`).join('\n')}`);
 }
 
-/** Reads the connection settings from the environment. Error messages name variables, never values. */
+/** Reads the connection settings from the environment (CI only). Error messages name variables, never values. */
 export function readConfig(env: NodeJS.ProcessEnv): { url: string; serviceRoleKey: string } {
   const url = env['SUPABASE_URL'];
   const serviceRoleKey = env['SUPABASE_SERVICE_ROLE_KEY'];
@@ -116,54 +174,252 @@ export function readConfig(env: NodeJS.ProcessEnv): { url: string; serviceRoleKe
   return { url, serviceRoleKey };
 }
 
+type Gate = {
+  selection: EvalSelection;
+  run: (docs: CorpusDoc[], contentHash: string) => Promise<GateReport>;
+  format: (report: GateReport) => string;
+};
+
+/** What @portfolio/evals provides. It depends on this package, so it is loaded by file location, on demand. */
+export type EvalsEntry = {
+  createGate: (o: { env: NodeJS.ProcessEnv; choice: Exclude<EvalChoice, { mode: 'none' }>; model: ReleaseArgs['model']; maxCostUsd: number | undefined }) => Promise<Gate>;
+  releaseCommand: ReleaseCommand;
+  recheckCommand: RecheckCommand;
+};
+
+export type RunDeps = {
+  env: NodeJS.ProcessEnv;
+  log: (message: string) => void;
+  /** A person is at the terminal, so a missing choice is asked for. */
+  interactive: boolean;
+  ask: (question: string) => Promise<string>;
+  state: () => State;
+  supabase: TargetDeps['supabase'];
+  vercel: Pick<Vercel, 'deployHookUrl'>;
+  github: Pick<Github, 'mainTipCi'>;
+  makeDb: (url: string, serviceRoleKey: string) => CorpusDb;
+  triggerHook: (url: string | null) => Promise<void>;
+  loadEvals: () => Promise<EvalsEntry>;
+  /** `pnpm content:check --release` for data/personal. */
+  checkContent?: (evals: EvalChoice) => void;
+  importDir?: (dir: string | null) => string;
+};
+
+const yes = (answer: string) => /^y(es)?$/i.test(answer.trim());
+
+async function targetKind(args: Command, deps: RunDeps): Promise<TargetKind> {
+  if (args.target !== undefined) return args.target;
+  if (deps.interactive) {
+    const answer = (await deps.ask('Target: the local stack or your hosted project? [local/prod] ')).trim();
+    if (answer === 'local' || answer === 'prod') return answer;
+  }
+  throw new CliUsageError('--target local|prod is required');
+}
+
+/** Resolves the target, prints it, and for a write makes sure it can be confirmed (before any database call). */
+async function openTarget(args: Command, deps: RunDeps, write: boolean): Promise<Target> {
+  const target = await resolveTarget(await targetKind(args, deps), { state: deps.state(), supabase: deps.supabase });
+  deps.log(target.label);
+  if (write && !args.yes && !deps.interactive) throw new CliUsageError('this writes to the database above: pass --yes to confirm it');
+  return target;
+}
+
+async function confirm(args: Command, deps: RunDeps, question: string): Promise<boolean> {
+  return args.yes === true || yes(await deps.ask(`${question} [y/N] `));
+}
+
+/** Rebuilds the production site through the project's deploy hook; the local target has no site to rebuild. */
+function siteHook(target: Target, deps: RunDeps): (() => Promise<void>) | null {
+  if (target.kind === 'local') return null;
+  return async () => {
+    const project = deps.state().vercel;
+    let url: string | null = null;
+    if (project !== undefined) {
+      try {
+        url = await deps.vercel.deployHookUrl(project, DEPLOY_HOOK_NAME, 'main');
+      } catch {
+        // the CLI's own message may carry the hook URL: not passed on
+        throw new DeployHookError('could not read the deploy hook from Vercel (is `pnpm vercel login` done?)');
+      }
+    }
+    await deps.triggerHook(url);
+  };
+}
+
+/** CI on the tip of main, asked only when a site rebuild follows (the prod target). */
+function siteCi(target: Target, deps: RunDeps): { ci?: () => Promise<CiState> } {
+  if (target.kind === 'local') return {};
+  return {
+    ci: async () => {
+      const repo = deps.state().github?.repo;
+      if (repo === undefined) throw new Error('no repo picked yet');
+      return deps.github.mainTipCi(repo);
+    },
+  };
+}
+
+async function askEvals(args: { evals?: EvalChoice }, deps: RunDeps): Promise<EvalChoice> {
+  if (args.evals !== undefined) return args.evals;
+  if (!deps.interactive) throw new CliUsageError('--evals all|none|pick is required (all and pick are paid model calls)');
+  const mode = (await deps.ask('Evals before publishing? all (paid) / pick (paid) / none [all/pick/none] ')).trim();
+  return parseEvalChoice(mode, mode === 'pick' ? await deps.ask(`Categories, comma separated (${CATEGORIES.join(', ')}): `) : undefined);
+}
+
+function assertRepoCheckout(command: string): void {
+  if (!existsSync(fileURLToPath(RELEASE_COMMAND_URL))) throw new Error(`${command} needs the monorepo checkout: evals/src/release-command.ts not found`);
+}
+
+/** Runs one command; returns the exit code. */
+export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
+  const open = async (write: boolean) => {
+    const target = await openTarget(args, deps, write);
+    return { target, db: () => deps.makeDb(target.url, target.serviceRoleKey) };
+  };
+  const confirmOrStop = async (target: Target) => {
+    if (!(await confirm(args, deps, `Write to this database (${target.kind})?`))) throw new Error('cancelled: nothing was changed');
+  };
+  const checkReady = deps.checkContent ?? ((evals: EvalChoice) => assertReleaseReady(LAYOUT, evals));
+  const importDirOf = deps.importDir ?? resolveImportDir;
+
+  switch (args.command) {
+    case 'maintenance': {
+      const config = readConfig(deps.env);
+      const result = await runMaintenance(config.url, config.serviceRoleKey);
+      deps.log(JSON.stringify(result));
+      const { errors, warnings } = assessMaintenance(result);
+      for (const w of warnings) deps.log(`::warning::${w}`);
+      for (const e of errors) deps.log(`::error::${e}`);
+      return errors.length > 0 ? 1 : 0;
+    }
+    case 'active-version': {
+      const config = readConfig(deps.env);
+      const id = await deps.makeDb(config.url, config.serviceRoleKey).activeVersionId();
+      deps.log(id ?? 'no active corpus version');
+      return id === null ? 3 : 0;
+    }
+    case 'fingerprint-check': {
+      const { target, db } = await open(false);
+      const result = await checkFingerprint(db(), target.kind);
+      deps.log(result.ok ? 'eval fingerprint is current: the active version has a full passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);
+      return result.ok ? 0 : 1;
+    }
+    case 'export': {
+      const { db } = await open(false);
+      await exportCorpus(args.versionId, db(), args.outDir);
+      deps.log(`exported version ${args.versionId} to ${args.outDir}`);
+      return 0;
+    }
+    case 'import': {
+      const dir = importDirOf(args.dir);
+      const { target, db } = await open(true);
+      await confirmOrStop(target);
+      const note = args.note || `imported from ${basename(resolve(dir))}`;
+      const { versionId, contentHash } = await importCorpus(dir, db(), note, (docs) => assertImportAllowed(dir, docs, target.url));
+      deps.log(`imported ${dir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
+      return 0;
+    }
+    case 'activate': {
+      const { target, db } = await open(true);
+      const database = db();
+      await warnBeforeActivate(database, args.versionId, { ...siteCi(target, deps), log: deps.log });
+      await confirmOrStop(target);
+      const hook = siteHook(target, deps);
+      // the database decides whether this version may become active
+      await activateVersion(args.versionId, database, hook ?? (async () => deps.log('local target: no site rebuild')), deps.log);
+      return 0;
+    }
+    case 'release': {
+      const evals = args.evals ?? ({ mode: 'all' } as const);
+      checkReady(evals);
+      const { target, db } = await open(true);
+      const database = db();
+      await warnBeforeRelease(await database.getActive(), evals, { ...siteCi(target, deps), log: deps.log });
+      await confirmOrStop(target);
+      const hook = siteHook(target, deps) ?? (async () => deps.log('local target: no site rebuild'));
+      if (evals.mode === 'none') {
+        await evaluateDraft(args.draftId, { db: database, target: target.kind, evals, runEvals: () => Promise.reject(new Error('unused')), log: deps.log });
+        await activateVersion(args.draftId, database, hook, deps.log);
+        return 0;
+      }
+      assertRepoCheckout('release');
+      const { releaseCommand } = await deps.loadEvals();
+      const { pass } = await releaseCommand({ args: { ...args, evals }, target: target.kind, db: database, hook, env: deps.env });
+      return pass ? 0 : 1;
+    }
+    case 'recheck': {
+      const { target, db } = await open(true);
+      await confirmOrStop(target);
+      assertRepoCheckout('recheck');
+      const { recheckCommand } = await deps.loadEvals();
+      const { pass } = await recheckCommand({ maxCostUsd: args.maxCostUsd, target: target.kind, db: db(), env: deps.env });
+      return pass ? 0 : 1;
+    }
+    case 'publish': {
+      const evals = await askEvals(args, deps);
+      checkReady(evals);
+      const dir = importDirOf(null);
+      const { target, db } = await open(true);
+      let gate: Gate | null = null;
+      if (evals.mode !== 'none') {
+        assertRepoCheckout('publish');
+        // needs the eval key and the cases: checked before anything is written
+        gate = await (await deps.loadEvals()).createGate({ env: deps.env, choice: evals, model: CHAT_MODEL, maxCostUsd: args.maxCostUsd });
+      }
+      const hook = siteHook(target, deps);
+      const { published } = await publishCorpus({
+        db: db(),
+        dir,
+        note: `published from ${basename(resolve(dir, '..'))}/${basename(dir)}`,
+        target: target.kind,
+        targetUrl: target.url,
+        evals: gate?.selection ?? { mode: 'none' },
+        ...(gate && { runEvals: gate.run, onReport: (report: GateReport) => deps.log(gate.format(report)) }),
+        ...siteCi(target, deps),
+        confirm: () => confirm(args, deps, 'Publish this corpus?'),
+        hook,
+        log: deps.log,
+      });
+      return published ? 0 : 1;
+    }
+  }
+}
+
+// ANTHROPIC_API_KEY only so the eval key can be checked against it
+const EVAL_KEY_NAMES = ['ANTHROPIC_EVAL_API_KEY', 'ANTHROPIC_API_KEY'];
+
+/** All that `.env.local` may give this CLI: never a database, and never over a value the process already has. */
+export function loadEvalKeys(root: string, env: NodeJS.ProcessEnv): void {
+  const file = join(root, '.env.local');
+  if (!existsSync(file)) return;
+  const values = parseEnv(readFileSync(file, 'utf8'));
+  for (const name of EVAL_KEY_NAMES) if (env[name] === undefined && values[name] !== undefined) env[name] = values[name];
+}
+
 async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
-  if (args.command === 'release') assertReleaseReady();
-  const importDir = args.command === 'import' ? resolveImportDir(args.dir) : '';
-  const config = readConfig(process.env);
-  const db = createSupabaseCorpusDb(config.url, config.serviceRoleKey);
-
-  if (args.command === 'import') {
-    const note = args.note || `imported from ${basename(resolve(importDir))}`;
-    const { versionId, contentHash } = await importCorpus(importDir, db, note, (docs) =>
-      assertImportAllowed(importDir, docs, config.url),
-    );
-    console.log(`imported ${importDir} as draft version ${versionId}\ncontent_hash ${contentHash}`);
-  } else if (args.command === 'release') {
-    // The evals live in @portfolio/evals, which depends on this package: it is loaded only here, by file location,
-    // so there is no package cycle. It reads ANTHROPIC_EVAL_API_KEY and refuses before touching the database without it.
-    if (!existsSync(fileURLToPath(RELEASE_COMMAND_URL))) {
-      throw new Error('release needs the monorepo checkout: evals/src/release-command.ts not found');
-    }
-    const entry = (await import(RELEASE_COMMAND_URL.href)) as { releaseCommand: ReleaseCommand };
-    const { pass } = await entry.releaseCommand({ args, db, hook: () => triggerDeployHook(), env: process.env });
-    if (!pass) process.exitCode = 1;
-  } else if (args.command === 'recheck') {
-    if (!existsSync(fileURLToPath(RELEASE_COMMAND_URL))) {
-      throw new Error('recheck needs the monorepo checkout: evals/src/release-command.ts not found');
-    }
-    const entry = (await import(RELEASE_COMMAND_URL.href)) as { recheckCommand: RecheckCommand };
-    const { pass } = await entry.recheckCommand({ maxCostUsd: args.maxCostUsd, db, env: process.env });
-    if (!pass) process.exitCode = 1;
-  } else if (args.command === 'maintenance') {
-    const result = await runMaintenance(config.url, config.serviceRoleKey);
-    console.log(JSON.stringify(result));
-    const { errors, warnings } = assessMaintenance(result);
-    for (const w of warnings) console.log(`::warning::${w}`);
-    for (const e of errors) console.log(`::error::${e}`);
-    if (errors.length > 0) process.exitCode = 1;
-  } else if (args.command === 'fingerprint-check') {
-    const result = await checkFingerprint(db);
-    console.log(result.ok ? 'eval fingerprint is current: the active version has a full passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);
-    if (!result.ok) process.exitCode = 1;
-  } else if (args.command === 'activate') {
-    // The database decides whether this version may become active; the hook URL comes only from the environment.
-    await activateVersion(args.versionId, db, () => triggerDeployHook());
-    console.log(`activated version ${args.versionId}`);
-  } else {
-    await exportCorpus(args.versionId, db, args.outDir);
-    console.log(`exported version ${args.versionId} to ${args.outDir}`);
-  }
+  loadEvalKeys(workspaceRoot(), process.env);
+  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  process.exitCode = await runCorpus(args, {
+    env: process.env,
+    log: (message) => console.log(message),
+    interactive,
+    ask: async (question) => {
+      if (!interactive) return '';
+      const terminal = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return await terminal.question(question);
+      } finally {
+        terminal.close();
+      }
+    },
+    state: () => readState(workspaceRoot()),
+    supabase: createSupabase(),
+    vercel: createVercel(),
+    github: createGithub(),
+    makeDb: createSupabaseCorpusDb,
+    triggerHook: (url) => triggerDeployHook(url),
+    loadEvals: async () => (await import(RELEASE_COMMAND_URL.href)) as EvalsEntry,
+  });
 }
 
 const entry = process.argv[1];

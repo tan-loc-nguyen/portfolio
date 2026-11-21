@@ -7,7 +7,13 @@ import { funFactsSourceProblems, readFunFacts, readSystemPrompt, readUiCopy, rel
 import { LAYOUT, PERSONAL_HINT, checksDir, corpusDir, type Layout } from './layout.ts';
 
 /** Which data set is checked: the committed example (`pnpm test`, the build) or the owner's own (`release` needs its checks too). */
-export type CheckMode = { data: 'example' | 'personal'; release?: boolean };
+export type CheckMode = {
+  data: 'example' | 'personal';
+  /** A release: eval cases must be there. */
+  release?: boolean;
+  /** A release that runs only these categories: each needs a case (generic ones count), and no data checks directory is required. */
+  categories?: readonly string[];
+};
 export type CheckResult = { errors: Problem[]; warnings: Problem[] };
 
 // Content and data are plain text: no program may sit in them.
@@ -71,11 +77,25 @@ function mixedIconGroups(l: Layout, dataDir: string, docs: CorpusDoc[]): Problem
   });
 }
 
-function checkChecks(l: Layout, dataDir: string, docs: CorpusDoc[], required: boolean): CheckResult {
+function missingCategories(l: Layout, dataDir: string, own: boolean, categories: readonly string[]): Problem[] {
+  const cases = loadCases(own ? [l.genericChecks, checksDir(dataDir)] : [l.genericChecks]);
+  const missing = categories.filter((category) => !cases.some((c) => c.category === category));
+  if (missing.length === 0) return [];
+  return [`no eval case for the picked categor${missing.length === 1 ? 'y' : 'ies'}: ${missing.join(', ')} (add cases under ${rel(l, checksDir(dataDir))}/, or pick other categories)`];
+}
+
+function checkChecks(l: Layout, dataDir: string, docs: CorpusDoc[], required: boolean, categories?: readonly string[]): CheckResult {
   const dir = checksDir(dataDir);
   const where = `${rel(l, dir)}/`;
   const hasFiles = existsSync(dir) && readdirSync(dir).some((n) => n.endsWith('.yaml'));
   if (!hasFiles) {
+    if (categories !== undefined) {
+      try {
+        return { errors: missingCategories(l, dataDir, false, categories), warnings: [] };
+      } catch (error) {
+        return { errors: [error instanceof Error ? error.message : String(error)], warnings: [] };
+      }
+    }
     const message = `${where} has no .yaml eval case file: \`pnpm corpus release\` runs these cases against your corpus before it goes live. Start from data/example/checks/.`;
     return required ? { errors: [message], warnings: [] } : { errors: [], warnings: [message] };
   }
@@ -83,6 +103,7 @@ function checkChecks(l: Layout, dataDir: string, docs: CorpusDoc[], required: bo
     const cases = loadCases([l.genericChecks, dir]);
     const slugs = new Set(docs.map((d) => d.slug));
     const errors = cases.flatMap((c) => (c.withoutDocs ?? []).filter((s) => docs.length > 0 && !slugs.has(s)).map((s) => `${where}: case "${c.id}": withoutDocs names "${s}", which is not a document of the corpus`));
+    if (categories !== undefined) errors.push(...missingCategories(l, dataDir, true, categories));
     return { errors, warnings: [] };
   } catch (error) {
     return { errors: [error instanceof Error ? error.message : String(error)], warnings: [] };
@@ -118,7 +139,7 @@ export function checkContent(l: Layout = LAYOUT, mode: CheckMode): CheckResult {
   const corpus = checkCorpus(l, dataDir);
   errors.push(...corpus.problems);
   warnings.push(...mixedIconGroups(l, dataDir, corpus.docs));
-  const checks = checkChecks(l, dataDir, corpus.docs, !personal || mode.release === true);
+  const checks = checkChecks(l, dataDir, corpus.docs, !personal || mode.release === true, mode.categories);
   errors.push(...checks.errors);
   warnings.push(...checks.warnings);
   return { errors, warnings };

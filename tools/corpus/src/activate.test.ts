@@ -64,12 +64,11 @@ describe('activateVersion', () => {
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  it('with the hook URL unset: logs a warning, still activates', async () => {
-    vi.stubEnv('VERCEL_DEPLOY_HOOK_URL', '');
+  it('without a deploy hook: logs a warning, still activates', async () => {
     const id = await readyVersion();
     const warn = vi.fn();
     const fetchFn = vi.fn();
-    await activateVersion(id, db, () => triggerDeployHook(undefined, { fetch: fetchFn, warn }), log);
+    await activateVersion(id, db, () => triggerDeployHook(null, { fetch: fetchFn, warn }), log);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(fetchFn).not.toHaveBeenCalled();
     expect((await db.getVersion(id)).status).toBe('active');
@@ -92,7 +91,7 @@ describe('activateVersion', () => {
       const message = (error as Error).message;
       expect(message).toContain(`corpus version ${id} is active`);
       expect(message).toContain('500 Internal Server Error');
-      expect(message).toContain(`pnpm corpus activate ${id}`);
+      expect(message).toContain(`pnpm corpus activate ${id} --target prod`);
       expect(message).toMatch(/safe to re-run/);
       expect((error as Error).cause).toBeUndefined(); // the raw error never rides along (a logger could print it)
       expect((await db.getVersion(id)).status).toBe('active');

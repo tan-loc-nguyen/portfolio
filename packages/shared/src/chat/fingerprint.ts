@@ -1,4 +1,4 @@
-// Runtime-neutral (Web Crypto, no `node:` imports): the deploy check and the eval commands both run on Node.
+// Runtime-neutral (Web Crypto, no `node:` imports): `fingerprint-check` and the eval commands both run on Node.
 import type { CorpusDoc } from '../corpus/schema.ts';
 import type { ChatConfig } from './config.ts';
 import { CHAT_CONFIG } from './config.ts';

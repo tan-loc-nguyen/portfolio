@@ -5,7 +5,7 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  workflow_dispatch: # by hand: also the emergency path (it skips CI) and the re-run after `pnpm corpus recheck` fixed a stale eval fingerprint
+  workflow_dispatch: # by hand: also the emergency path (it skips CI)
 
 permissions:
   contents: read
@@ -68,8 +68,6 @@ jobs:
           echo "::add-mask::${pass}"
           echo "::add-mask::${url}"
           pnpm supabase db push --remote="$url" --yes
-      - name: Eval fingerprint gate (free, no model calls)
-        run: pnpm corpus fingerprint-check
       - name: Deploy the chat function
         run: pnpm supabase functions deploy chat --remote="$SUPABASE_PROJECT_REF" --yes
       - name: Smoke test (a disallowed origin must be refused, not crash)

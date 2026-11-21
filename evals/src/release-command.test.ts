@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import { worstCaseUsd } from '@portfolio/shared';
 import { GATE_REPEATS as CORPUS_GATE_REPEATS } from '@portfolio/corpus-tools/release';
-import { GATE_REPEATS } from './runner';
-import { projectGateCost, recheckCommand, releaseCommand } from './release-command';
+import { GATE_REPEATS, casesForCategories } from './runner';
+import { createGate, projectGateCost, recheckCommand, releaseCommand } from './release-command';
 
 /** A database that fails the test on ANY call. */
 function untouchedDb(): CorpusDb {
@@ -19,29 +19,29 @@ const args = { command: 'release', draftId: 'abc', model: 'claude-opus-5-5', max
 describe('releaseCommand', () => {
   it('refuses without ANTHROPIC_EVAL_API_KEY before any database call or hook', async () => {
     const hook = vi.fn(async () => {});
-    await expect(releaseCommand({ args, db: untouchedDb(), hook, env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+    await expect(releaseCommand({ args, target: 'local', db: untouchedDb(), hook, env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
     expect(hook).not.toHaveBeenCalled();
   });
 
   it('never accepts the production key instead', async () => {
     await expect(
-      releaseCommand({ args, db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }),
+      releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }),
     ).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
   });
 
   it('does not echo key values in the refusal', async () => {
-    const error = await releaseCommand({ args, db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
+    const error = await releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
     expect((error as Error).message).not.toContain('sk-prod-secret');
   });
 });
 
 describe('recheckCommand (pnpm corpus recheck)', () => {
   it('refuses without ANTHROPIC_EVAL_API_KEY before any database call', async () => {
-    await expect(recheckCommand({ maxCostUsd: undefined, db: untouchedDb(), env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+    await expect(recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
   });
 
   it('never accepts the production key instead, and does not echo it', async () => {
-    const error = await recheckCommand({ maxCostUsd: undefined, db: untouchedDb(), env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
+    const error = await recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
     expect((error as Error).message).toMatch(/ANTHROPIC_EVAL_API_KEY/);
     expect((error as Error).message).not.toContain('sk-prod-secret');
   });
@@ -76,3 +76,22 @@ describe('GATE_REPEATS', () => {
     expect(GATE_REPEATS).toBe(3);
   });
 });
+
+describe('casesForCategories (--evals pick)', () => {
+  const cases = [{ id: 'a', category: 'fact' }, { id: 'b', category: 'attack' }, { id: 'c', category: 'fact' }] as never[];
+
+  it('keeps only the picked categories', () => {
+    expect(casesForCategories(cases, ['fact']).map((c) => (c as { id: string }).id)).toEqual(['a', 'c']);
+  });
+
+  it('fails, naming a picked category without a case', () => {
+    expect(() => casesForCategories(cases, ['fact', 'weakness'])).toThrow(/no eval case for: weakness/);
+  });
+});
+
+describe('createGate', () => {
+  it('refuses without the eval key before it loads any case', async () => {
+    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: 'claude-sonnet-5-5', maxCostUsd: undefined })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  });
+});
+

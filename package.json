@@ -33,7 +33,7 @@
     "db:seed-local": "node --import tsx supabase/functions/chat/integration/seed-local.ts",
     "db:test:concurrency": "bash supabase/tests/concurrency/spend-race.sh",
     "precorpus": "node --import tsx tools/content/src/cli.ts build",
-    "corpus": "node --env-file-if-exists=.env.local --import tsx tools/corpus/src/cli.ts",
+    "corpus": "node --import tsx tools/corpus/src/cli.ts",
     "preeval": "node --import tsx tools/content/src/cli.ts build",
     "eval": "node --env-file-if-exists=.env.local --import tsx evals/src/cli.ts",
     "pretest:integration": "node --import tsx tools/content/src/cli.ts build",

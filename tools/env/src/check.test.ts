@@ -90,6 +90,12 @@ describe('checkLocal (names only, never values)', () => {
     expect(errors).toEqual(['.env.local has CORPUS_SOURCE, which was removed: removed: the build picks the corpus from where it runs']);
   });
 
+  it('VERCEL_DEPLOY_HOOK_URL is an old name', () => {
+    const { errors } = checkLocal(repo({ '.env.local': 'VERCEL_DEPLOY_HOOK_URL=SECRET-HOOK\n' }));
+    expect(errors).toEqual([expect.stringContaining('.env.local has VERCEL_DEPLOY_HOOK_URL, which was removed')]);
+    expect(errors.join()).not.toContain('SECRET-HOOK');
+  });
+
   it('is quiet for a clean root .env.local, and when there is none', () => {
     expect(checkLocal(repo({ '.env.local': 'A_VAR=1\nB_VAR=2\n' }))).toEqual({ errors: [], warnings: [] });
     expect(checkLocal(repo())).toEqual({ errors: [], warnings: [] });

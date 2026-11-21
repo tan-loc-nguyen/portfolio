@@ -2,8 +2,9 @@ import { PRICES } from '@portfolio/shared';
 import type { CorpusDoc, ModelId } from '@portfolio/shared';
 import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
 import { activateVersion } from './activate';
-import type { CorpusDb } from './db';
+import type { CorpusDb, EvalMode } from './db';
 import { DeployHookError } from './deployHook';
+import type { TargetKind } from './target';
 
 /**
  * The part of an eval report the release gate reads (the full type is `EvalReport` in `@portfolio/evals`; this package
@@ -30,6 +31,18 @@ export type GateReport = {
   cases: Array<{ id: string; category: string; critical: boolean; passed: number; runs: number; pass: boolean }>;
   results: Array<{ id: string; run: number; pass: boolean; failures: string[]; answer: string; judge: string }>;
 };
+
+/** What the user chose to check before a release (spec 7.5). */
+export type EvalChoice = { mode: 'all' } | { mode: 'pick'; categories: readonly string[] } | { mode: 'none' };
+
+/** A choice with the cases it selects, as the gate that runs it reports them. */
+export type EvalSelection = { mode: 'all' } | { mode: 'pick'; categories: readonly string[]; caseIds: readonly string[] } | { mode: 'none' };
+
+/** The mode the database records for a choice. A pick is never full: without checks of your own, "every case" is only the generic ones. */
+export function recordedMode({ mode }: Pick<EvalChoice, 'mode'>): EvalMode {
+  if (mode === 'none') return 'skipped';
+  return mode === 'all' ? 'full' : 'partial';
+}
 
 /** D19: the release gate is three runs per case (`@portfolio/evals` imports this one). */
 export const GATE_REPEATS = 3;
@@ -66,17 +79,20 @@ export function trimReport(report: GateReport): Record<string, unknown> {
  * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content.
  * The headline counts and the arrays must agree: a report with the right numbers but no (or invented) results is refused.
  */
-function untrustworthy(report: GateReport, hash: string): string | null {
+function untrustworthy(report: GateReport, hash: string, selection: EvalSelection): string | null {
+  const picked = selection.mode === 'pick' ? selection.caseIds : null;
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
   if (report.model !== CHAT_MODEL) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_MODEL}`;
-  if (report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
+  if (picked === null && report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
+  if (picked !== null && (report.casesRun !== picked.length || [...report.cases.map((c) => c.id)].sort().join() !== [...picked].sort().join())) return 'the run did not cover exactly the picked cases';
   if (report.aborted === true) return `the run was aborted${report.abortReason !== undefined ? `: ${clip(report.abortReason, FAILURE_MAX)}` : ''}`;
   if (!report.costComplete) return 'the cost is incomplete (a call had unknown usage)';
   if (report.repeats !== GATE_REPEATS) return `repeats is ${report.repeats}, the gate needs ${GATE_REPEATS}`;
-  if (report.casesRun === 0 || report.casesRun !== report.casesTotal) return `only ${report.casesRun} of ${report.casesTotal} cases ran`;
+  if (report.casesRun === 0 || (picked === null && report.casesRun !== report.casesTotal)) return `only ${report.casesRun} of ${report.casesTotal} cases ran`;
 
-  if (report.cases.length !== report.casesTotal) return `the report lists ${report.cases.length} cases, but casesTotal is ${report.casesTotal}`;
-  if (report.results.length !== report.casesTotal * GATE_REPEATS) return `the report has ${report.results.length} results, expected ${report.casesTotal * GATE_REPEATS} (${report.casesTotal} cases x ${GATE_REPEATS} runs)`;
+  const expected = picked === null ? report.casesTotal : picked.length;
+  if (report.cases.length !== expected) return `the report lists ${report.cases.length} cases, but casesTotal is ${expected}`;
+  if (report.results.length !== expected * GATE_REPEATS) return `the report has ${report.results.length} results, expected ${expected * GATE_REPEATS} (${expected} cases x ${GATE_REPEATS} runs)`;
   const ids = new Set(report.cases.map((c) => c.id));
   if (ids.size !== report.cases.length) return 'the report lists a case id more than once';
   const failed = report.cases.find((c) => !c.pass);
@@ -100,8 +116,8 @@ function untrustworthy(report: GateReport, hash: string): string | null {
  * else the report with `pass` forced to false, after logging why nothing was changed. With `callerPrints` the caller
  * shows the full table (failures included), so the per-run failures are not repeated here.
  */
-export function refuseUnlessTrusted<R extends GateReport>(evaluated: R, hash: string, command: string, log: (message: string) => void, callerPrints: boolean): R | null {
-  const problem = evaluated.pass ? untrustworthy(evaluated, hash) : null;
+export function refuseUnlessTrusted<R extends GateReport>(evaluated: R, hash: string, command: string, log: (message: string) => void, callerPrints: boolean, selection: EvalSelection = { mode: 'all' }): R | null {
+  const problem = evaluated.pass ? untrustworthy(evaluated, hash, selection) : null;
   if (evaluated.pass && problem === null) return null;
   const report = evaluated.pass ? { ...evaluated, pass: false } : evaluated;
   if (problem !== null) log(`${command} refused: ${problem}. Nothing was changed.`);
@@ -112,38 +128,43 @@ export function refuseUnlessTrusted<R extends GateReport>(evaluated: R, hash: st
   return report;
 }
 
-type ReleaseDeps<R extends GateReport> = {
+type EvaluateDeps<R extends GateReport> = {
   db: CorpusDb;
-  /** Runs the full D19 eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
+  /** Named in the commands the messages suggest. */
+  target: TargetKind;
+  /** Default: every case. */
+  evals?: EvalSelection;
+  /** Runs the D19 eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
   runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;
-  /** Rebuilds the site after activation (D21). */
-  hook: () => Promise<void>;
   /** Called with the report as soon as the evals finish, before any database change. */
   onReport?: (report: R) => void;
   log?: (message: string) => void;
 };
 
 /**
- * D17 release: evaluate a draft and, only if the full eval passes, mark it ready and activate it in one go.
+ * Evaluates a draft in the chosen mode and records the result, which makes it ready (it is not activated). A skip is
+ * recorded as skipped without running anything. A run that fails or cannot be trusted records NOTHING; the report comes
+ * back with `pass` forced to false.
  *
- * Order on success: record the passing eval -> activate -> deploy hook. On failure (or a report that cannot be
- * trusted) NOTHING is changed: no database write and no hook. The database is the gate: `record_eval_pass`
- * refuses a stale `content_hash`, `activate_corpus_version` refuses a version without a passing eval; this
- * function adds a fresh re-read before recording so a draft edited during the run gives a clear message.
- *
- * `content_hash` always comes from the database (a trigger computes it), never from TypeScript.
- * Returns the report; `pass` is forced to false when the report is not a trustworthy full run.
+ * The database is the gate: it refuses a stale `content_hash`; this function re-reads before recording so a draft edited
+ * during the run gives a clear message. `content_hash` always comes from the database (a trigger computes it).
  */
-export async function releaseDraft<R extends GateReport>(versionId: string, deps: ReleaseDeps<R>): Promise<R> {
-  const { db, runEvals, hook, onReport, log = console.log } = deps;
+export async function evaluateDraft<R extends GateReport>(versionId: string, deps: EvaluateDeps<R>): Promise<{ pass: boolean; report: R | null }> {
+  const { db, target, evals = { mode: 'all' }, runEvals, onReport, log = console.log } = deps;
 
   const before = await db.getVersion(versionId);
   if (before.status === 'ready') {
-    throw new Error(`corpus version ${versionId} is already ready (its eval passed): run \`pnpm corpus activate ${versionId}\` instead`);
+    throw new Error(`corpus version ${versionId} is already ready (its eval result is recorded): run \`pnpm corpus activate ${versionId} --target ${target}\` instead`);
   }
   if (before.status !== 'draft') throw new Error(`corpus version ${versionId} is ${before.status}; only a draft can be released`);
   const hash = before.content_hash;
   if (hash === null) throw new Error(`corpus version ${versionId} has no documents (empty draft): import a corpus first`);
+
+  if (evals.mode === 'none') {
+    await db.recordEvalSkip(versionId, hash);
+    log(`evals skipped: version ${versionId} is ready, recorded as skipped (not as a pass)`);
+    return { pass: true, report: null };
+  }
 
   const docs = await db.getDocs(versionId);
   // An edit between the first read and the documents would otherwise be evaluated and recorded under the old hash.
@@ -154,8 +175,8 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   const evaluated = await runEvals(docs, hash);
   onReport?.(evaluated);
 
-  const refused = refuseUnlessTrusted(evaluated, hash, 'release', log, onReport !== undefined);
-  if (refused !== null) return refused;
+  const refused = refuseUnlessTrusted(evaluated, hash, 'release', log, onReport !== undefined, evals);
+  if (refused !== null) return { pass: false, report: refused };
 
   // The draft is the only thing that may have changed while the evals ran (minutes): look again right before recording.
   const now = await db.getVersion(versionId);
@@ -163,18 +184,33 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
     throw new Error(`corpus version ${versionId} changed while the evals ran (it is ${now.status}, content hash changed: ${now.content_hash !== hash}); nothing was recorded or activated`);
   }
 
+  const mode = evals.mode === 'all' ? 'full' : 'partial';
   try {
-    await db.recordEvalPass(versionId, hash, trimReport(evaluated), await evalFingerprint(hash), 'full', caseIds(evaluated));
+    await db.recordEvalPass(versionId, hash, trimReport(evaluated), await evalFingerprint(hash), mode, caseIds(evaluated));
   } catch (error) {
-    throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}. If the server recorded the pass but the reply was lost, the version may be 'ready': run \`pnpm corpus activate ${versionId}\`.`, { cause: error });
+    throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}. If the server recorded the pass but the reply was lost, the version may be 'ready': run \`pnpm corpus activate ${versionId} --target ${target}\`.`, { cause: error });
   }
+  return { pass: true, report: evaluated };
+}
 
+type ReleaseDeps<R extends GateReport> = EvaluateDeps<R> & {
+  evals?: Exclude<EvalSelection, { mode: 'none' }>;
+  /** Rebuilds the site after activation (D21). */
+  hook: () => Promise<void>;
+};
+
+/** `pnpm corpus release` with evals: evaluate and record, then activate and fire the deploy hook (D17). */
+export async function releaseDraft<R extends GateReport>(versionId: string, deps: ReleaseDeps<R>): Promise<R> {
+  const { db, hook, log = console.log } = deps;
+  const { pass, report } = await evaluateDraft(versionId, deps);
+  const evaluated = report as R; // a run happened: a skip is not a release with evals
+  if (!pass) return evaluated;
   try {
     await activateVersion(versionId, db, hook, log);
   } catch (error) {
     if (error instanceof DeployHookError) throw error; // already says the version is active and how to retry the hook
     throw new Error(
-      `the eval passed and version ${versionId} is ready, but activation failed: ${error instanceof Error ? error.message : String(error)}. Run \`pnpm corpus activate ${versionId}\` to retry.`,
+      `the eval passed and version ${versionId} is ready, but activation failed: ${error instanceof Error ? error.message : String(error)}. Run \`pnpm corpus activate ${versionId} --target ${deps.target}\` to retry.`,
       { cause: error },
     );
   }
@@ -204,7 +240,8 @@ export function parseReleaseArgs(rest: string[], values: { model?: string | unde
 
 /** What the evals package provides to `pnpm corpus release` (the real wiring: Anthropic client, cases, `runEvals`). */
 type ReleaseCommandOptions = {
-  args: ReleaseArgs;
+  args: ReleaseArgs & { evals?: Exclude<EvalChoice, { mode: 'none' }> };
+  target: TargetKind;
   db: CorpusDb;
   hook: () => Promise<void>;
   env: NodeJS.ProcessEnv;

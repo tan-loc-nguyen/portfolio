@@ -21,9 +21,10 @@ export type SourceSpec = { kind: 'example' } | { kind: 'personal' } | { kind: 'a
  * The case directories for a source: the generic cases of content/assistant/checks plus the checks that go with the data
  * (data/example/checks for `example`, data/personal/checks for everything else: the database holds the owner's corpus).
  */
-export function caseDirsFor(spec: SourceSpec): string[] {
+export function caseDirsFor(spec: SourceSpec, { ownOptional = false }: { ownOptional?: boolean } = {}): string[] {
   const data = spec.kind === 'example' ? LAYOUT.example : LAYOUT.personal;
   const own = checksDir(data);
+  if (!existsSync(own) && ownOptional) return [LAYOUT.genericChecks];
   if (!existsSync(own)) throw new Error(`${own} is missing: it holds the eval cases that go with your corpus. ${PERSONAL_HINT}`);
   return [LAYOUT.genericChecks, own];
 }

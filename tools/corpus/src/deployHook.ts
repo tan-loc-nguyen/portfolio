@@ -12,25 +12,23 @@ type DeployHookOptions = {
   timeoutMs?: number;
 };
 
-const ENV_NAME = 'VERCEL_DEPLOY_HOOK_URL';
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** The name of the hook the Vercel step creates; its URL is read from Vercel when needed and never stored. */
+export const DEPLOY_HOOK_NAME = 'corpus-release';
 
 /**
  * Triggers a Vercel deploy hook (D21): `POST <hook URL>`, no auth header and no body; Vercel answers 2xx with
  * `{ job: { id, state, createdAt } }` (https://vercel.com/docs/deploy-hooks). The URL is a bearer secret: anyone
- * holding it can start builds. So it only comes from the environment, must be https, redirects are not followed
- * (no secret is re-sent to another host), and no error or log line ever contains it, the response body, or the
- * underlying network error text (which can carry host names).
+ * holding it can start builds. So it must be https, redirects are not followed (no secret is re-sent to another host),
+ * and no error or log line ever contains it, the response body, or the underlying network error text.
  *
  * Vercel allows 60 triggers per hour per project; a 429 surfaces as an ordinary non-2xx error.
- * Unset URL (normal for local use): warns and returns without a request.
+ * No URL: warns and returns without a request.
  */
-export async function triggerDeployHook(
-  url: string | undefined = process.env[ENV_NAME],
-  { fetch: fetchFn = fetch, warn = console.warn, timeoutMs = DEFAULT_TIMEOUT_MS }: DeployHookOptions = {},
-): Promise<void> {
+export async function triggerDeployHook(url: string | null, { fetch: fetchFn = fetch, warn = console.warn, timeoutMs = DEFAULT_TIMEOUT_MS }: DeployHookOptions = {}): Promise<void> {
   if (!url) {
-    warn(`${ENV_NAME} is not set: skipping the deploy hook. The site will not rebuild until a build is triggered another way.`);
+    warn('no deploy hook found, so the site was not rebuilt: create it with `pnpm portfolio vercel`, or start a deploy another way');
     return;
   }
 
@@ -41,7 +39,7 @@ export async function triggerDeployHook(
     // fall through: handled with the scheme check so the message is the same and never echoes the value
   }
   if (parsed?.protocol !== 'https:') {
-    throw new DeployHookError(`${ENV_NAME} must be an https URL`);
+    throw new DeployHookError('the deploy hook URL must be an https URL');
   }
 
   let response: Response;

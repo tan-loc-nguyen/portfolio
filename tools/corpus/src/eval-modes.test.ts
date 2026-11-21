@@ -65,22 +65,22 @@ describe('checkFingerprint reports skipped and partial', () => {
 
   it('a skipped version is not ok and says evals were skipped', async () => {
     await active((id, hash) => db.recordEvalSkip(id, hash));
-    expect(await checkFingerprint(db)).toMatchObject({ ok: false, mode: 'skipped', reason: expect.stringMatching(/skipped/) });
+    expect(await checkFingerprint(db, 'local')).toMatchObject({ ok: false, mode: 'skipped', reason: expect.stringMatching(/skipped/) });
   });
 
   it('a partial-only version is not ok, even with the current fingerprint on the partial run', async () => {
     await active(async (id, hash) => db.recordEvalPass(id, hash, {}, await evalFingerprint(hash), 'partial', ['a']));
-    expect(await checkFingerprint(db)).toMatchObject({ ok: false, mode: 'partial', reason: expect.stringMatching(/only some cases/) });
+    expect(await checkFingerprint(db, 'local')).toMatchObject({ ok: false, mode: 'partial', reason: expect.stringMatching(/only some cases/) });
   });
 
   it('a full pass on the current prompt and model is ok, and stays ok after a later partial recheck', async () => {
     const { id, hash } = await active(async (i, h) => db.recordEvalPass(i, h, {}, await evalFingerprint(h), 'full', ['a']));
-    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'full' });
+    expect(await checkFingerprint(db, 'local')).toEqual({ ok: true, mode: 'full' });
     await db.recordActiveEvalPass(id, hash, await evalFingerprint(hash), {}, 'partial', ['a']);
-    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'partial' });
+    expect(await checkFingerprint(db, 'local')).toEqual({ ok: true, mode: 'partial' });
   });
 
   it('with no active version the mode is null', async () => {
-    expect(await checkFingerprint(db)).toMatchObject({ ok: false, mode: null });
+    expect(await checkFingerprint(db, 'local')).toMatchObject({ ok: false, mode: null });
   });
 });

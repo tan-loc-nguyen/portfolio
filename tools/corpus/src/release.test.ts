@@ -62,7 +62,7 @@ const hook = () => vi.fn(async () => void calls.push('hook'));
 describe('releaseDraft', () => {
   it('passing eval: record, then activate, then the hook, in that order; runs evals on the DB docs with the DB hash', async () => {
     const runEvals = vi.fn(async (_docs: CorpusDoc[], h: string) => report(h));
-    const result = await releaseDraft(draft, { db, runEvals, hook: hook(), log });
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals, hook: hook(), log });
     expect(calls).toEqual(['record', 'activate', 'hook']);
     expect(runEvals).toHaveBeenCalledWith([doc], hash);
     expect(result.pass).toBe(true);
@@ -70,12 +70,12 @@ describe('releaseDraft', () => {
   });
 
   it('records the eval fingerprint of the draft hash with the pass (D19)', async () => {
-    await releaseDraft(draft, { db, runEvals: async (_d, h) => report(h), hook: hook(), log });
+    await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, h) => report(h), hook: hook(), log });
     expect((await db.getVersion(draft)).eval_fingerprint).toBe(await evalFingerprint(hash));
   });
 
   it('stores the trimmed report, not the raw one', async () => {
-    await releaseDraft(draft, { db, runEvals: async (_d, h) => report(h), hook: hook(), log });
+    await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, h) => report(h), hook: hook(), log });
     const stored = db.reports.get(draft) as { results: unknown[] };
     expect(stored.results).toHaveLength(6);
     expect(JSON.stringify(stored)).not.toContain('secret answer text');
@@ -84,7 +84,7 @@ describe('releaseDraft', () => {
   it('failing eval: no DB writes, hook not called, returns the report', async () => {
     const failing = (h: string) => report(h, { pass: false, results: [{ id: 'a', run: 1, pass: false, failures: ['missing quote'], answer: 'x', judge: 'bad' }] });
     const h = hook();
-    const result = await releaseDraft(draft, { db, runEvals: async (_d, x) => failing(x), hook: h, log });
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => failing(x), hook: h, log });
     expect(result.pass).toBe(false);
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe('releaseDraft', () => {
     ['no cases', { casesRun: 0, casesTotal: 0 }, /cases/],
   ] as const)('a report that says pass but is %s is treated as a failure', async (_name, over, message) => {
     const h = hook();
-    const result = await releaseDraft(draft, { db, runEvals: async (_d, x) => report(x, over), hook: h, log });
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x, over), hook: h, log });
     expect(result.pass).toBe(false);
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe('releaseDraft', () => {
   });
 
   it('a report labelled with another hash is a failure (it was not run on this content)', async () => {
-    const result = await releaseDraft(draft, { db, runEvals: async () => report('fixtures:abc'), hook: hook(), log });
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals: async () => report('fixtures:abc'), hook: hook(), log });
     expect(result.pass).toBe(false);
     expect(calls).toEqual([]);
   });
@@ -131,7 +131,7 @@ describe('releaseDraft', () => {
   ];
   it.each(mutations)('a report that says pass but has %s is refused (arrays must agree with the headline counts)', async (_name, mutate, message) => {
     const h = hook();
-    const result = await releaseDraft(draft, { db, runEvals: async (_d, x) => { const base = report(x); return { ...base, ...mutate(base) }; }, hook: h, log });
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => { const base = report(x); return { ...base, ...mutate(base) }; }, hook: h, log });
     expect(result.pass).toBe(false);
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
@@ -142,6 +142,7 @@ describe('releaseDraft', () => {
   it('a non-critical case that passed 2 of 3 runs is fine (a failing run is not a failing case)', async () => {
     const result = await releaseDraft(draft, {
       db,
+      target: 'local',
       runEvals: async (_d, x) => {
         const base = report(x);
         return { ...base, results: base.results.map((r, i) => (i === 1 ? { ...r, pass: false, failures: ['flaky'] } : r)) };
@@ -161,7 +162,7 @@ describe('releaseDraft', () => {
     };
     const runEvals = vi.fn(async (_d: CorpusDoc[], h: string) => report(h));
     const h = hook();
-    await expect(releaseDraft(draft, { db, runEvals, hook: h, log })).rejects.toThrow(/changed while loading/);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals, hook: h, log })).rejects.toThrow(/changed while loading/);
     expect(runEvals).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
@@ -175,7 +176,7 @@ describe('releaseDraft', () => {
       return docs;
     };
     const runEvals = vi.fn(async (_d: CorpusDoc[], h: string) => report(h));
-    await expect(releaseDraft(draft, { db, runEvals, hook: hook(), log })).rejects.toThrow(/changed while loading/);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals, hook: hook(), log })).rejects.toThrow(/changed while loading/);
     expect(runEvals).not.toHaveBeenCalled();
   });
 
@@ -183,41 +184,41 @@ describe('releaseDraft', () => {
     db.recordEvalPass = async () => {
       throw new Error('record eval pass: fetch failed');
     };
-    await expect(releaseDraft(draft, { db, runEvals: async (_d, x) => report(x), hook: hook(), log })).rejects.toThrow(
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x), hook: hook(), log })).rejects.toThrow(
       new RegExp(`'ready'.*pnpm corpus activate ${draft}`, 's'),
     );
   });
 
   it('with onReport the failures are left to the caller (printed once)', async () => {
     const failing = (h: string) => report(h, { pass: false, cases: [{ id: 'a', category: 'facts', critical: true, passed: 0, runs: 3, pass: false }], results: [{ id: 'a', run: 1, pass: false, failures: ['missing quote'], answer: '', judge: '' }] });
-    await releaseDraft(draft, { db, runEvals: async (_d, x) => failing(x), hook: hook(), log, onReport: () => {} });
+    await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => failing(x), hook: hook(), log, onReport: () => {} });
     const out = log.mock.calls.flat().join('\n');
     expect(out).toContain('failing cases: a');
     expect(out).not.toContain('missing quote');
   });
 
   it('shows the abort reason for an aborted run', async () => {
-    await releaseDraft(draft, { db, runEvals: async (_d, x) => report(x, { pass: false, aborted: true, abortReason: '--max-cost $3.00 exceeded' }), hook: hook(), log });
+    await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x, { pass: false, aborted: true, abortReason: '--max-cost $3.00 exceeded' }), hook: hook(), log });
     expect(log.mock.calls.flat().join('\n')).toContain('--max-cost $3.00 exceeded');
   });
 
   it.each(['ready', 'active', 'archived'] as const)('refuses a %s version before running evals', async (status) => {
     db.versions.get(draft)!.status = status;
     const runEvals = vi.fn(async (_d: CorpusDoc[], h: string) => report(h));
-    await expect(releaseDraft(draft, { db, runEvals, hook: hook(), log })).rejects.toThrow(new RegExp(status));
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals, hook: hook(), log })).rejects.toThrow(new RegExp(status));
     expect(runEvals).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
 
   it('tells the owner to use activate for an already evaluated ready version', async () => {
     db.versions.get(draft)!.status = 'ready';
-    await expect(releaseDraft(draft, { db, runEvals: async (_d, h) => report(h), hook: hook(), log })).rejects.toThrow(/pnpm corpus activate/);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async (_d, h) => report(h), hook: hook(), log })).rejects.toThrow(/pnpm corpus activate/);
   });
 
   it('refuses an empty draft (null content hash)', async () => {
     const empty = await db.createDraft('empty');
     const runEvals = vi.fn(async (_d: CorpusDoc[], h: string) => report(h));
-    await expect(releaseDraft(empty, { db, runEvals, hook: hook(), log })).rejects.toThrow(/no documents|empty/);
+    await expect(releaseDraft(empty, { db, target: 'local', runEvals, hook: hook(), log })).rejects.toThrow(/no documents|empty/);
     expect(runEvals).not.toHaveBeenCalled();
   });
 
@@ -227,7 +228,7 @@ describe('releaseDraft', () => {
       await db.insertDocs(draft, [{ ...doc, slug: 'extra' } as CorpusDoc]); // the draft changes while the evals run
       return report(x);
     };
-    await expect(releaseDraft(draft, { db, runEvals, hook: h, log })).rejects.toThrow(/changed/);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals, hook: h, log })).rejects.toThrow(/changed/);
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
     expect((await db.getVersion(draft)).status).toBe('draft');
@@ -239,7 +240,7 @@ describe('releaseDraft', () => {
       throw new Error('record eval pass: hash mismatch');
     };
     const h = hook();
-    await expect(releaseDraft(draft, { db, runEvals: async (_d, x) => report(x), hook: h, log })).rejects.toThrow(/hash mismatch/);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x), hook: h, log })).rejects.toThrow(/hash mismatch/);
     expect(calls).toEqual(['record']);
     expect(h).not.toHaveBeenCalled();
   });
@@ -247,7 +248,7 @@ describe('releaseDraft', () => {
   it('activation refused after the record: the version stays ready and the message says how to retry', async () => {
     db.failActivate = new Error('activate version: nope');
     const h = hook();
-    await expect(releaseDraft(draft, { db, runEvals: async (_d, x) => report(x), hook: h, log })).rejects.toThrow(/ready.*pnpm corpus activate/s);
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x), hook: h, log })).rejects.toThrow(/ready.*pnpm corpus activate/s);
     expect(h).not.toHaveBeenCalled();
     expect((await db.getVersion(draft)).status).toBe('ready');
   });
@@ -256,7 +257,7 @@ describe('releaseDraft', () => {
     const failing = vi.fn(async () => {
       throw new DeployHookError('deploy hook responded 500');
     });
-    await expect(releaseDraft(draft, { db, runEvals: async (_d, x) => report(x), hook: failing, log })).rejects.toThrow(
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x), hook: failing, log })).rejects.toThrow(
       new RegExp(`is active.*pnpm corpus activate ${draft}`, 's'),
     );
     expect((await db.getVersion(draft)).status).toBe('active');
@@ -264,7 +265,7 @@ describe('releaseDraft', () => {
 
   it('an evals runner that throws changes nothing and surfaces the error', async () => {
     const h = hook();
-    await expect(releaseDraft(draft, { db, runEvals: async () => { throw new Error('api down'); }, hook: h, log })).rejects.toThrow('api down');
+    await expect(releaseDraft(draft, { db, target: 'local', runEvals: async () => { throw new Error('api down'); }, hook: h, log })).rejects.toThrow('api down');
     expect(calls).toEqual([]);
     expect(h).not.toHaveBeenCalled();
     expect((await db.getVersion(draft)).status).toBe('draft');
@@ -272,7 +273,7 @@ describe('releaseDraft', () => {
 
   it('onReport sees the report before any DB change', async () => {
     const seen: string[] = [];
-    await releaseDraft(draft, { db, runEvals: async (_d, x) => report(x), hook: hook(), log, onReport: () => void seen.push(`report after ${calls.length} calls`) });
+    await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, x) => report(x), hook: hook(), log, onReport: () => void seen.push(`report after ${calls.length} calls`) });
     expect(seen).toEqual(['report after 0 calls']);
   });
 });
@@ -340,5 +341,39 @@ describe('release wiring', () => {
   it('GATE_REPEATS is 3 (D19)', () => expect(GATE_REPEATS).toBe(3));
   it('the evals entry that `pnpm corpus release` loads exists at the pinned relative path', () => {
     expect(existsSync(fileURLToPath(RELEASE_COMMAND_URL))).toBe(true);
+  });
+});
+
+describe('releaseDraft: eval choices', () => {
+  const pick = { mode: 'pick', categories: ['facts'], caseIds: ['a'] } as const;
+  const partialReport = (h: string, over: Partial<GateReport> = {}) =>
+    report(h, { partial: true, casesRun: 1, casesTotal: 2, cases: report(h).cases.slice(0, 1), results: report(h).results.filter((r) => r.id === 'a'), ...over });
+
+  it('--evals pick records a partial pass with the picked case ids', async () => {
+    await releaseDraft(draft, { db, target: 'local', evals: pick, runEvals: async (_d, h) => partialReport(h), hook: hook(), log });
+    expect(await db.getActive()).toMatchObject({ id: draft, eval_mode: 'partial', eval_cases: ['a'], eval_full_fingerprint: null });
+  });
+
+  it('a pick covering every case that exists is still partial (with no checks of your own, the generic cases are all there is)', async () => {
+    await releaseDraft(draft, { db, target: 'local', evals: { ...pick, caseIds: ['a', 'b'] }, runEvals: async (_d, h) => report(h), hook: hook(), log });
+    expect(await db.getActive()).toMatchObject({ id: draft, eval_mode: 'partial', eval_cases: ['a', 'b'], eval_full_fingerprint: null });
+  });
+
+  it('a pick run that ran other cases than picked is refused', async () => {
+    const result = await releaseDraft(draft, { db, target: 'local', evals: pick, runEvals: async (_d, h) => report(h), hook: hook(), log });
+    expect(result.pass).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('a pick run with too few repeats is refused', async () => {
+    const result = await releaseDraft(draft, { db, target: 'local', evals: pick, runEvals: async (_d, h) => partialReport(h, { repeats: 1 }), hook: hook(), log });
+    expect(result.pass).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('a partial report never passes a full release', async () => {
+    const result = await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, h) => partialReport(h), hook: hook(), log });
+    expect(result.pass).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

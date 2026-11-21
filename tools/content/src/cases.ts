@@ -4,7 +4,7 @@ import { HANDOFF_REASONS } from '@portfolio/shared';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic', 'attack', 'handoff', 'language', 'chip'] as const;
+export const CATEGORIES = ['fact', 'trap', 'judgement', 'weakness', 'off_topic', 'attack', 'handoff', 'language', 'chip'] as const;
 
 const text = z.string().min(1, 'must not be empty');
 

@@ -26,7 +26,7 @@ export async function activateVersion(
     const reason = error instanceof DeployHookError ? error.message : 'unexpected error';
     throw new DeployHookError(
       `corpus version ${versionId} is active, but the deploy hook failed (${reason}), so the site has not been rebuilt. ` +
-        `Re-run \`pnpm corpus activate ${versionId}\` to retry the hook; it is safe to re-run.`,
+        `Re-run \`pnpm corpus activate ${versionId} --target prod\` to retry the hook; it is safe to re-run.`,
     );
   }
 }

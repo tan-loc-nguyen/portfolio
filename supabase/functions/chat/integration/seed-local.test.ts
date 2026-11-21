@@ -1,8 +1,9 @@
-// Unit tests for the pure parts of `pnpm db:seed-local` and for the environment the corpus subprocess receives
+// Unit tests for the pure parts of `pnpm db:seed-local` and for what the seed sends to the database
 // (no Supabase needed; runs in plain `pnpm test`).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const runCommand = vi.hoisted(() => vi.fn());
@@ -143,73 +144,101 @@ describe('idempotency marker', () => {
 });
 
 /** The RPCs the seed called, in order, with their bodies. */
-const rpcCalls = (fetchMock: { mock: { calls: unknown[][] } }) =>
-  fetchMock.mock.calls
-    .filter((c) => String(c[0]).includes('/rpc/'))
-    .map((c) => ({ rpc: String(c[0]).split('/rpc/')[1], body: JSON.parse((c[1] as { body: string }).body) as unknown }));
+const rpcCalls = (requests: Request[]) =>
+  requests.filter((r) => r.url.includes('/rpc/')).map((r) => ({ rpc: r.url.split('/rpc/')[1], body: JSON.parse(r.body) as unknown }));
 
-describe('environment handed to the corpus subprocess', () => {
+type Request = { url: string; method: string; headers: Record<string, string>; body: string };
+
+const VERSION = '11111111-1111-1111-1111-111111111111';
+
+/** PostgREST as the corpus import and the two gates see it; `fail` answers the document insert with that error. */
+function fakePostgrest(fail?: string) {
+  const requests: Request[] = [];
+  vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    requests.push({ url, method, headers: Object.fromEntries(new Headers(init.headers)), body: typeof init.body === 'string' ? init.body : '' });
+    const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+    if (url.includes('/rpc/')) return new Response(null, { status: 204 });
+    if (url.includes('/corpus_documents')) return fail === undefined ? new Response(null, { status: 201 }) : json({ message: fail }, 400);
+    if (method === 'POST') return json({ id: VERSION }, 201);
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    return json([{ status: 'draft', content_hash: 'h' }]);
+  });
+  return requests;
+}
+
+/** A repo root whose `dir` holds the example corpus. */
+function repoWith(dir: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'seed-repo-'));
+  cpSync(fileURLToPath(new URL('../../../../data/example/corpus', import.meta.url)), join(root, dir), { recursive: true });
+  return root;
+}
+
+describe('seedFixtureCorpus (imports in process, with the URL and key it was given)', () => {
   const saved = { ...process.env };
+  const roots: string[] = [];
+  const seed = (dir: string, over: Partial<Parameters<typeof seedFixtureCorpus>[0]> = {}) => {
+    const repoRoot = repoWith(dir);
+    roots.push(repoRoot);
+    return seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot, corpusDir: dir, ...over });
+  };
   afterEach(() => {
     process.env = { ...saved };
     vi.unstubAllGlobals();
     runCommand.mockReset();
+    roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
   });
 
-  it('carries only the local URL and key, never owner values, and does not load .env.local', async () => {
+  it('talks only to the given local stack with the given key, never with owner values, and spawns nothing', async () => {
     Object.assign(process.env, {
       SUPABASE_URL: 'https://prod.example',
       SUPABASE_SERVICE_ROLE_KEY: 'prod-key',
       ANTHROPIC_API_KEY: 'sk-ant-real',
-      ANTHROPIC_EVAL_API_KEY: 'sk-ant-eval',
       DATABASE_URL: 'postgres://prod',
-      VERCEL_DEPLOY_HOOK_URL: 'https://hook.example',
     });
-    runCommand.mockResolvedValue({ code: 0, stdout: 'imported as draft version 11111111-1111-1111-1111-111111111111', stderr: '' });
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    const requests = fakePostgrest();
 
-    const { versionId } = await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/personal/corpus', note: 'n' });
+    await expect(seed('data/personal/corpus', { note: 'n' })).resolves.toEqual({ versionId: VERSION });
 
-    expect(versionId).toBe('11111111-1111-1111-1111-111111111111');
-    const [command, args, options] = runCommand.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
-    expect(command).toBe(process.execPath); // plain node, not `pnpm corpus` (which loads .env.local)
-    expect(args.join(' ')).not.toContain('--env-file');
-    expect(args.slice(args.indexOf('import'), args.indexOf('--note'))).toEqual(['import', 'data/personal/corpus']);
-    expect(args).toContain('n');
-    expect(rpcCalls(fetchMock)).toEqual([
-      { rpc: 'record_eval_skip', body: { p_version: versionId, p_hash: 'h' } },
-      { rpc: 'activate_corpus_version', body: { p_version: versionId } },
+    expect(runCommand).not.toHaveBeenCalled(); // no CLI, so nothing resolves a target or loads .env.local
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) {
+      expect(request.url.startsWith('http://127.0.0.1:9/rest/v1/')).toBe(true);
+      expect(request.headers['apikey']).toBe('local-key');
+      expect(request.headers['authorization']).toBe('Bearer local-key');
+    }
+    expect(JSON.stringify(requests)).not.toMatch(/prod-key|prod\.example|sk-ant-real/);
+    expect(JSON.parse(requests[0]!.body)).toMatchObject({ note: 'n' });
+    expect(rpcCalls(requests)).toEqual([
+      { rpc: 'record_eval_skip', body: { p_version: VERSION, p_hash: 'h' } },
+      { rpc: 'activate_corpus_version', body: { p_version: VERSION } },
     ]);
-    expect(options.env['SUPABASE_URL']).toBe('http://127.0.0.1:9');
-    expect(options.env['SUPABASE_SERVICE_ROLE_KEY']).toBe('local-key');
-    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_EVAL_API_KEY', 'DATABASE_URL']) expect(options.env[name]).toBeUndefined();
-    expect(Object.values(options.env)).not.toContain('prod-key');
-    expect(Object.values(options.env)).not.toContain('https://prod.example');
   });
 
-  it('a failed import reports the head of stderr with the key scrubbed, even when the key straddles the cut', async () => {
-    runCommand.mockResolvedValue({ code: 1, stdout: '', stderr: `HEADER ${'e'.repeat(1985)}local-key${'f'.repeat(3000)}` });
-    const failure = seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/example/corpus' });
-    await expect(failure).rejects.toThrow('HEADER');
-    await expect(failure).rejects.not.toThrow('local-');
+  it('a failed import reports the head of the error with the key scrubbed, even when the key straddles the cut', async () => {
+    fakePostgrest(`HEADER ${'e'.repeat(1900)}${'local-key'.repeat(30)}${'f'.repeat(3000)}`);
+    const error = (await seed('data/example/corpus').catch((e: unknown) => e)) as Error;
+    expect(error.message).toContain('HEADER');
+    expect(error.message).not.toContain('local-');
+    expect(error.message.length).toBeLessThan(2100);
+    expect(error.cause).toBeUndefined(); // the original error carries the key
   });
 
-  it('refuses a non-loopback URL before spawning anything', async () => {
-    await expect(seedFixtureCorpus({ apiUrl: 'https://abc.supabase.co', serviceKey: 'k', repoRoot: '/repo', corpusDir: 'data/example/corpus' })).rejects.toThrow(NonLocalDatabaseError);
+  it('refuses a non-loopback URL before any request', async () => {
+    const requests = fakePostgrest();
+    await expect(seed('data/example/corpus', { apiUrl: 'https://abc.supabase.co' })).rejects.toThrow(NonLocalDatabaseError);
+    expect(requests).toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
 
   it('records a skip, never a report, and keeps the TEST ONLY note default for the chat integration suite', async () => {
-    runCommand.mockResolvedValue({ code: 0, stdout: 'imported as draft version 11111111-1111-1111-1111-111111111111', stderr: '' });
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    const requests = fakePostgrest();
 
-    await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/example/corpus' });
+    await seed('data/example/corpus');
 
-    const args = (runCommand.mock.calls[0] as [string, string[]])[1];
-    expect(args.slice(args.indexOf('import'))).toEqual(['import', 'data/example/corpus', '--note', 'TEST ONLY: fixture corpus for the chat integration suite']);
-    expect(rpcCalls(fetchMock).map((c) => c.rpc)).toEqual(['record_eval_skip', 'activate_corpus_version']);
-    expect(JSON.stringify(rpcCalls(fetchMock))).not.toMatch(/p_report|record_eval_pass/);
+    expect(JSON.parse(requests[0]!.body)).toMatchObject({ note: 'TEST ONLY: fixture corpus for the chat integration suite' });
+    expect(rpcCalls(requests).map((c) => c.rpc)).toEqual(['record_eval_skip', 'activate_corpus_version']);
+    expect(JSON.stringify(rpcCalls(requests))).not.toMatch(/p_report|record_eval_pass/);
   });
 });
