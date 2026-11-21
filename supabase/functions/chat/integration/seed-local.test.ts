@@ -142,6 +142,12 @@ describe('idempotency marker', () => {
   });
 });
 
+/** The RPCs the seed called, in order, with their bodies. */
+const rpcCalls = (fetchMock: { mock: { calls: unknown[][] } }) =>
+  fetchMock.mock.calls
+    .filter((c) => String(c[0]).includes('/rpc/'))
+    .map((c) => ({ rpc: String(c[0]).split('/rpc/')[1], body: JSON.parse((c[1] as { body: string }).body) as unknown }));
+
 describe('environment handed to the corpus subprocess', () => {
   const saved = { ...process.env };
   afterEach(() => {
@@ -163,7 +169,7 @@ describe('environment handed to the corpus subprocess', () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const { versionId } = await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/personal/corpus', note: 'n', reportNote: 'LOCAL SEED ONLY: fake report, no model was called' });
+    const { versionId } = await seedFixtureCorpus({ apiUrl: 'http://127.0.0.1:9', serviceKey: 'local-key', repoRoot: '/repo', corpusDir: 'data/personal/corpus', note: 'n' });
 
     expect(versionId).toBe('11111111-1111-1111-1111-111111111111');
     const [command, args, options] = runCommand.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
@@ -171,8 +177,10 @@ describe('environment handed to the corpus subprocess', () => {
     expect(args.join(' ')).not.toContain('--env-file');
     expect(args.slice(args.indexOf('import'), args.indexOf('--note'))).toEqual(['import', 'data/personal/corpus']);
     expect(args).toContain('n');
-    const report = JSON.parse(((fetchMock.mock.calls[1] as unknown[])[1] as { body: string }).body) as { p_report: { note: string } };
-    expect(report.p_report.note).toBe('LOCAL SEED ONLY: fake report, no model was called');
+    expect(rpcCalls(fetchMock)).toEqual([
+      { rpc: 'record_eval_skip', body: { p_version: versionId, p_hash: 'h' } },
+      { rpc: 'activate_corpus_version', body: { p_version: versionId } },
+    ]);
     expect(options.env['SUPABASE_URL']).toBe('http://127.0.0.1:9');
     expect(options.env['SUPABASE_SERVICE_ROLE_KEY']).toBe('local-key');
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_EVAL_API_KEY', 'DATABASE_URL']) expect(options.env[name]).toBeUndefined();
@@ -192,7 +200,7 @@ describe('environment handed to the corpus subprocess', () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
-  it('keeps the TEST ONLY report and note defaults for the chat integration suite', async () => {
+  it('records a skip, never a report, and keeps the TEST ONLY note default for the chat integration suite', async () => {
     runCommand.mockResolvedValue({ code: 0, stdout: 'imported as draft version 11111111-1111-1111-1111-111111111111', stderr: '' });
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([{ content_hash: 'h' }]), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
@@ -201,7 +209,7 @@ describe('environment handed to the corpus subprocess', () => {
 
     const args = (runCommand.mock.calls[0] as [string, string[]])[1];
     expect(args.slice(args.indexOf('import'))).toEqual(['import', 'data/example/corpus', '--note', 'TEST ONLY: fixture corpus for the chat integration suite']);
-    const report = JSON.parse(((fetchMock.mock.calls[1] as unknown[])[1] as { body: string }).body) as { p_report: { note: string } };
-    expect(report.p_report.note).toBe('TEST ONLY: fake report, no model was called');
+    expect(rpcCalls(fetchMock).map((c) => c.rpc)).toEqual(['record_eval_skip', 'activate_corpus_version']);
+    expect(JSON.stringify(rpcCalls(fetchMock))).not.toMatch(/p_report|record_eval_pass/);
   });
 });

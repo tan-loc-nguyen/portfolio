@@ -144,7 +144,7 @@ insert into public.corpus_documents (version_id, slug, type, title, url, frontma
 select public.record_eval_pass(
   '00000000-0000-0000-0000-0000000000a4',
   (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000a4'),
-  '{}'::jsonb
+  '{}'::jsonb, repeat('0', 64), 'full', '{c}'
 );
 select is(
   (select array_agg(status order by note) from public.corpus_versions),
@@ -166,13 +166,13 @@ select is(
 select public.record_eval_pass(
   '00000000-0000-0000-0000-0000000000a1',
   (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000a1'),
-  '{}'::jsonb
+  '{}'::jsonb, repeat('0', 64), 'full', '{c}'
 );
 select public.activate_corpus_version('00000000-0000-0000-0000-0000000000a1');
 select public.record_eval_pass(
   '00000000-0000-0000-0000-0000000000a2',
   (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000a2'),
-  '{}'::jsonb
+  '{}'::jsonb, repeat('0', 64), 'full', '{c}'
 );
 select public.activate_corpus_version('00000000-0000-0000-0000-0000000000a2');
 select is(

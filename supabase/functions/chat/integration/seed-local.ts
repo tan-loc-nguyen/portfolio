@@ -1,7 +1,7 @@
 // LOCAL ONLY: `pnpm db:seed-local [--personal]`. Seed-only (no db reset, no wipe): makes the fictional fixture corpus
 // (data/example/corpus, "Alex Example"), or with --personal the owner's data/personal/corpus, the ACTIVE version in the LOCAL
 // Supabase stack, so the owner can preview the page and run the chat function against a real model without the paid eval
-// gate. It goes through the same gate paths as seed.ts (fake eval report, LOCAL SEED ONLY).
+// gate. It goes through the same gate paths as seed.ts (the evals are recorded as skipped).
 //
 // The API URL and the service key come ONLY from `supabase status --env` of the running local stack, run with a scrubbed
 // environment. Neither process.env nor .env.local is ever read, so this can never target a hosted project. Nothing is printed
@@ -138,9 +138,8 @@ async function main(): Promise<void> {
   if (existing !== null) {
     console.info(`Nothing to do: ${label} is already the active version (${existing}).`);
   } else {
-    const reportNote = 'LOCAL SEED ONLY: fake report, no model was called';
-    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT, corpusDir: dir, note, reportNote });
-    console.info(`Seeded ${label} and activated version ${versionId}. A previously active version, if any, is now archived.`);
+    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT, corpusDir: dir, note });
+    console.info(`Seeded ${label} and activated version ${versionId} (evals recorded as skipped). A previously active version, if any, is now archived.`);
   }
   console.info('Next: serve the function with a real key (README, "Local real-AI run" step 2-3), then start the web app against this stack.');
 }

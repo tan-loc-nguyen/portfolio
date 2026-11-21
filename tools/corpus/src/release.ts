@@ -39,6 +39,8 @@ export const RELEASE_COMMAND_URL = new URL('../../../evals/src/release-command.t
 const FAILURE_MAX = 300;
 const ANSWER_MAX = 500;
 
+export const caseIds = (report: GateReport): string[] => report.cases.map((c) => c.id);
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text);
 
 /**
@@ -162,7 +164,7 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   }
 
   try {
-    await db.recordEvalPass(versionId, hash, trimReport(evaluated), await evalFingerprint(hash));
+    await db.recordEvalPass(versionId, hash, trimReport(evaluated), await evalFingerprint(hash), 'full', caseIds(evaluated));
   } catch (error) {
     throw new Error(`could not record the eval pass, nothing was activated: ${error instanceof Error ? error.message : String(error)}. If the server recorded the pass but the reply was lost, the version may be 'ready': run \`pnpm corpus activate ${versionId}\`.`, { cause: error });
   }

@@ -104,7 +104,7 @@ begin
   perform public.record_eval_pass(
     '00000000-0000-0000-0000-0000000000a1',
     (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000a1'),
-    '{}');
+    '{}', repeat('0', 64), 'full', '{c}');
   perform public.activate_corpus_version('00000000-0000-0000-0000-0000000000a1');
 end;
 $$;

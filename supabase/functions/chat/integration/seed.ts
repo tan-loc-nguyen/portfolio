@@ -1,6 +1,6 @@
 // TEST ONLY: never run against a real project.
 // Seeds the LOCAL stack with the fictional fixture corpus and activates it (integration suite, `pnpm record:sse`).
-// A script, not SQL: it uses the real import and RPCs (fake eval report), so the D17 gate is not bypassed.
+// A script, not SQL: it uses the real import and RPCs and records the evals as skipped, so the D17 gate is not bypassed.
 // Not a migration, not in config.toml [db.seed].
 import { runCommand, scrubbedEnv } from './proc.ts';
 
@@ -35,14 +35,13 @@ async function rest(apiUrl: string, key: string, path: string, init: RequestInit
   return text === '' ? null : (JSON.parse(text) as unknown);
 }
 
-/** Imports the corpus in `corpusDir` (relative to `repoRoot`), records a fake passing eval, activates it; returns the version id. */
+/** Imports the corpus in `corpusDir` (relative to `repoRoot`), records the evals as skipped, activates it; returns the version id. */
 export async function seedFixtureCorpus(o: {
   apiUrl: string;
   serviceKey: string;
   repoRoot: string;
   corpusDir: string;
   note?: string;
-  reportNote?: string;
 }): Promise<{ versionId: string }> {
   assertLocalSupabaseUrl(o.apiUrl);
 
@@ -61,10 +60,7 @@ export async function seedFixtureCorpus(o: {
   const hash = rows[0]?.content_hash;
   if (typeof hash !== 'string' || hash === '') throw new Error('seed: the imported draft has no content hash');
 
-  await rest(o.apiUrl, o.serviceKey, 'rpc/record_eval_pass', {
-    method: 'POST',
-    body: JSON.stringify({ p_version: versionId, p_hash: hash, p_report: { pass: true, note: o.reportNote ?? 'TEST ONLY: fake report, no model was called' } }),
-  });
+  await rest(o.apiUrl, o.serviceKey, 'rpc/record_eval_skip', { method: 'POST', body: JSON.stringify({ p_version: versionId, p_hash: hash }) });
   await rest(o.apiUrl, o.serviceKey, 'rpc/activate_corpus_version', { method: 'POST', body: JSON.stringify({ p_version: versionId }) });
   return { versionId };
 }

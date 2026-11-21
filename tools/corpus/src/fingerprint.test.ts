@@ -44,9 +44,9 @@ async function activeVersion(fingerprint: string | 'current' | null): Promise<vo
   id = await db.createDraft('t');
   await db.insertDocs(id, [doc]);
   hash = (await db.getVersion(id)).content_hash as string;
-  await db.recordEvalPass(id, hash, {}, fingerprint === 'current' ? await evalFingerprint(hash) : (fingerprint ?? 'f'.repeat(64)));
+  await db.recordEvalPass(id, hash, {}, fingerprint === 'current' ? await evalFingerprint(hash) : (fingerprint ?? 'f'.repeat(64)), 'full', ['a']);
   await db.activate(id);
-  if (fingerprint === null) db.versions.get(id)!.eval_fingerprint = null;
+  if (fingerprint === null) db.versions.get(id)!.eval_full_fingerprint = null;
 }
 
 beforeEach(() => {
@@ -57,21 +57,21 @@ beforeEach(() => {
 describe('checkFingerprint (the free deploy check)', () => {
   it('passes when the recorded fingerprint is the current one', async () => {
     await activeVersion('current');
-    expect(await checkFingerprint(db)).toEqual({ ok: true });
+    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'full' });
   });
 
   it('fails with advice when the prompt/model/config part changed (recorded fingerprint differs)', async () => {
     await activeVersion('c'.repeat(64));
     const result = await checkFingerprint(db);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toMatch(/prompt, tools, config or model changed.*pnpm corpus recheck/s);
+    if (!result.ok) expect(result.reason).toMatch(/prompt, tools, config or model changed since the last full eval.*pnpm corpus recheck/s);
   });
 
   it('fails when the active version has no fingerprint (a legacy pass can never satisfy it)', async () => {
     await activeVersion(null);
     const result = await checkFingerprint(db);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toMatch(/no recorded eval fingerprint.*pnpm corpus recheck/s);
+    if (!result.ok) expect(result.reason).toMatch(/no recorded full eval.*pnpm corpus recheck/s);
   });
 
   it('fails when there is no active version', async () => {
@@ -96,7 +96,7 @@ describe('recheckActive (pnpm corpus recheck)', () => {
     expect(runEvals).toHaveBeenCalledWith([doc], hash);
     expect((await db.getVersion(id)).eval_fingerprint).toBe(await evalFingerprint(hash));
     expect((await db.getVersion(id)).status).toBe('active');
-    expect(await checkFingerprint(db)).toEqual({ ok: true });
+    expect(await checkFingerprint(db)).toEqual({ ok: true, mode: 'full' });
   });
 
   it('a failing eval records nothing', async () => {

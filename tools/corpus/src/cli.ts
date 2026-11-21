@@ -154,7 +154,7 @@ async function main(argv: string[]): Promise<void> {
     if (errors.length > 0) process.exitCode = 1;
   } else if (args.command === 'fingerprint-check') {
     const result = await checkFingerprint(db);
-    console.log(result.ok ? 'eval fingerprint is current: the active version has a passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);
+    console.log(result.ok ? 'eval fingerprint is current: the active version has a full passing eval for this prompt, config and model' : `eval fingerprint check failed: ${result.reason}`);
     if (!result.ok) process.exitCode = 1;
   } else if (args.command === 'activate') {
     // The database decides whether this version may become active; the hook URL comes only from the environment.

@@ -1,27 +1,31 @@
 import type { CorpusDoc } from '@portfolio/shared';
 import { CHAT_CONFIG, evalFingerprint } from '@portfolio/shared/chat';
 import type { ChatConfig } from '@portfolio/shared/chat';
-import type { CorpusDb } from './db';
-import { refuseUnlessTrusted, trimReport } from './release';
+import type { CorpusDb, EvalMode } from './db';
+import { caseIds, refuseUnlessTrusted, trimReport } from './release';
 import type { GateReport } from './release';
 
-type FingerprintCheck = { ok: true } | { ok: false; reason: string };
+type FingerprintCheck = { ok: boolean; reason?: string; mode: EvalMode | null };
 
 /**
- * D19: the free deploy check. The active version must have a passing eval recorded for the fingerprint of today's
- * prompt, tools, config and model plus its own content. No model calls; it only reads the database and the repo.
+ * D19: the free check. The active version must have a FULL passing eval recorded for the fingerprint of today's prompt,
+ * tools, config and model plus its own content. No model calls; it only reads the database and the repo.
  */
 export async function checkFingerprint(db: CorpusDb, cfg: ChatConfig = CHAT_CONFIG): Promise<FingerprintCheck> {
   const active = await db.getActive();
-  if (active === null) return { ok: false, reason: 'there is no active corpus version' };
-  if (active.content_hash === null) return { ok: false, reason: `the active corpus version ${active.id} has no documents (empty content hash)` };
-  if (active.eval_fingerprint === null) {
-    return { ok: false, reason: `the active corpus version ${active.id} has no recorded eval fingerprint: run \`pnpm corpus recheck\` (it re-runs the eval set and records one)` };
+  if (active === null) return { ok: false, reason: 'there is no active corpus version', mode: null };
+  const mode = active.eval_mode;
+  const no = (reason: string): FingerprintCheck => ({ ok: false, reason, mode });
+  if (active.content_hash === null) return no(`the active corpus version ${active.id} has no documents (empty content hash)`);
+  if (active.eval_full_fingerprint === null) {
+    if (mode === 'skipped') return no(`evals were skipped for the active corpus version ${active.id}: run \`pnpm corpus recheck\``);
+    if (mode === 'partial') return no(`only some cases were checked for the active corpus version ${active.id}: run \`pnpm corpus recheck\``);
+    return no(`the active corpus version ${active.id} has no recorded full eval: run \`pnpm corpus recheck\` (it re-runs the eval set and records one)`);
   }
-  if (active.eval_fingerprint !== (await evalFingerprint(active.content_hash, cfg))) {
-    return { ok: false, reason: `the prompt, tools, config or model changed since the last passing eval of version ${active.id}: run \`pnpm corpus recheck\`` };
+  if (active.eval_full_fingerprint !== (await evalFingerprint(active.content_hash, cfg))) {
+    return no(`the prompt, tools, config or model changed since the last full eval of version ${active.id}: run \`pnpm corpus recheck\``);
   }
-  return { ok: true };
+  return { ok: true, mode };
 }
 
 type RecheckDeps<R extends GateReport> = {
@@ -59,7 +63,7 @@ export async function recheckActive<R extends GateReport>(deps: RecheckDeps<R>):
     throw new Error(`the active corpus version changed while the evals ran; nothing was recorded (run \`pnpm corpus recheck\` again)`);
   }
 
-  await db.recordActiveEvalPass(active.id, hash, await evalFingerprint(hash), trimReport(evaluated));
+  await db.recordActiveEvalPass(active.id, hash, await evalFingerprint(hash), trimReport(evaluated), 'full', caseIds(evaluated));
   return evaluated;
 }
 

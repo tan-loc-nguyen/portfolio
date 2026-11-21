@@ -49,7 +49,7 @@ set local role authenticated;
 select throws_ok('select * from public.corpus_versions', '42501', null, 'authenticated cannot select corpus_versions');
 select throws_ok('select * from public.corpus_documents', '42501', null, 'authenticated cannot select corpus_documents');
 select throws_ok(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', 'x', '{}')$$,
+  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', 'x', '{}', repeat('0', 64), 'full', '{c}')$$,
   '42501', null, 'authenticated cannot call record_eval_pass'
 );
 reset role;
@@ -59,13 +59,13 @@ select ok(
   'anon and authenticated cannot call clone_corpus_version'
 );
 select ok(
-  has_function_privilege('service_role', 'public.record_eval_pass(uuid, text, jsonb)', 'execute')
+  has_function_privilege('service_role', 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])', 'execute')
   and has_function_privilege('service_role', 'public.activate_corpus_version(uuid)', 'execute')
   and has_function_privilege('service_role', 'public.clone_corpus_version(uuid, text)', 'execute'),
   'service_role can call all three functions'
 );
 select ok(
-  (select prosecdef from pg_proc where oid = 'public.record_eval_pass(uuid, text, jsonb)'::regprocedure)
+  (select prosecdef from pg_proc where oid = 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])'::regprocedure)
   and (select prosecdef from pg_proc where oid = 'public.activate_corpus_version(uuid)'::regprocedure)
   and not (select prosecdef from pg_proc where oid = 'public.clone_corpus_version(uuid, text)'::regprocedure),
   'gate functions are security definer, clone is not'
@@ -73,7 +73,8 @@ select ok(
 select ok(
   (select bool_and(proconfig @> array['search_path=""'])
      from pg_proc where pronamespace = 'public'::regnamespace
-      and proname in ('record_eval_pass', 'activate_corpus_version', 'clone_corpus_version',
+      and proname in ('record_eval_pass', 'record_eval_skip', 'record_active_eval_pass', 'lock_draft_for_eval', 'assert_eval_pass_args',
+                      'activate_corpus_version', 'clone_corpus_version',
                       'corpus_documents_guard', 'corpus_documents_rehash', 'corpus_versions_guard_delete')),
   'every corpus function pins search_path to empty'
 );
@@ -213,17 +214,17 @@ select throws_like(
   'activate on a never-evaluated draft throws'
 );
 select throws_like(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', 'stale-hash', '{"ok": true}')$$,
+  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', 'stale-hash', '{"ok": true}', repeat('0', 64), 'full', '{c}')$$,
   '%does not match%',
   'record_eval_pass with a stale hash throws'
 );
 select throws_like(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000b', null, '{"ok": true}')$$,
+  $$select public.record_eval_pass('00000000-0000-0000-0000-00000000000b', null, '{"ok": true}', repeat('0', 64), 'full', '{c}')$$,
   '%has no documents%',
   'record_eval_pass cannot pass an empty corpus (null hash)'
 );
 select throws_like(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000ff', 'x', '{}')$$,
+  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000ff', 'x', '{}', repeat('0', 64), 'full', '{c}')$$,
   '%not found%',
   'record_eval_pass on an unknown version throws'
 );
@@ -235,7 +236,7 @@ select is(
 
 -- --------------------------------------------------------- record_eval_pass
 select lives_ok(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', %L, '{"passed": 25}')$$, current_setting('t.hash_a1')),
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', %L, '{"passed": 25}', repeat('0', 64), 'full', '{c}')$$, current_setting('t.hash_a1')),
   'record_eval_pass with the matching hash succeeds'
 );
 select results_eq(
@@ -245,7 +246,7 @@ select results_eq(
   'record_eval_pass marks it ready and records hash, time and report'
 );
 select throws_like(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', %L, '{}')$$, current_setting('t.hash_a1')),
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-00000000000a', %L, '{}', repeat('0', 64), 'full', '{c}')$$, current_setting('t.hash_a1')),
   '%only a draft can record an eval pass%',
   'record_eval_pass only works on a draft'
 );
@@ -315,7 +316,7 @@ insert into public.corpus_documents (version_id, slug, type, title, frontmatter,
 select public.record_eval_pass(
   '00000000-0000-0000-0000-00000000000b',
   (select content_hash from public.corpus_versions where id = '00000000-0000-0000-0000-00000000000b'),
-  '{"passed": 26}'
+  '{"passed": 26}', repeat('0', 64), 'full', '{c}'
 );
 select public.activate_corpus_version('00000000-0000-0000-0000-00000000000b');
 select results_eq(

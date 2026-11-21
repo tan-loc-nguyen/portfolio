@@ -5,7 +5,7 @@ create extension if not exists pgtap with schema extensions;
 set local client_min_messages = notice;
 select plan(22);
 
--- A: a draft released through the 4-argument gate; B: a draft released through the legacy 3-argument gate; C: never evaluated.
+-- A: a draft with a full pass; B: a draft with a partial pass; C: never evaluated.
 insert into public.corpus_versions (id, note) values
   ('00000000-0000-0000-0000-0000000000a1', 'A'),
   ('00000000-0000-0000-0000-0000000000b1', 'B'),
@@ -22,36 +22,36 @@ select set_config('t.fp2', repeat('b', 64), true);
 -- ---------------------------------------------------------------- structure and privileges
 select has_column('public', 'corpus_versions', 'eval_fingerprint', 'corpus_versions has eval_fingerprint');
 select ok(
-  has_function_privilege('service_role', 'public.record_eval_pass(uuid, text, jsonb, text)', 'execute')
-  and has_function_privilege('service_role', 'public.record_active_eval_pass(uuid, text, text, jsonb)', 'execute'),
+  has_function_privilege('service_role', 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])', 'execute')
+  and has_function_privilege('service_role', 'public.record_active_eval_pass(uuid, text, text, jsonb, text, text[])', 'execute'),
   'service_role may call both fingerprint gate functions'
 );
 select ok(
-  not has_function_privilege('anon', 'public.record_eval_pass(uuid, text, jsonb, text)', 'execute')
-  and not has_function_privilege('authenticated', 'public.record_eval_pass(uuid, text, jsonb, text)', 'execute')
-  and not has_function_privilege('anon', 'public.record_active_eval_pass(uuid, text, text, jsonb)', 'execute')
-  and not has_function_privilege('authenticated', 'public.record_active_eval_pass(uuid, text, text, jsonb)', 'execute'),
+  not has_function_privilege('anon', 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])', 'execute')
+  and not has_function_privilege('authenticated', 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])', 'execute')
+  and not has_function_privilege('anon', 'public.record_active_eval_pass(uuid, text, text, jsonb, text, text[])', 'execute')
+  and not has_function_privilege('authenticated', 'public.record_active_eval_pass(uuid, text, text, jsonb, text, text[])', 'execute'),
   'anon and authenticated cannot call them'
 );
 select ok(
-  (select prosecdef from pg_proc where oid = 'public.record_eval_pass(uuid, text, jsonb, text)'::regprocedure)
-  and (select prosecdef from pg_proc where oid = 'public.record_active_eval_pass(uuid, text, text, jsonb)'::regprocedure),
+  (select prosecdef from pg_proc where oid = 'public.record_eval_pass(uuid, text, jsonb, text, text, text[])'::regprocedure)
+  and (select prosecdef from pg_proc where oid = 'public.record_active_eval_pass(uuid, text, text, jsonb, text, text[])'::regprocedure),
   'both are security definer (service_role may not write eval_* columns itself)'
 );
 
 set local role service_role;
 
--- ---------------------------------------------------------------- record_eval_pass (4 arguments)
+-- ---------------------------------------------------------------- record_eval_pass
 select throws_like(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{}', 'not-a-hash')$$, current_setting('t.hash_a')),
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{}', 'not-a-hash', 'full', '{c}')$$, current_setting('t.hash_a')),
   '%fingerprint%', 'a fingerprint that is not 64 lowercase hex characters is refused'
 );
 select throws_like(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', 'x', '{}', repeat('a', 64))$$,
+  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', 'x', '{}', repeat('a', 64), 'full', '{c}')$$,
   '%does not match%', 'a stale content hash is still refused'
 );
 select throws_like(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{}', null)$$, current_setting('t.hash_a')),
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{}', null, 'full', '{c}')$$, current_setting('t.hash_a')),
   '%fingerprint%', 'a null fingerprint is refused'
 );
 select results_eq(
@@ -60,8 +60,8 @@ select results_eq(
   'failed calls leave the draft untouched'
 );
 select lives_ok(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{"passed": 1}', current_setting('t.fp1'))$$, current_setting('t.hash_a')),
-  'the 4-argument gate accepts a matching hash and a valid fingerprint'
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, '{"passed": 1}', current_setting('t.fp1'), 'full', '{c}')$$, current_setting('t.hash_a')),
+  'the gate accepts a matching hash and a valid fingerprint'
 );
 select results_eq(
   $$select status, eval_fingerprint, eval_content_hash = content_hash, eval_passed_at is not null
@@ -70,20 +70,20 @@ select results_eq(
   'it marks the version ready and records hash, fingerprint and time'
 );
 
--- ---------------------------------------------------------------- the legacy 3-argument gate never sets a fingerprint
+-- ---------------------------------------------------------------- a partial pass never writes the full fingerprint
 select lives_ok(
-  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000b1', %L, '{}')$$, current_setting('t.hash_b')),
-  'the 3-argument gate still works'
+  format($$select public.record_eval_pass('00000000-0000-0000-0000-0000000000b1', %L, '{}', repeat('c', 64), 'partial', '{c}')$$, current_setting('t.hash_b')),
+  'a partial pass is accepted'
 );
 select is(
-  (select eval_fingerprint from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000b1'),
+  (select eval_full_fingerprint from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000b1'),
   null,
-  'and it leaves the fingerprint null (so it can never satisfy the deploy check)'
+  'and it leaves the full fingerprint null (so it can never satisfy the deploy check)'
 );
 
 -- ---------------------------------------------------------------- record_active_eval_pass
 select throws_like(
-  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, %L, '{}')$$, current_setting('t.hash_a'), current_setting('t.fp2')),
+  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, %L, '{}', 'full', '{c}')$$, current_setting('t.hash_a'), current_setting('t.fp2')),
   '%only the active version%', 'a ready (not active) version cannot be re-recorded this way'
 );
 select lives_ok(
@@ -91,19 +91,19 @@ select lives_ok(
   'version A becomes active'
 );
 select throws_like(
-  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', 'stale', %L, '{}')$$, current_setting('t.fp2')),
+  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', 'stale', %L, '{}', 'full', '{c}')$$, current_setting('t.fp2')),
   '%does not match%', 'a stale content hash is refused'
 );
 select throws_like(
-  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, 'nope', '{}')$$, current_setting('t.hash_a')),
+  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, 'nope', '{}', 'full', '{c}')$$, current_setting('t.hash_a')),
   '%fingerprint%', 'a malformed fingerprint is refused'
 );
 select throws_like(
-  $$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000ff', 'x', repeat('a', 64), '{}')$$,
+  $$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000ff', 'x', repeat('a', 64), '{}', 'full', '{c}')$$,
   '%not found%', 'an unknown version is refused'
 );
 select lives_ok(
-  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, %L, '{"passed": 2}')$$, current_setting('t.hash_a'), current_setting('t.fp2')),
+  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', %L, %L, '{"passed": 2}', 'full', '{c}')$$, current_setting('t.hash_a'), current_setting('t.fp2')),
   'the active version can record a new fingerprint for the same content'
 );
 select results_eq(
@@ -112,21 +112,21 @@ select results_eq(
   'it updates the fingerprint and report and leaves the version active'
 );
 select throws_like(
-  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000c1', %L, %L, '{}')$$, current_setting('t.hash_a'), current_setting('t.fp1')),
+  format($$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000c1', %L, %L, '{}', 'full', '{c}')$$, current_setting('t.hash_a'), current_setting('t.fp1')),
   '%only the active version%', 'a draft cannot use the active path'
 );
 
 reset role;
 set local role anon;
 select throws_ok(
-  $$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', 'x', repeat('a', 64), '{}')$$,
+  $$select public.record_active_eval_pass('00000000-0000-0000-0000-0000000000a1', 'x', repeat('a', 64), '{}', 'full', '{c}')$$,
   '42501', null, 'anon cannot call record_active_eval_pass'
 );
 reset role;
 set local role authenticated;
 select throws_ok(
-  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000c1', 'x', '{}', repeat('a', 64))$$,
-  '42501', null, 'authenticated cannot call the 4-argument record_eval_pass'
+  $$select public.record_eval_pass('00000000-0000-0000-0000-0000000000c1', 'x', '{}', repeat('a', 64), 'full', '{c}')$$,
+  '42501', null, 'authenticated cannot call record_eval_pass'
 );
 reset role;
 

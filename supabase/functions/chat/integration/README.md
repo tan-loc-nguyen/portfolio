@@ -16,7 +16,7 @@ pnpm record:sse         # rewrites apps/web/e2e/fixtures/{cited-answer,handoff,s
 ```
 
 Both: `pnpm db:start` if the stack is not running, **`pnpm db:reset` (the local database is wiped, every run)**, seed the fixture
-corpus (`seed.ts`: `pnpm corpus import` + the real `record_eval_pass` with the DB-computed hash and a fake report + the real
+corpus (`seed.ts`: `pnpm corpus import` + the real `record_eval_skip` with the DB-computed hash (no fake report) + the real
 `activate_corpus_version`; refuses any URL that is not loopback), start the fake on a free port, write
 `os.tmpdir()/chat-it-*/chat.env` (mode 0600: random `IP_HASH_SALT`, `ALLOWED_ORIGINS`, a fake API key, `ANTHROPIC_BASE_URL`),
 serve the function with it and poll until it answers. Teardown always kills the function, closes the fake and deletes the env

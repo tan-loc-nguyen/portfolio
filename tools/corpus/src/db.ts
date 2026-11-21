@@ -3,6 +3,9 @@ import type { CorpusDoc, Frontmatter } from '@portfolio/shared';
 
 type VersionStatus = 'draft' | 'ready' | 'active' | 'archived';
 
+/** What was checked for a version's content: every case, some categories, or nothing (spec 7.5). */
+export type EvalMode = 'full' | 'partial' | 'skipped';
+
 export type CorpusVersion = {
   status: VersionStatus;
   /** Computed by a database trigger over the version's documents; never recompute it in TypeScript. */
@@ -12,8 +15,18 @@ export type CorpusVersion = {
   eval_fingerprint: string | null;
 };
 
-/** The active version as the deploy check sees it. */
-export type ActiveVersion = { id: string; content_hash: string | null; eval_fingerprint: string | null };
+/** The active version as the deploy check and the warnings see it. */
+export type ActiveVersion = {
+  id: string;
+  content_hash: string | null;
+  eval_fingerprint: string | null;
+  /** Null before any recorded result. */
+  eval_mode: EvalMode | null;
+  /** The case ids of the last recorded run; empty after a skip. */
+  eval_cases: string[] | null;
+  /** The fingerprint of the last FULL pass; a partial run never writes it. */
+  eval_full_fingerprint: string | null;
+};
 
 /**
  * The corpus tools' view of the database. Everything the owner's service key may do, and nothing more:
@@ -28,13 +41,15 @@ export interface CorpusDb {
   getVersion(versionId: string): Promise<CorpusVersion>;
   /** Documents of a version, ordered by slug. */
   getDocs(versionId: string): Promise<CorpusDoc[]>;
-  /** draft -> ready and stores the fingerprint; the database refuses unless `hash` equals the version's content_hash. */
-  recordEvalPass(versionId: string, hash: string, report: unknown, fingerprint: string): Promise<void>;
-  /** Records a new fingerprint for the ACTIVE version (same content, new prompt/model); the database refuses any other status. */
-  recordActiveEvalPass(versionId: string, hash: string, fingerprint: string, report: unknown): Promise<void>;
+  /** draft -> ready and stores the run; the database refuses unless `hash` equals the version's content_hash. */
+  recordEvalPass(versionId: string, hash: string, report: unknown, fingerprint: string, mode: 'full' | 'partial', cases: string[]): Promise<void>;
+  /** draft -> ready without a run, recorded as skipped (never as a pass). */
+  recordEvalSkip(versionId: string, hash: string): Promise<void>;
+  /** Records a new run for the ACTIVE version (same content, new prompt/model); the database refuses any other status. */
+  recordActiveEvalPass(versionId: string, hash: string, fingerprint: string, report: unknown, mode: 'full' | 'partial', cases: string[]): Promise<void>;
   /** The active version with its recorded fingerprint, or null when there is none. */
   getActive(): Promise<ActiveVersion | null>;
-  /** Makes a version active (the previous active one is archived); the database refuses without a passing eval. */
+  /** Makes a version active (the previous active one is archived); the database refuses without a pass or a recorded skip. */
   activate(versionId: string): Promise<void>;
   /** Id of the active version, or null when there is none. */
   activeVersionId(): Promise<string | null>;
@@ -102,18 +117,27 @@ export function createSupabaseCorpusDb(url: string, serviceRoleKey: string): Cor
       return (data as DocRow[]).map((row) => ({ ...row }));
     },
 
-    async recordEvalPass(versionId, hash, report, fingerprint) {
-      const { error } = await client.rpc('record_eval_pass', { p_version: versionId, p_hash: hash, p_report: report, p_fingerprint: fingerprint });
+    async recordEvalPass(versionId, hash, report, fingerprint, mode, cases) {
+      const { error } = await client.rpc('record_eval_pass', { p_version: versionId, p_hash: hash, p_report: report, p_fingerprint: fingerprint, p_mode: mode, p_cases: cases });
       if (error) fail('record eval pass', error);
     },
 
-    async recordActiveEvalPass(versionId, hash, fingerprint, report) {
-      const { error } = await client.rpc('record_active_eval_pass', { p_version: versionId, p_hash: hash, p_fingerprint: fingerprint, p_report: report });
+    async recordEvalSkip(versionId, hash) {
+      const { error } = await client.rpc('record_eval_skip', { p_version: versionId, p_hash: hash });
+      if (error) fail('record eval skip', error);
+    },
+
+    async recordActiveEvalPass(versionId, hash, fingerprint, report, mode, cases) {
+      const { error } = await client.rpc('record_active_eval_pass', { p_version: versionId, p_hash: hash, p_fingerprint: fingerprint, p_report: report, p_mode: mode, p_cases: cases });
       if (error) fail('record active eval pass', error);
     },
 
     async getActive() {
-      const { data, error } = await client.from('corpus_versions').select('id, content_hash, eval_fingerprint').eq('status', 'active').maybeSingle();
+      const { data, error } = await client
+        .from('corpus_versions')
+        .select('id, content_hash, eval_fingerprint, eval_mode, eval_cases, eval_full_fingerprint')
+        .eq('status', 'active')
+        .maybeSingle();
       if (error) fail('read active version', error);
       return data ? (data as ActiveVersion) : null;
     },
