@@ -1,7 +1,6 @@
 // Chat endpoint handler (D12, D16, D18, D32): CORS, validation, identity, admission, SSE; turn.ts owns the rest.
-import type Anthropic from '@anthropic-ai/sdk';
 import { LIMITS, log } from '@portfolio/shared/chat';
-import type { ChatEvent, CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
+import type { ChatEvent, ChatProvider, CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import { clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest } from './request.ts';
 import { createSseWriter } from './sse.ts';
 import { releaseLock, runAdmittedTurn } from './turn.ts';
@@ -27,8 +26,7 @@ export interface ChatDb {
 
 export type Deps = {
   db: ChatDb;
-  /** `beta`: the chat core streams via `client.beta.messages.stream`. */
-  anthropic: Pick<Anthropic, 'beta'>;
+  provider: ChatProvider;
   now: () => Date;
   /** Keeps the runtime alive until the promise settles (`EdgeRuntime.waitUntil`); never rejects; optional. */
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -79,7 +77,7 @@ export type AdmittedTurn = {
   visitorMessages: number;
   /** Database with `docs()` memoised per version. */
   db: ChatDb;
-  anthropic: Pick<Anthropic, 'beta'>;
+  provider: ChatProvider;
   now: () => Date;
   /** Aborts on visitor disconnect; pass to `runChatTurn`. */
   signal: AbortSignal;
@@ -151,7 +149,7 @@ export function createHandler(deps: Deps, runTurn: TurnRunner = runAdmittedTurn)
       nudge: admission.nudge,
       visitorMessages: admission.visitorMessages,
       db: turnDb,
-      anthropic: deps.anthropic,
+      provider: deps.provider,
       now: deps.now,
       signal,
       send,

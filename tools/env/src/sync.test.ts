@@ -86,6 +86,40 @@ describe('syncFunctionEnv', () => {
   });
 });
 
+describe('the provider key follows the chat provider of content/assistant/model.yaml', () => {
+  const KEYS = 'ANTHROPIC_API_KEY=sk-A\nOPENAI_API_KEY=sk-O\nOPENROUTER_API_KEY=sk-R\n';
+  const withProvider = (provider: string, local: string) =>
+    fakeRepo({ '.env.local': local, 'content/assistant/model.yaml': `# c\nchat:\n  provider: ${provider} # note\n  model: m\njudge:\n  provider: anthropic\n` });
+  const rest = 'IP_HASH_SALT=salt-value-0123456789\nALLOWED_ORIGINS=http://localhost:5173\n';
+
+  it.each([
+    ['anthropic', 'ANTHROPIC_API_KEY'],
+    ['openai', 'OPENAI_API_KEY'],
+    ['openrouter', 'OPENROUTER_API_KEY'],
+  ])('%s: only %s is written, and it is required', (provider, name) => {
+    const root = withProvider(provider, KEYS + rest);
+    expect(syncFunctionEnv(root).names).toEqual([name, 'IP_HASH_SALT', 'ALLOWED_ORIGINS']);
+    expect(Object.keys(parseEnv(read(root))).sort()).toEqual([name, 'ALLOWED_ORIGINS', 'IP_HASH_SALT'].sort());
+    expect(() => syncFunctionEnv(withProvider(provider, rest))).toThrow(`missing required function variable in .env.local: ${name}`);
+  });
+
+  it('an unknown or unreadable provider is refused, never guessed', () => {
+    for (const root of [withProvider('mistral', KEYS + rest), fakeRepo({ '.env.local': KEYS + rest, 'content/assistant/model.yaml': 'chat: [' })]) {
+      expect(() => syncFunctionEnv(root)).toThrow(/model\.yaml/);
+      expect(existsSync(join(root, FUNCTION_ENV_PATH))).toBe(false);
+    }
+  });
+
+  it('prod refuses the provider key that equals the local one', () => {
+    const root = fakeRepo({
+      '.env.local': 'OPENAI_API_KEY=sk-SAME\n',
+      '.env.prod.local': `OPENAI_API_KEY=sk-SAME\n${rest.replace('http://localhost:5173', 'https://site.example')}`,
+      'content/assistant/model.yaml': 'chat:\n  provider: openai\n',
+    });
+    expect(() => syncFunctionEnv(root, 'prod')).toThrow(/OPENAI_API_KEY is the same as the local one/);
+  });
+});
+
 describe('formatEnvLine', () => {
   it('single-quotes plain values so # and spaces survive', () => {
     expect(formatEnvLine('A', 'x # y $Z \\.')).toBe("A='x # y $Z \\.'");

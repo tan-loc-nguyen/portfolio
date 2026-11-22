@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JudgeError, judgeQuestion, judgeSystemPrompt, judgeUncitedFacts } from './judge';
+import { JudgeError, anthropicJudge, judgeQuestion, judgeSystemPrompt, judgeUncitedFacts } from './judge';
 
 const JUDGE = { model: 'claude-opus-5-5', prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
 
@@ -19,7 +19,7 @@ const clientReturning = (r: Reply | Error) => {
     if (r instanceof Error) throw r;
     return r;
   });
-  return { create, client: { messages: { create } } as never };
+  return { create, client: anthropicJudge({ messages: { create } } as never) };
 };
 const verdict = (uncited_fact: boolean, reason = 'because') => JSON.stringify({ uncited_fact, reason });
 

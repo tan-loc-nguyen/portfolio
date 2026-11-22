@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parseMarkdownDoc } from '../corpus/parse';
 import type { CorpusDoc } from '../corpus/schema';
 import { orderDocs } from './prompt';
-import { readCitation, translateStream } from './stream';
+import { anthropicParts, readCitation } from './providers/anthropic';
+import { translateStream } from './stream';
 import { ChatEventSchema } from './types';
 import type { ChatEvent } from './types';
 
@@ -17,6 +18,9 @@ const docs: CorpusDoc[] = readdirSync(FIXTURES)
   .filter((f) => f.endsWith('.md'))
   .map((f) => parseMarkdownDoc(f, readFileSync(join(FIXTURES, f), 'utf8')));
 // document_index order = orderDocs(docs): 0 experience-acme, 1 experience-globex, 2 how-i-work, 3 profile, 4 project-wishlists, 5 skills.
+
+// Raw API events reach the translator through the Claude adapter, as in a turn.
+const translate = (events: AsyncIterable<Raw>, d: CorpusDoc[]) => translateStream(anthropicParts(events), d);
 
 // The JSON boundary: recorded/hand-written events are plain objects, cast once here.
 const asRaw = (e: unknown): Raw => e as Raw;
@@ -30,7 +34,7 @@ async function* from(events: unknown[], opts: { throwAfter?: Error } = {}): Asyn
 
 async function run(events: unknown[], d: CorpusDoc[] = docs, opts: { throwAfter?: Error } = {}) {
   const out: ChatEvent[] = [];
-  const gen = translateStream(from(events, opts), d);
+  const gen = translate(from(events, opts), d);
   let step = await gen.next();
   while (!step.done) {
     out.push(step.value);
@@ -216,7 +220,7 @@ describe('handoff tool call', () => {
       }
     }
     const handoffsAt: number[] = [];
-    const gen = translateStream(spy(), docs);
+    const gen = translate(spy(), docs);
     for (let s = await gen.next(); !s.done; s = await gen.next()) if (s.value.type === 'handoff') handoffsAt.push(pulled);
     expect(handoffsAt).toHaveLength(1);
     expect(source[handoffsAt[0]! - 1]).toEqual(blockStop(1));
@@ -390,7 +394,7 @@ describe('incomplete answers', () => {
       yield asRaw(start());
       throw 'boom';
     }
-    const gen = translateStream(thrower(), docs);
+    const gen = translate(thrower(), docs);
     let s = await gen.next();
     while (!s.done) s = await gen.next();
     expect(s.value.complete).toBe(false);
@@ -547,7 +551,7 @@ describe('streaming safety', () => {
         };
       },
     };
-    const gen = translateStream(source, docs);
+    const gen = translate(source, docs);
     const first = await gen.next();
     expect(first.value).toEqual({ type: 'text', text: 't3' });
     const ended = await gen.return({ usage: null, usageFinal: false, fallbackSeen: false, assistantContent: [], handoff: null, citations: 0, complete: false });
@@ -567,7 +571,7 @@ describe('streaming safety', () => {
         returned += 1;
       }
     }
-    for await (const e of translateStream(source(), docs)) {
+    for await (const e of translate(source(), docs)) {
       if (e.type === 'text') break;
     }
     expect(returned).toBe(1);
@@ -588,11 +592,11 @@ describe('streaming safety', () => {
         };
       },
     };
-    const gen = translateStream(source, docs);
+    const gen = translate(source, docs);
     for (let s = await gen.next(); !s.done; s = await gen.next());
     expect(returned).toBe(0);
 
-    const gen2 = translateStream(source, docs);
+    const gen2 = translate(source, docs);
     await gen2.next();
     await expect(gen2.return({ usage: null, usageFinal: false, fallbackSeen: false, assistantContent: [], handoff: null, citations: 0, complete: false })).resolves.toMatchObject({ done: true });
     expect(returned).toBe(1);

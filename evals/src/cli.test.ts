@@ -1,5 +1,6 @@
+import { MODEL_CONFIG } from '@portfolio/shared/chat';
 import { describe, expect, it } from 'vitest';
-import { CliUsageError, assertGateRun, formatReport, parseArgs, requireEvalKey } from './cli';
+import { CliUsageError, anthropicEvalClient, assertGateRun, formatReport, parseArgs, requireEvalKey } from './cli';
 import type { EvalReport } from './runner';
 
 describe('parseArgs', () => {
@@ -155,5 +156,21 @@ describe('formatReport', () => {
 
   it('labels an estimate as estimated', () => {
     expect(formatReport({ ...report, corpusTokensMethod: 'estimated' })).toContain('corpus tokens: 6000 (estimated)');
+  });
+});
+
+describe('anthropicEvalClient', () => {
+  const anthropic = { ...MODEL_CONFIG.chat, provider: 'anthropic' as const };
+  const judge = { ...MODEL_CONFIG.judge, provider: 'anthropic' as const };
+
+  it('builds a client for the Anthropic API only', () => {
+    expect(anthropicEvalClient('k-eval', { chat: anthropic, judge }).baseURL).toBe('https://api.anthropic.com');
+  });
+
+  it.each([
+    ['chat', { chat: { ...anthropic, provider: 'openai' as const }, judge }, /chat provider openai/],
+    ['judge', { chat: anthropic, judge: { ...judge, provider: 'openrouter' as const } }, /judge provider openrouter/],
+  ])('refuses a %s provider without an adapter, so its model is never sent to Anthropic', (_name, config, message) => {
+    expect(() => anthropicEvalClient('k-eval', config)).toThrow(message);
   });
 });

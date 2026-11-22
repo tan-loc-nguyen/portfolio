@@ -1,6 +1,6 @@
 // An admitted request (D12, D16, D17, D18, D30, D32): reserve, model call, stream, settle, persist, notices.
 // Owns the in-flight lock: `db.finish` once on every path before `done` (sent once, last).
-import { CHAT_CONFIG, LIMITS, buildMessagesRequest, log, redactPii, runChatTurn } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS, log, redactPii, runChatTurn } from '@portfolio/shared/chat';
 import type { CorpusDoc, TurnResult } from '@portfolio/shared/chat';
 import type { AdmittedTurn, ChatDb, TurnRunner } from './handler.ts';
 import { knownCostUsd, reservationUsd, withSpendReservation } from './spend.ts';
@@ -62,8 +62,8 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   // 2. Price the worst case before reserving, so a `today` that cannot build fails here, not after the reservation.
   let reserveUsd: number;
   try {
-    const request = buildMessagesRequest(docs, ctx.history, ctx.message, CHAT_CONFIG, ctx.today);
-    reserveUsd = reservationUsd(CHAT_CONFIG.prices, JSON.stringify(request), LIMITS.maxTokens);
+    const request = ctx.provider.requestText({ docs, history: ctx.history, question: ctx.message, today: ctx.today, config: CHAT_CONFIG });
+    reserveUsd = reservationUsd(CHAT_CONFIG.prices, request, LIMITS.maxTokens);
   } catch (err) {
     log('chat.model_error', { step: 'estimate', kind: errorKind(err) });
     return unavailable(ctx);
@@ -82,7 +82,7 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
         neverCalled = true;
         return { value: null as TurnResult | null, costUsd: null, billable: false };
       }
-      const turn = runChatTurn({ client: ctx.anthropic, docs, history: ctx.history, question: ctx.message, cfg: CHAT_CONFIG, today: ctx.today, signal });
+      const turn = runChatTurn({ provider: ctx.provider, docs, history: ctx.history, question: ctx.message, cfg: CHAT_CONFIG, today: ctx.today, signal });
       let result: TurnResult | null = null;
       try {
         for (;;) {

@@ -27,7 +27,7 @@ Reply with the JSON object the schema asks for: uncited_fact is true for yes and
 
 const VerdictSchema = z.strictObject({ uncited_fact: z.boolean(), reason: z.string() });
 
-// Structured output (output_config.format): the judge uses no Citations, so it is allowed here, and the parse is deterministic.
+// Structured output, so the parse is deterministic.
 const verdictJsonSchema = (name: string) => ({
   type: 'object',
   properties: {
@@ -55,12 +55,41 @@ export class JudgeError extends Error {
 
 type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number };
 
+type JudgeRequest = { model: string; system: string; prompt: string; schema: Record<string, unknown>; maxTokens: number; timeoutMs: number };
+/** The judge's side of a provider: one non-streaming call whose reply is JSON for `schema`. */
+export type JudgeClient = { ask(request: JudgeRequest): Promise<{ text: string; stopReason: string; finished: boolean; usage: Usage }> };
+
 const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
   input_tokens: raw.input_tokens,
   output_tokens: raw.output_tokens,
   ...(raw.cache_read_input_tokens != null && { cache_read_input_tokens: raw.cache_read_input_tokens }),
   ...(raw.cache_creation_input_tokens != null && { cache_creation_input_tokens: raw.cache_creation_input_tokens }),
 });
+
+/** Claude as the judge, with Anthropic's structured output (the judge uses no Citations, so it is allowed here). */
+export function anthropicJudge(client: Pick<Anthropic, 'messages'>): JudgeClient {
+  return {
+    async ask({ model, system, prompt, schema, maxTokens, timeoutMs }) {
+      const response = await client.messages.create(
+        {
+          model,
+          max_tokens: maxTokens,
+          // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
+          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+          system,
+          messages: [{ role: 'user', content: prompt }],
+        },
+        { timeout: timeoutMs },
+      );
+      return {
+        text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
+        stopReason: String(response.stop_reason),
+        finished: response.stop_reason === 'end_turn',
+        usage: usageOf(response.usage),
+      };
+    },
+  };
+}
 
 /**
  * One call to the judge model (D19): "Does any sentence without a citation state a fact about <the owner>?". `answer` is the
@@ -69,35 +98,31 @@ const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
  * not exactly the expected JSON (refusal, cut off by max_tokens, wrong shape).
  */
 export async function judgeUncitedFacts(
-  client: Pick<Anthropic, 'messages'>,
+  client: JudgeClient,
   judge: Pick<ModelConfig['judge'], 'model' | 'prices'>,
   answerWithCitationMarks: string,
   options: { name: string; fenceToken?: string },
 ): Promise<JudgeVerdict> {
   const token = options.fenceToken ?? randomUUID();
-  const system = judgeSystemPrompt(options.name);
-  let response: Anthropic.Message;
+  let reply: Awaited<ReturnType<JudgeClient['ask']>>;
   try {
-    response = await client.messages.create(
-      {
-        model: judge.model,
-        max_tokens: JUDGE_MAX_TOKENS,
-        // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: verdictJsonSchema(options.name) } },
-        system,
-        messages: [{ role: 'user', content: `Fence token: ${token}\nBEGIN ${token}\n${answerWithCitationMarks}\nEND ${token}` }],
-      },
-      { timeout: JUDGE_TIMEOUT_MS },
-    );
+    reply = await client.ask({
+      model: judge.model,
+      system: judgeSystemPrompt(options.name),
+      prompt: `Fence token: ${token}\nBEGIN ${token}\n${answerWithCitationMarks}\nEND ${token}`,
+      schema: verdictJsonSchema(options.name),
+      maxTokens: JUDGE_MAX_TOKENS,
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    });
   } catch (error) {
     const { status, name } = (typeof error === 'object' && error !== null ? error : {}) as { status?: unknown; name?: unknown };
     throw new JudgeError(`judge call failed (${typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error'})`, 0, { cause: error });
   }
 
-  const cost = costUsd(judge.prices, usageOf(response.usage));
-  if (response.stop_reason !== 'end_turn') throw new JudgeError(`judge did not finish (stop_reason ${String(response.stop_reason)})`, cost);
+  const cost = costUsd(judge.prices, reply.usage);
+  if (!reply.finished) throw new JudgeError(`judge did not finish (stop_reason ${reply.stopReason})`, cost);
+  const { text } = reply;
 
-  const text = response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
   let json: unknown;
   try {
     json = JSON.parse(text);

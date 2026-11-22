@@ -1,5 +1,7 @@
 // Env parsing and validation for the chat function (D28); `getEnv` is injected so Vitest covers every rule.
 // Errors name the VARIABLE, never a value (even a parser message could carry a secret).
+import { MODEL_CONFIG } from '@portfolio/shared/chat';
+import type { Provider } from '@portfolio/shared/chat';
 
 export class EnvError extends Error {
   readonly variable: string;
@@ -14,7 +16,10 @@ export type ChatEnv = {
   supabaseUrl: string;
   /** Never log. */
   serviceKey: string;
-  anthropicApiKey: string;
+  /** The chat provider of model.yaml. */
+  provider: Provider;
+  /** The key of `provider`, for that provider only. Never log. */
+  providerKey: string;
   ipHashSalt: string;
   allowedOrigins: string[];
 };
@@ -22,6 +27,7 @@ export type ChatEnv = {
 export type GetEnv = (name: string) => string | undefined;
 
 const MIN_SALT_LENGTH = 16;
+const PROVIDER_KEYS: Record<Provider, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
 /** Loopback http base URL with an optional port and single trailing slash. */
 const LOOPBACK_BASE_URL = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/?$/;
@@ -86,18 +92,19 @@ export function resolveServiceKey(getEnv: GetEnv): string {
 }
 
 /** Throws `EnvError` (variable name only) on the first problem. */
-export function readChatEnv(getEnv: GetEnv): ChatEnv {
+export function readChatEnv(getEnv: GetEnv, provider: Provider = MODEL_CONFIG.chat.provider): ChatEnv {
   const supabaseUrl = nonEmpty(getEnv, 'SUPABASE_URL');
   if (!/^https?:\/\/[^\s]+$/.test(supabaseUrl)) throw new EnvError('SUPABASE_URL', 'must be an http(s) URL');
   // ANTHROPIC_BASE_URL would redirect the paid key: loopback http only, never on the hosted platform (SB_REGION)
   const baseUrl = getEnv('ANTHROPIC_BASE_URL');
-  if (baseUrl !== undefined && baseUrl !== '' && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
+  if (provider === 'anthropic' && baseUrl !== undefined && baseUrl !== '' && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
     throw new EnvError('ANTHROPIC_BASE_URL', 'must be unset (it is only for local tests, with a loopback http URL, and never on the hosted platform)');
   }
   return {
     supabaseUrl,
     serviceKey: resolveServiceKey(getEnv),
-    anthropicApiKey: nonEmpty(getEnv, 'ANTHROPIC_API_KEY'),
+    provider,
+    providerKey: nonEmpty(getEnv, PROVIDER_KEYS[provider]),
     ipHashSalt: parseSalt(getEnv('IP_HASH_SALT')),
     allowedOrigins: parseAllowedOrigins(getEnv('ALLOWED_ORIGINS')),
   };

@@ -1,13 +1,10 @@
-// Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
-import type Anthropic from '@anthropic-ai/sdk';
+// Runtime-neutral (Node and Deno): no `node:` imports. Knows no provider: it reads `ProviderPart`s.
 import { anchorOf } from '../corpus/schema.ts';
 import type { CorpusDoc } from '../corpus/schema.ts';
 import type { Usage } from '../pricing.ts';
 import { orderDocs } from './prompt.ts';
-import { HANDOFF_REASONS } from './types.ts';
+import type { ProviderPart } from './providers/types.ts';
 import type { ChatEvent, HandoffReason } from './types.ts';
-
-type RawEvent = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
 
 export type StreamResult = {
   /** API usage, or null; meaningful only when `usageFinal` (before that output_tokens is a placeholder). */
@@ -18,51 +15,34 @@ export type StreamResult = {
   fallbackSeen: boolean;
   /** Stored assistant turn: joined text only, `[]` when empty; do not store an incomplete one. */
   assistantContent: unknown[];
-  /** The valid `offer_handoff` reason, or null (the server's `safety_net` card is not reported). */
+  /** The model's handoff reason, or null (the server's `safety_net` card is not reported). */
   handoff: HandoffReason | null;
   /** Distinct citations (same document and text count once). */
   citations: number;
-  /** Finished answer: message_stop after end_turn/tool_use/stop_sequence, no error. */
+  /** Finished answer: the provider ended the stream on a completed answer, with no error. */
   complete: boolean;
 };
 
-// partial tool-input JSON buffer cap; the real input is `{"reason":"not_in_corpus"}`
-const MAX_TOOL_JSON = 2048;
 // cap on cited-span characters sent (the full text still decides the number)
 const MAX_CITED_TEXT = 500;
-const FINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'tool_use', 'stop_sequence']);
-const HANDOFF_TOOL_NAME = 'offer_handoff';
 
-type Record_ = Record<string, unknown>;
-const isRecord = (v: unknown): v is Record_ => typeof v === 'object' && v !== null && !Array.isArray(v);
-const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+/** The one validity rule for a citation's document index (shared with the eval runner). */
+export const isDocIndex = (index: unknown, docCount: number): index is number => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < docCount;
 
-/** Valid citation: integer document index within the count and string text (shared with the eval runner). */
-export function readCitation(raw: unknown, docCount: number): { index: number; citedText: string } | null {
-  if (!isRecord(raw)) return null;
-  const { document_index: index, cited_text: citedText } = raw;
-  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= docCount || typeof citedText !== 'string') return null;
-  return { index, citedText };
-}
-
-type Block = { kind: 'text' } | { kind: 'other' } | { kind: 'tool'; name: string; json: string; overflow: boolean };
-
-/** Pure event-by-event state machine; every method tolerates any input and never throws. */
+/** Pure part-by-part state machine; every method tolerates any input and never throws. */
 class Translator {
   private readonly ordered: CorpusDoc[];
-  private readonly blocks = new Map<number, Block>();
   private readonly citationNumbers = new Map<string, number>();
   private readonly textParts: string[] = [];
-  private readonly usage: { input?: number; output?: number; cacheRead?: number; cacheCreation?: number } = {};
-  private stopReason: string | null = null;
-  private stopped = false;
+  private usage: Usage | null = null;
+  private finished = false;
   private failed = false;
   private usageFinal = false;
   private fallbackSeen = false;
   handoff: HandoffReason | null = null;
 
   constructor(docs: CorpusDoc[]) {
-    // documents are sent in orderDocs order; document_index refers to it
+    // documents are sent in orderDocs order; docIndex refers to it
     this.ordered = orderDocs(docs);
   }
 
@@ -70,11 +50,11 @@ class Translator {
     this.failed = true;
   }
 
-  push(event: unknown): ChatEvent[] {
+  push(part: ProviderPart): ChatEvent[] {
     try {
-      return this.handle(event);
+      return this.handle(part);
     } catch {
-      return []; // a malformed event is dropped, never surfaced
+      return []; // a malformed part is dropped, never surfaced
     }
   }
 
@@ -85,23 +65,13 @@ class Translator {
   }
 
   get complete(): boolean {
-    return !this.failed && this.stopped && this.stopReason !== null && FINISHED_STOP_REASONS.has(this.stopReason);
+    return !this.failed && this.finished;
   }
 
   result(): StreamResult {
     const text = this.textParts.join('');
-    const { input, output, cacheRead, cacheCreation } = this.usage;
-    const seen = input !== undefined || output !== undefined || cacheRead !== undefined || cacheCreation !== undefined;
-    const usage: Usage | null = seen
-      ? {
-          input_tokens: input ?? 0,
-          output_tokens: output ?? 0,
-          ...(cacheRead !== undefined && { cache_read_input_tokens: cacheRead }),
-          ...(cacheCreation !== undefined && { cache_creation_input_tokens: cacheCreation }),
-        }
-      : null;
     return {
-      usage,
+      usage: this.usage,
       usageFinal: this.usageFinal,
       fallbackSeen: this.fallbackSeen,
       assistantContent: text.trim() === '' ? [] : [{ type: 'text', text }],
@@ -111,95 +81,38 @@ class Translator {
     };
   }
 
-  private handle(event: unknown): ChatEvent[] {
-    if (!isRecord(event)) return [];
-    switch (event.type) {
-      case 'message_start':
-        if (isRecord(event.message)) this.mergeUsage(event.message.usage);
+  private handle(part: ProviderPart): ChatEvent[] {
+    switch (part.type) {
+      case 'text':
+        if (typeof part.text !== 'string' || part.text === '') return [];
+        this.textParts.push(part.text);
+        return [{ type: 'text', text: part.text }];
+      case 'citation':
+        return this.citation(part.docIndex, part.citedText);
+      case 'handoff':
+        if (this.handoff !== null) return []; // only the first one counts
+        this.handoff = part.reason;
+        return [{ type: 'handoff', reason: part.reason }];
+      case 'usage':
+        this.usage = part.usage;
+        if (part.final) this.usageFinal = true;
         return [];
-      case 'content_block_start':
-        this.startBlock(event.index, event.content_block);
-        return [];
-      case 'content_block_delta':
-        return typeof event.index === 'number' && isRecord(event.delta) ? this.delta(this.blocks.get(event.index), event.delta) : [];
-      case 'content_block_stop':
-        return this.stopBlock(event.index);
-      case 'message_delta':
-        if (isRecord(event.delta) && typeof event.delta.stop_reason === 'string') this.stopReason = event.delta.stop_reason;
-        this.mergeUsage(event.usage);
-        // message_start's output_tokens is only a placeholder
-        if (isRecord(event.usage) && count(event.usage.output_tokens) !== undefined) this.usageFinal = true;
-        this.scanIterations(event.usage);
-        return [];
-      case 'message_stop':
-        this.stopped = true;
+      case 'fallback':
+        this.fallbackSeen = true;
         return [];
       case 'error':
         this.failed = true;
         return [];
-      default:
-        return []; // ping and any event type we do not know
-    }
-  }
-
-  private mergeUsage(raw: unknown): void {
-    if (!isRecord(raw)) return;
-    // message_delta is cumulative and may hold null for fields it does not repeat
-    const next = {
-      input: count(raw.input_tokens),
-      output: count(raw.output_tokens),
-      cacheRead: count(raw.cache_read_input_tokens),
-      cacheCreation: count(raw.cache_creation_input_tokens),
-    };
-    for (const key of ['input', 'output', 'cacheRead', 'cacheCreation'] as const) {
-      if (next[key] !== undefined) this.usage[key] = next[key];
-    }
-  }
-
-  // a `fallback_message` entry served the answer; a second one is a declined hop
-  private scanIterations(usage: unknown): void {
-    const iterations = isRecord(usage) ? usage.iterations : undefined;
-    if (!Array.isArray(iterations)) return;
-    const entries = iterations.filter(isRecord);
-    if (entries.length > 1 || entries.some((it) => it.type === 'fallback_message')) this.fallbackSeen = true;
-  }
-
-  private startBlock(index: unknown, block: unknown): void {
-    if (typeof index !== 'number' || !isRecord(block)) return;
-    if (block.type === 'fallback') this.fallbackSeen = true;
-    if (block.type === 'text') this.blocks.set(index, { kind: 'text' });
-    else if (block.type === 'tool_use' && block.name === HANDOFF_TOOL_NAME) this.blocks.set(index, { kind: 'tool', name: block.name, json: '', overflow: false });
-    else this.blocks.set(index, { kind: 'other' }); // thinking, redacted_thinking, fallback, other tools, ...
-  }
-
-  // a stray or late delta (text after a thinking block) must not leak into the answer
-  private delta(block: Block | undefined, delta: Record_): ChatEvent[] {
-    if (block === undefined) return [];
-    switch (delta.type) {
-      case 'text_delta':
-        if (block.kind !== 'text' || typeof delta.text !== 'string' || delta.text === '') return [];
-        this.textParts.push(delta.text);
-        return [{ type: 'text', text: delta.text }];
-      case 'citations_delta':
-        return block.kind === 'text' ? this.citation(delta.citation) : [];
-      case 'input_json_delta':
-        if (block.kind === 'tool' && !block.overflow && typeof delta.partial_json === 'string') {
-          block.json += delta.partial_json;
-          if (block.json.length > MAX_TOOL_JSON) {
-            block.overflow = true;
-            block.json = '';
-          }
-        }
+      case 'end':
+        this.finished = part.finished;
         return [];
       default:
-        return []; // thinking_delta, signature_delta, ...
+        return []; // activity, text_start, text_end
     }
   }
 
-  private citation(raw: unknown): ChatEvent[] {
-    const read = readCitation(raw, this.ordered.length);
-    if (read === null) return [];
-    const { index, citedText } = read;
+  private citation(index: number, citedText: string): ChatEvent[] {
+    if (!isDocIndex(index, this.ordered.length) || typeof citedText !== 'string') return [];
     const doc = this.ordered[index]!;
     const key = `${index}\u0000${citedText}`;
     const known = this.citationNumbers.get(key);
@@ -209,34 +122,16 @@ class Translator {
     const shown = citedText.length > MAX_CITED_TEXT ? `${citedText.slice(0, MAX_CITED_TEXT)}…` : citedText;
     return [{ type: 'citation', n, slug: doc.slug, anchor: anchorOf(doc), citedText: shown }];
   }
-
-  private stopBlock(index: unknown): ChatEvent[] {
-    if (typeof index !== 'number') return [];
-    const block = this.blocks.get(index);
-    this.blocks.delete(index);
-    if (block?.kind !== 'tool' || block.overflow || this.handoff !== null) return [];
-    let input: unknown;
-    try {
-      input = JSON.parse(block.json);
-    } catch {
-      return []; // empty or truncated JSON
-    }
-    const reason = isRecord(input) ? input.reason : undefined;
-    const valid = HANDOFF_REASONS.find((r) => r === reason);
-    if (valid === undefined) return [];
-    this.handoff = valid;
-    return [{ type: 'handoff', reason: valid }];
-  }
 }
 
-/** Raw stream to browser events (D11, D12, D16); never throws; a stalled `next()` needs the caller's AbortController. */
-export async function* translateStream(events: AsyncIterable<RawEvent>, docs: CorpusDoc[]): AsyncGenerator<ChatEvent, StreamResult> {
+/** Provider parts to browser events (D11, D12, D16); never throws; a stalled `next()` needs the caller's AbortController. */
+export async function* translateStream(parts: AsyncIterable<ProviderPart>, docs: CorpusDoc[]): AsyncGenerator<ChatEvent, StreamResult> {
   const translator = new Translator(docs);
-  const source = events[Symbol.asyncIterator]();
+  const source = parts[Symbol.asyncIterator]();
   let sourceDone = false;
   try {
     for (;;) {
-      let step: IteratorResult<RawEvent>;
+      let step: IteratorResult<ProviderPart>;
       try {
         step = await source.next();
       } catch {

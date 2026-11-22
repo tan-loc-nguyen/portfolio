@@ -8,6 +8,7 @@ import { LIMITS } from '../limits';
 import { costUsd } from '../pricing';
 import { CHAT_CONFIG } from './config';
 import { buildMessagesRequest } from './prompt';
+import { anthropicParts, anthropicProvider } from './providers/anthropic';
 import { runChatTurn } from './run';
 import type { TurnResult } from './run';
 import { translateStream } from './stream';
@@ -87,7 +88,7 @@ function fakeClient(make: (opts: Opts) => FakeStream): { client: Client; calls: 
   return { client, calls, streams };
 }
 
-const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ client, docs, history, question: QUESTION, cfg: CHAT_CONFIG, today: TODAY, ...extra });
+const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ provider: anthropicProvider(client), docs, history, question: QUESTION, cfg: CHAT_CONFIG, today: TODAY, ...extra });
 
 async function drain(gen: AsyncGenerator<unknown, TurnResult>): Promise<{ events: unknown[]; result: TurnResult }> {
   const events: unknown[] = [];
@@ -102,9 +103,11 @@ async function drain(gen: AsyncGenerator<unknown, TurnResult>): Promise<{ events
 async function direct(events: Raw[]) {
   const out: unknown[] = [];
   const gen = translateStream(
-    (async function* () {
-      for (const e of events) yield e;
-    })(),
+    anthropicParts(
+      (async function* () {
+        for (const e of events) yield e;
+      })(),
+    ),
     docs,
   );
   let step = await gen.next();
@@ -382,6 +385,111 @@ describe('runChatTurn: rejectedBeforeStream (the request was refused before any 
   it('a finished answer is false', async () => {
     const { client } = fakeClient((o) => scripted(recorded('cited-answer'), o));
     expect((await drain(runChatTurn(baseArgs(client)))).result.rejectedBeforeStream).toBe(false);
+  });
+});
+
+describe('runChatTurn: how a broken stream ends (the usage the ledger settles on)', () => {
+  const finalDelta = { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } };
+  const stopText = { type: 'content_block_stop', index: 0 };
+  const fallback = { type: 'content_block_start', index: 1, content_block: { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } } };
+  const final = { input_tokens: 10, output_tokens: 9 };
+
+  it.each([
+    ['a thrown error', new Error('connection reset')],
+    ['a clean close', undefined],
+  ])('final usage, then %s before message_stop: incomplete, but the usage is final and priced', async (_name, err) => {
+    const { client } = fakeClient((o) => scripted([start, textStart, piece('Hi'), stopText, finalDelta], o, 0, err));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result).toMatchObject({ complete: false, usageFinal: true, usage: final, costUsd: costUsd(CHAT_CONFIG.prices, final), rejectedBeforeStream: false });
+  });
+
+  it.each([
+    ['a clean close before message_delta', [start, textStart, piece('Hi'), stopText]],
+    ['a message_delta without output_tokens', [start, textStart, piece('Hi'), stopText, { ...finalDelta, usage: { output_tokens: null } }, { type: 'message_stop' }]],
+  ])('%s: the usage is not final', async (_name, events) => {
+    const { client } = fakeClient((o) => scripted(events, o));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result).toMatchObject({ usageFinal: false, usage: { input_tokens: 10, output_tokens: 3 }, rejectedBeforeStream: false });
+  });
+
+  it('an in-band error event does not end reading: later text and the final usage still count, the answer is incomplete', async () => {
+    const events = [start, textStart, piece('a'), { type: 'error', error: { type: 'overloaded_error' } }, piece('b'), ...finish];
+    const { client } = fakeClient((o) => scripted(events, o));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result).toMatchObject({ complete: false, usageFinal: true, usage: final, assistantContent: [{ type: 'text', text: 'ab' }] });
+  });
+
+  it('a fallback block is remembered even when the stream dies after the final usage', async () => {
+    const { client } = fakeClient((o) => scripted([start, fallback, finalDelta], o, 0, new Error('cut')));
+    const { result } = await drain(runChatTurn(baseArgs(client)));
+    expect(result).toMatchObject({ complete: false, usageFinal: true, fallbackSeen: true });
+  });
+
+  it.each([
+    ['message_start', start],
+    ['a thinking block', { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }],
+    ['an event of an unknown type', { type: 'brand_new_event' }],
+    ['an in-band error event', { type: 'error' }],
+  ])('%s alone proves the stream started: a later 529 is not "before the stream"', async (_name, event) => {
+    const { client } = fakeClient((o) => scripted([event], o, 0, Object.assign(new Error('x'), { status: 529 })));
+    const { events, result } = await drain(runChatTurn(baseArgs(client)));
+    expect(events).toEqual([]);
+    expect(result.rejectedBeforeStream).toBe(false);
+  });
+});
+
+describe('runChatTurn: the idle timer counts every event, not only the ones the visitor sees', () => {
+  const think = { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '' } };
+  const gap = LIMITS.modelIdleTimeoutMs - 5_000;
+
+  it.each([
+    ['thinking deltas', think],
+    ['events of an unknown type', { type: 'brand_new_event' }],
+    ['unreadable events', null],
+  ])('%s keep a silent answer alive', async (_name, quiet) => {
+    const thinking = { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } };
+    const stream = (): FakeStream => ({
+      abort: vi.fn(),
+      async *[Symbol.asyncIterator]() {
+        yield start as unknown as Raw;
+        yield thinking as unknown as Raw;
+        for (let i = 0; i < 3; i++) {
+          await new Promise((resolve) => setTimeout(resolve, gap)); // 75 s with nothing to show, under the total timeout
+          yield quiet as unknown as Raw;
+        }
+        for (const e of [{ type: 'content_block_stop', index: 0 }, textStart, piece('a'), ...finish]) yield e as unknown as Raw;
+      },
+    });
+    const { client, streams } = fakeClient(stream);
+    const p = drain(runChatTurn(baseArgs(client)));
+    await vi.advanceTimersByTimeAsync(gap * 3);
+    const { result } = await p;
+    expect(result.complete).toBe(true);
+    expect(streams[0]!.abort).not.toHaveBeenCalled();
+    expect(logs).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('the idle clock restarts at each event and fires one idle timeout after the last one', async () => {
+    const forever = (o: Opts): FakeStream => ({
+      abort: vi.fn(),
+      async *[Symbol.asyncIterator]() {
+        yield start as unknown as Raw;
+        await new Promise((resolve) => setTimeout(resolve, gap));
+        yield think as unknown as Raw;
+        await new Promise<never>((_, reject) => o.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+      },
+    });
+    const { client } = fakeClient(forever);
+    let settled = false;
+    const p = drain(runChatTurn(baseArgs(client))).finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(gap + LIMITS.modelIdleTimeoutMs - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await p).result).toMatchObject({ complete: false, usageFinal: false, rejectedBeforeStream: false });
+    expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'timeout', kind: 'idle' }]);
   });
 });
 

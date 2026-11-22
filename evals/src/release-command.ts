@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import { recheckActive } from '@portfolio/corpus-tools/fingerprint';
 import type { RecheckCommand } from '@portfolio/corpus-tools/fingerprint';
 import { releaseDraft } from '@portfolio/corpus-tools/release';
@@ -7,7 +7,7 @@ import { estimateTokens, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, Prices } from '@portfolio/shared';
 import { CHAT_CONFIG, MODEL_CONFIG } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
-import { formatReport, requireEvalKey } from './cli';
+import { anthropicEvalClient, formatReport, requireEvalKey } from './cli';
 import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, casesForCategories, configuredPrices, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { caseDirsFor } from './sources';
@@ -78,7 +78,7 @@ type Gate = {
 export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_COST_USD }: GateOptions): Promise<Gate> {
   const apiKey = requireEvalKey(env);
   const prices = configuredPrices(model);
-  const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+  const client = anthropicEvalClient(apiKey);
   const all = loadCases(caseDirsFor({ kind: 'active' }, { ownOptional: choice.mode === 'pick' }));
   const cases = choice.mode === 'pick' ? casesForCategories(all, choice.categories) : all;
   return {
@@ -95,7 +95,7 @@ export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_
  * package already depends on `@portfolio/corpus-tools`; `tools/corpus/src/cli.ts` loads this file on demand.
  *
  * Only ANTHROPIC_EVAL_API_KEY is used (never the production key), and it is checked before anything else, so a
- * missing key refuses before any database call. The Anthropic client is built the same way as in `cli.ts`.
+ * missing key refuses before any database call. The Anthropic client is the one of `cli.ts`.
  */
 export const releaseCommand: ReleaseCommand = async ({ args, target, db, hook, env }) => {
   const gate = await createGate({ env, choice: args.evals ?? { mode: 'all' }, model: args.model, maxCostUsd: args.maxCostUsd });
@@ -131,7 +131,7 @@ export const releaseCommand: ReleaseCommand = async ({ args, target, db, hook, e
  */
 export const recheckCommand: RecheckCommand = async ({ maxCostUsd: requested, target, db, env }) => {
   const apiKey = requireEvalKey(env);
-  const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+  const client = anthropicEvalClient(apiKey);
   const cases = loadCases(caseDirsFor({ kind: 'active' }));
   const maxCostUsd = requested ?? DEFAULT_MAX_COST_USD;
 

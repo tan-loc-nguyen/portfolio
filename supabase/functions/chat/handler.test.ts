@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { LIMITS } from '@portfolio/shared/chat';
+import { LIMITS, anthropicProvider } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
 import { createHandler, runAdmittedTurn, withDocsCache } from './handler.ts';
 import type { AdmittedTurn, Deps } from './handler.ts';
@@ -13,8 +13,8 @@ const NOW = new Date('2026-11-17T23:59:30.000Z');
 function setup(opts: { db?: ReturnType<typeof makeFakeDb>; runner?: (ctx: AdmittedTurn) => Promise<void> } = {}) {
   const db = opts.db ?? makeFakeDb();
   const modelCalls: unknown[] = [];
-  const anthropic = { beta: { messages: { stream: (...a: unknown[]) => { modelCalls.push(a); throw new Error('no model call expected'); } } } } as unknown as Deps['anthropic'];
-  const deps: Deps = { db, anthropic, now: () => NOW, env: TEST_ENV };
+  const client = { beta: { messages: { stream: (...a: unknown[]) => { modelCalls.push(a); throw new Error('no model call expected'); } } } } as unknown as Parameters<typeof anthropicProvider>[0];
+  const deps: Deps = { db, provider: anthropicProvider(client), now: () => NOW, env: TEST_ENV };
   const handler = createHandler(deps, opts.runner ?? runAdmittedTurn);
   return { db, handler, modelCalls, deps };
 }
@@ -231,7 +231,7 @@ describe('admitted path (the runner seam)', () => {
     const { handler, deps } = setup({ db: makeFakeDb({}, { allowed: true, visitorMessages: 6, nudge: true, versionId: VERSION, history }), runner });
     const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: '  Hello there  ' })));
     expect(ctx).toMatchObject({ sessionId: SESSION, message: 'Hello there', today: '2026-11-17', versionId: VERSION, history, nudge: true, visitorMessages: 6 });
-    expect(ctx?.anthropic).toBe(deps.anthropic);
+    expect(ctx?.provider).toBe(deps.provider);
     expect(ctx?.signal).toBeInstanceOf(AbortSignal);
     expect(events).toEqual([{ type: 'done', complete: true, retryable: false, visitorMessages: 6 }]);
     expect(logged().some((l) => l.includes('"chat.admitted"'))).toBe(true);

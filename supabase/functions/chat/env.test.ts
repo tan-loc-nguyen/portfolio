@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Provider } from '@portfolio/shared/chat';
 import { EnvError, parseAllowedOrigins, parseSalt, readChatEnv, resolveServiceKey } from './env.ts';
+import type { GetEnv } from './env.ts';
 
 const SALT = 'a-long-enough-random-salt';
 const goodEnv: Record<string, string> = {
@@ -91,31 +93,51 @@ describe('resolveServiceKey', () => {
 });
 
 describe('readChatEnv', () => {
+  // whatever model.yaml says, unless a test names another provider
+  const read = (get: GetEnv, provider: Provider = 'anthropic') => readChatEnv(get, provider);
   it('reads and validates everything', () => {
-    const cfg = readChatEnv(getter(goodEnv));
+    const cfg = read(getter(goodEnv));
     expect(cfg).toMatchObject({
       supabaseUrl: 'http://127.0.0.1:54321',
       serviceKey: 'sb_secret_test_key',
-      anthropicApiKey: 'sk-ant-test',
+      provider: 'anthropic',
+      providerKey: 'sk-ant-test',
       ipHashSalt: SALT,
       allowedOrigins: ['https://tan.dev', 'http://localhost:5173'],
     });
   });
+  it.each([
+    ['anthropic', 'ANTHROPIC_API_KEY'],
+    ['openai', 'OPENAI_API_KEY'],
+    ['openrouter', 'OPENROUTER_API_KEY'],
+  ] as const)('env.ts requires the key of the configured provider: %s needs %s', (provider, name) => {
+    const all = { ...goodEnv, ANTHROPIC_API_KEY: 'k-anthropic', OPENAI_API_KEY: 'k-openai', OPENROUTER_API_KEY: 'k-openrouter' };
+    expect(read(getter(all), provider)).toMatchObject({ provider, providerKey: all[name] });
+    // the other providers' keys are no substitute, and the error names only the missing variable
+    const msg = messageOf(() => read(getter({ ...all, [name]: '  ' }), provider));
+    expect(msg).toContain(name);
+    expect(msg).not.toContain('k-');
+  });
+  it('the ANTHROPIC_BASE_URL rules apply to the anthropic provider only', () => {
+    const env = { ...goodEnv, OPENAI_API_KEY: 'k-openai', ANTHROPIC_BASE_URL: 'http://evil.example' };
+    expect(() => read(getter(env), 'openai')).not.toThrow();
+    expect(() => read(getter(env), 'anthropic')).toThrow(/ANTHROPIC_BASE_URL/);
+  });
   it('env.ts ignores PREVIEW_ORIGIN_PATTERN', () => {
-    expect(readChatEnv(getter({ ...goodEnv, PREVIEW_ORIGIN_PATTERN: '.*' }))).toEqual(readChatEnv(getter(goodEnv)));
-    expect(readChatEnv(getter(goodEnv))).not.toHaveProperty('previewOriginPattern');
+    expect(read(getter({ ...goodEnv, PREVIEW_ORIGIN_PATTERN: '.*' }))).toEqual(read(getter(goodEnv)));
+    expect(read(getter(goodEnv))).not.toHaveProperty('previewOriginPattern');
   });
   it.each(['SUPABASE_URL', 'ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'])('fails when %s is missing, naming it', (name) => {
     const env = { ...goodEnv, [name]: undefined };
-    expect(messageOf(() => readChatEnv(getter(env)))).toContain(name);
+    expect(messageOf(() => read(getter(env)))).toContain(name);
   });
   it('rejects a SUPABASE_URL that is not http(s)', () => {
-    expect(() => readChatEnv(getter({ ...goodEnv, SUPABASE_URL: 'nope' }))).toThrow(EnvError);
+    expect(() => read(getter({ ...goodEnv, SUPABASE_URL: 'nope' }))).toThrow(EnvError);
   });
   it.each(['http://127.0.0.1:18999', 'http://127.0.0.1', 'http://localhost:9', 'http://localhost/', 'http://[::1]:8080', 'http://[::1]/'])(
     'accepts the loopback ANTHROPIC_BASE_URL %s (tests and local smoke only)',
     (url) => {
-      expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url }))).not.toThrow();
+      expect(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url }))).not.toThrow();
     },
   );
   it.each([
@@ -137,22 +159,22 @@ describe('readChatEnv', () => {
     ' ',
     'not a url',
   ])('refuses ANTHROPIC_BASE_URL %j with or without SB_REGION (no dependency on a platform marker)', (url) => {
-    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url }))).toThrow(/ANTHROPIC_BASE_URL/);
-    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url, SB_REGION: 'eu-west-1' }))).toThrow(/ANTHROPIC_BASE_URL/);
+    expect(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url }))).toThrow(/ANTHROPIC_BASE_URL/);
+    expect(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url, SB_REGION: 'eu-west-1' }))).toThrow(/ANTHROPIC_BASE_URL/);
   });
   it('treats an EMPTY ANTHROPIC_BASE_URL as unset (also on the hosted platform)', () => {
-    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '' }))).not.toThrow();
-    expect(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '', SB_REGION: 'eu-west-1' }))).not.toThrow();
+    expect(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '' }))).not.toThrow();
+    expect(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: '', SB_REGION: 'eu-west-1' }))).not.toThrow();
   });
   it('refuses even a loopback ANTHROPIC_BASE_URL on the hosted platform (SB_REGION present)', () => {
-    expect(() => readChatEnv(getter({ ...goodEnv, SB_REGION: 'eu-west-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9999' }))).toThrow(/ANTHROPIC_BASE_URL/);
+    expect(() => read(getter({ ...goodEnv, SB_REGION: 'eu-west-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9999' }))).toThrow(/ANTHROPIC_BASE_URL/);
   });
   it('never echoes the base url value', () => {
-    expect(messageOf(() => readChatEnv(getter({ ...goodEnv, ANTHROPIC_BASE_URL: 'http://evil-marker.example' })))).not.toContain('evil-marker');
+    expect(messageOf(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: 'http://evil-marker.example' })))).not.toContain('evil-marker');
   });
   it('error objects carry the variable name', () => {
     try {
-      readChatEnv(getter({ ...goodEnv, IP_HASH_SALT: 'short' }));
+      read(getter({ ...goodEnv, IP_HASH_SALT: 'short' }));
     } catch (err) {
       expect(err).toBeInstanceOf(EnvError);
       expect((err as EnvError).variable).toBe('IP_HASH_SALT');

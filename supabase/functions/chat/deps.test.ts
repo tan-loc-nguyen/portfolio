@@ -7,6 +7,7 @@ import {
   MODEL_REQUEST_TIMEOUT_MS,
   buildDeps,
   createAnthropicClient,
+  createChatProvider,
   createChatDb,
   createServiceClient,
   parseBeginTurn,
@@ -345,8 +346,28 @@ describe('createAnthropicClient', () => {
   });
 });
 
+describe('createChatProvider', () => {
+  it.each(['openai', 'openrouter'] as const)('%s has no adapter yet: it fails clearly and no Anthropic client is built with that key', (provider) => {
+    const create = vi.fn();
+    expect(() => createChatProvider({ provider, providerKey: 'k-other' }, create)).toThrow(`no chat adapter for provider ${provider}`);
+    expect(create).not.toHaveBeenCalled();
+    let name = '';
+    try {
+      createChatProvider({ provider, providerKey: 'k-other' }, create);
+    } catch (err) {
+      name = errorKind(err); // what the startup log shows
+    }
+    expect(name).toBe(`NoChatAdapter.${provider}`);
+  });
+  it('anthropic builds the Anthropic client with the provider key', () => {
+    const create = vi.fn(() => ({ beta: {} }) as never);
+    createChatProvider({ provider: 'anthropic', providerKey: 'sk-ant-x' }, create);
+    expect(create).toHaveBeenCalledWith('sk-ant-x');
+  });
+});
+
 describe('buildDeps', () => {
-  const env = readChatEnv((n) => ({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SECRET_KEYS: '{"default":"k"}', ANTHROPIC_API_KEY: 'sk-ant-x', IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: 'https://tan.dev' })[n]);
+  const env = readChatEnv((n) => ({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SECRET_KEYS: '{"default":"k"}', ANTHROPIC_API_KEY: 'sk-ant-x', IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: 'https://tan.dev' })[n], 'anthropic');
   it('wires env, clock and waitUntil', () => {
     const waitUntil = vi.fn();
     const deps = buildDeps(env, waitUntil);

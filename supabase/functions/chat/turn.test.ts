@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { CHAT_CONFIG, LIMITS, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS, anthropicProvider, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
 import type { ChatEvent, StoredTurn } from '@portfolio/shared/chat';
 import { createHandler } from './handler.ts';
 import type { BeginTurnResult, Deps } from './handler.ts';
@@ -19,7 +19,7 @@ const never = new Promise<void>(() => undefined);
 function setup(o: { db?: FakeDb; steps?: Step[] | ((n: number) => Step[]); begin?: BeginTurnResult | (() => BeginTurnResult); now?: () => Date; waitUntil?: Deps['waitUntil'] } = {}) {
   const db = o.db ?? makeFakeDb({}, o.begin ?? ADMITTED);
   const model = fakeModel(o.steps ?? rawAnswer({ cite: 0 }));
-  const deps: Deps = { db, anthropic: model.client, now: o.now ?? (() => NOW), env: TEST_ENV, ...(o.waitUntil && { waitUntil: o.waitUntil }) };
+  const deps: Deps = { db, provider: model.provider, now: o.now ?? (() => NOW), env: TEST_ENV, ...(o.waitUntil && { waitUntil: o.waitUntil }) };
   return { db, model, handler: createHandler(deps) };
 }
 
@@ -383,6 +383,43 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
   });
 });
 
+describe('what a broken or unusual stream settles at', () => {
+  const usage = { input_tokens: 100, cache_creation_input_tokens: 2000, output_tokens: 50 };
+  const whole = () => rawAnswer({ usage, cite: 0 });
+  const noStop = () => whole().filter((e) => e['type'] !== 'message_stop');
+  const noDelta = () => noStop().filter((e) => e['type'] !== 'message_delta');
+
+  it.each([
+    ['a thrown error after the final usage', (): Step[] => [...noStop(), { throw: new Error('socket hang up') }]],
+    ['a clean close after the final usage', (): Step[] => noStop()],
+  ])('%s: incomplete, settled at the computed cost', async (_name, steps) => {
+    const { handler, db } = setup({ steps: steps() });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(events)).toMatchObject({ complete: false, retryable: true });
+    expectSettledAt(db, costUsd(CHAT_CONFIG.prices, usage));
+    expect(settleArgs(db)[0]?.[1]).toBeLessThan(reservedAmount(db));
+    expectLedgerOnce(db);
+  });
+
+  it('a clean close without a final usage: incomplete, settled at the reserved amount, no safety net', async () => {
+    const { handler, db } = setup({ steps: noDelta() });
+    const { events } = await readEvents(await handler(chatRequest()));
+    expect(shape(events)).toEqual(['text', 'citation', 'notice:unavailable', 'done']);
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+    expectLedgerOnce(db);
+  });
+
+  it('a fallback content block: settled at the reserved amount even though usage is final', async () => {
+    const fallback = { type: 'content_block_start', index: 5, content_block: { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } } };
+    const events = whole();
+    const { handler, db } = setup({ steps: [...events.slice(0, 1), fallback, ...events.slice(1)] });
+    const { events: out } = await readEvents(await handler(chatRequest()));
+    expect(doneOf(out)).toMatchObject({ complete: true });
+    expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
+    expectLedgerOnce(db);
+  });
+});
+
 describe('a request refused before any billing releases the reservation (rejectedBeforeStream)', () => {
   const apiError = (status?: number) => Object.assign(new Error('secret api text'), status === undefined ? {} : { status });
 
@@ -431,8 +468,8 @@ describe('a request refused before any billing releases the reservation (rejecte
   it('client.beta.messages.stream throwing synchronously: a status-less error settles at reserved, a 401 releases; both once, with unavailable + done', async () => {
     for (const [status, ledger] of [[undefined, 'settle'], [401, 'release']] as const) {
       const db = makeFakeDb({}, ADMITTED);
-      const anthropic = { beta: { messages: { stream: () => { throw apiError(status); } } } } as unknown as Deps['anthropic'];
-      const handler = createHandler({ db, anthropic, now: () => NOW, env: TEST_ENV });
+      const client = { beta: { messages: { stream: () => { throw apiError(status); } } } } as unknown as Parameters<typeof anthropicProvider>[0];
+      const handler = createHandler({ db, provider: anthropicProvider(client), now: () => NOW, env: TEST_ENV });
       const { events } = await readEvents(await handler(chatRequest()));
       expect(shape(events)).toEqual(['notice:unavailable', 'done']);
       expect(db.count(ledger)).toBe(1);

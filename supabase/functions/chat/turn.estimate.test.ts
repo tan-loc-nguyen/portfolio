@@ -25,7 +25,7 @@ describe('an estimate that fails', () => {
   it('-> unavailable + retryable done; no reservation, no model call, nothing to release, lock released', async () => {
     const db = makeFakeDb({}, ADMITTED);
     const model = fakeModel(rawAnswer());
-    const handler = createHandler({ db, anthropic: model.client, now: () => new Date('2026-11-17T10:00:00Z'), env: TEST_ENV });
+    const handler = createHandler({ db, provider: model.provider, now: () => new Date('2026-11-17T10:00:00Z'), env: TEST_ENV });
     const { events } = await readEvents(await handler(chatRequest()));
     expect(events).toEqual([{ type: 'notice', kind: 'unavailable' }, { type: 'done', complete: false, retryable: true, visitorMessages: 1 }]);
     expect(model.calls).toHaveLength(0);

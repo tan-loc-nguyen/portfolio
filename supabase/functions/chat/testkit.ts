@@ -1,5 +1,5 @@
 // Test helpers shared by handler.test.ts (and the Task 6.2 tests). No vitest import, so it stays plain TypeScript.
-import { ChatEventSchema } from '@portfolio/shared/chat';
+import { ChatEventSchema, anthropicProvider } from '@portfolio/shared/chat';
 import type { ChatEvent, CorpusDoc } from '@portfolio/shared/chat';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
@@ -97,7 +97,8 @@ const isWait = (s: Step): s is { wait: Promise<void> } => 'wait' in s;
 const isThrow = (s: Step): s is { throw: unknown } => 'throw' in s;
 
 type FakeModel = {
-  client: Deps['anthropic'];
+  /** The real Claude adapter over the fake SDK client. */
+  provider: Deps['provider'];
   /** Every `stream(request, options)` call. */
   calls: { request: Record<string, unknown>; signal: AbortSignal | undefined }[];
   /** Number of times the SDK stream's `abort()` was called. */
@@ -140,8 +141,8 @@ export function fakeModel(steps: Step[] | ((n: number) => Step[])): FakeModel {
         },
       },
     },
-  } as unknown as Deps['anthropic'];
-  return { client, calls, aborts: () => aborts };
+  } as unknown as Parameters<typeof anthropicProvider>[0];
+  return { provider: anthropicProvider(client), calls, aborts: () => aborts };
 }
 
 type AnswerOpts = {

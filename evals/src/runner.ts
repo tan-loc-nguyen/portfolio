@@ -1,14 +1,14 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { GATE_REPEATS } from '@portfolio/corpus-tools/release';
-import { CHAT_CONFIG, MODEL_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
-import type { ChatConfig, ModelConfig } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, MODEL_CONFIG, anthropicProvider, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
+import type { ChatConfig, ModelConfig, ProviderPart } from '@portfolio/shared/chat';
 import { estimateTokens, ownerName, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, HandoffReason, Prices } from '@portfolio/shared';
-import { markCitations, tapStreams } from './answer';
+import { markCitations, tapProvider } from './answer';
 import { isCritical } from './cases';
 import type { EvalCase } from './cases';
 import { runCodeChecks } from './checks';
-import { JudgeError, judgeUncitedFacts } from './judge';
+import { JudgeError, anthropicJudge, judgeUncitedFacts } from './judge';
 
 type EvalClient = Pick<Anthropic, 'beta' | 'messages'>;
 
@@ -180,6 +180,8 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const slugs = new Set(docs.map((d) => d.slug));
   for (const c of cases) for (const slug of c.withoutDocs ?? []) if (!slugs.has(slug)) throw new Error(`case "${c.id}": withoutDocs names "${slug}", which is not in the corpus`);
 
+  const provider = anthropicProvider(client);
+  const judgeClient = anthropicJudge(client);
   const name = ownerName(docs);
   const cfg: ChatConfig = { ...CHAT_CONFIG, model, prices };
   const corpus = await countCorpusTokens(client, docs, cfg, today);
@@ -206,7 +208,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     }
 
     const caseDocs = c.withoutDocs === undefined ? docs : docs.filter((d) => !c.withoutDocs!.includes(d.slug));
-    type Attempt = { sink: unknown[]; text: string; handoff: HandoffReason | 'safety_net' | null; finished: boolean; citations: number; threw: string | undefined };
+    type Attempt = { sink: ProviderPart[]; text: string; handoff: HandoffReason | 'safety_net' | null; finished: boolean; citations: number; threw: string | undefined };
     // One automatic retry, only when the failed attempt hit a transient API error (429, 5xx, no status). Any other
     // failed turn (incomplete without an API error, 4xx) is not retried.
     let last: Attempt;
@@ -215,7 +217,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
       const a: Attempt = { sink: [], text: '', handoff: null, finished: false, citations: 0, threw: undefined };
       last = a;
       try {
-        const turn = runChatTurn({ client: tapStreams(client, a.sink, errors), docs: caseDocs, history: [], question: c.question, cfg, today });
+        const turn = runChatTurn({ provider: tapProvider(provider, a.sink, errors), docs: caseDocs, history: [], question: c.question, cfg, today });
         for (;;) {
           const step = await turn.next();
           if (step.done === true) {
@@ -262,12 +264,12 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
             const marked = markCitations(sink, caseDocs.length);
             let verdict;
             try {
-              verdict = await judgeUncitedFacts(client, judge, marked, { name });
+              verdict = await judgeUncitedFacts(judgeClient, judge, marked, { name });
             } catch (error) {
               // an API error that is worth one retry (JudgeError carries the original error as `cause`; a bad reply has none)
               if (!(error instanceof JudgeError) || error.cause === undefined || !isTransientError(error.cause) || over()) throw error;
               await sleep(retryDelayMs);
-              verdict = await judgeUncitedFacts(client, judge, marked, { name });
+              verdict = await judgeUncitedFacts(judgeClient, judge, marked, { name });
             }
             spent += verdict.costUsd;
             judgeReason = verdict.reason;

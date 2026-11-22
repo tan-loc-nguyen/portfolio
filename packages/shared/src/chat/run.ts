@@ -1,21 +1,16 @@
-// Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
-import type Anthropic from '@anthropic-ai/sdk';
+// Runtime-neutral (Node and Deno): no `node:` imports.
 import type { CorpusDoc } from '../corpus/schema.ts';
 import { LIMITS } from '../limits.ts';
 import { log } from '../log.ts';
 import { costUsd } from '../pricing.ts';
 import type { ChatConfig } from './config.ts';
-import { buildMessagesRequest } from './prompt.ts';
+import type { ChatProvider, ProviderPart } from './providers/types.ts';
 import { translateStream } from './stream.ts';
 import type { StreamResult } from './stream.ts';
 import type { ChatEvent, StoredTurn } from './types.ts';
 
-type RawEvent = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
-type ModelStream = AsyncIterable<RawEvent> & { abort?: () => void };
-
 export type RunChatTurnArgs = {
-  // `beta`: the request carries beta-only `fallbacks`/`betas`
-  client: Pick<Anthropic, 'beta'>;
+  provider: ChatProvider;
   docs: CorpusDoc[];
   history: StoredTurn[];
   question: string;
@@ -55,14 +50,14 @@ function errorKind(err: unknown): string {
 
 /**
  * One chat turn (D12, D18, D32): yields `translateStream` events plus `costUsd`; never emits `done` or touches the database.
- * Ends incomplete (never throws) on timeout, abort or SDK failure; logs only identifiers (a message could echo the prompt).
+ * Ends incomplete (never throws) on timeout, abort or provider failure; logs only identifiers (a message could echo the prompt).
  * An unbuildable request (`today`) throws before any call.
  */
 export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEvent, TurnResult> {
-  const { client, docs, history, question, cfg, today, signal } = args;
-  const request = buildMessagesRequest(docs, history, question, cfg, today);
+  const { provider, docs, history, question, cfg, today, signal } = args;
   const controller = new AbortController();
-  let stream: ModelStream | undefined;
+  // lazy by contract: nothing is called until the first read
+  const parts = provider.stream({ docs, history, question, today, config: cfg }, controller.signal);
   let finished = false;
   let sawEvent = false;
   let rejectedBeforeStream = false;
@@ -74,11 +69,6 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
     reason = why;
     if (why !== 'caller') log('chat.model_error', { step: 'timeout', kind: why });
     controller.abort();
-    try {
-      stream?.abort?.();
-    } catch {
-      // best effort
-    }
   };
   const onCaller = (): void => end('caller');
   const aborted = new Promise<typeof ABORTED>((resolve) => {
@@ -91,11 +81,10 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
   };
 
   // idle clock runs only while a read is pending; reads race our abort; ends by throwing so the answer is incomplete
-  async function* guarded(): AsyncGenerator<RawEvent> {
-    let it: AsyncIterator<RawEvent> | undefined;
+  async function* guarded(): AsyncGenerator<ProviderPart> {
+    let it: AsyncIterator<ProviderPart> | undefined;
     try {
-      stream = client.beta.messages.stream(request, { signal: controller.signal });
-      it = stream[Symbol.asyncIterator]();
+      it = parts[Symbol.asyncIterator]();
       for (;;) {
         if (reason !== null) throw new Error(ABORTED);
         idleTimer = setTimeout(() => end('idle'), LIMITS.modelIdleTimeoutMs);
@@ -134,20 +123,13 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
       signal?.addEventListener('abort', onCaller, { once: true });
     }
     // already-aborted signal: never call the model, empty source ends the turn incomplete
-    const source = reason === 'caller' ? (async function* (): AsyncGenerator<RawEvent> {})() : guarded();
+    const source = reason === 'caller' ? (async function* (): AsyncGenerator<ProviderPart> {})() : guarded();
     const result = yield* translateStream(source, docs);
     return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.prices, result.usage), rejectedBeforeStream };
   } finally {
     clearTimeout(totalTimer);
     disarmIdle();
     signal?.removeEventListener('abort', onCaller);
-    if (!finished) {
-      controller.abort();
-      try {
-        stream?.abort?.();
-      } catch {
-        // best effort
-      }
-    }
+    if (!finished) controller.abort();
   }
 }

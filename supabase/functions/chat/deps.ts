@@ -1,10 +1,10 @@
-// Real handler dependencies: `ChatDb` over supabase-js (service role, PostgREST) and the Anthropic client.
+// Real handler dependencies: `ChatDb` over supabase-js (service role, PostgREST) and the chat provider.
 // Runtime-neutral apart from npm imports, so Vitest tests it with fakes.
 // One timeout per DB call; errors carry the step name only (never a message, payload, IP or hash).
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
-import { LIMITS, isDocType } from '@portfolio/shared/chat';
-import type { CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
+import { LIMITS, anthropicProvider, isDocType } from '@portfolio/shared/chat';
+import type { ChatProvider, CorpusDoc, Provider, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import type { ChatEnv } from './env.ts';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
@@ -72,6 +72,19 @@ export function createServiceClient(
 /** `maxRetries: 0` is load-bearing: one `stream()` must be one possibly-billed attempt. No baseURL: tests set ANTHROPIC_BASE_URL. */
 export function createAnthropicClient(apiKey: string, create: (opts: ConstructorParameters<typeof Anthropic>[0]) => Pick<Anthropic, 'beta'> = (o) => new Anthropic(o)): Pick<Anthropic, 'beta'> {
   return create({ apiKey, maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
+}
+
+/** Startup fails (the log shows the name), so a key and config are never sent to another provider's API. */
+export class NoChatAdapterError extends Error {
+  constructor(provider: Provider) {
+    super(`no chat adapter for provider ${provider}`);
+    this.name = `NoChatAdapter.${provider}`;
+  }
+}
+
+export function createChatProvider(env: Pick<ChatEnv, 'provider' | 'providerKey'>, anthropic: (apiKey: string) => Pick<Anthropic, 'beta'> = createAnthropicClient): ChatProvider {
+  if (env.provider !== 'anthropic') throw new NoChatAdapterError(env.provider);
+  return anthropicProvider(anthropic(env.providerKey));
 }
 
 const REFUSALS: readonly ServerNotice[] = ['session_limit', 'rate_limited', 'busy', 'not_ready'];
@@ -222,7 +235,7 @@ export function createChatDb(client: DbClient, limits: typeof LIMITS = LIMITS): 
 export function buildDeps(env: ChatEnv, waitUntil?: Deps['waitUntil']): Deps {
   const deps: Deps = {
     db: createChatDb(createServiceClient(env.supabaseUrl, env.serviceKey)),
-    anthropic: createAnthropicClient(env.anthropicApiKey),
+    provider: createChatProvider(env),
     now: () => new Date(),
     env: { IP_HASH_SALT: env.ipHashSalt, ALLOWED_ORIGINS: env.allowedOrigins },
   };

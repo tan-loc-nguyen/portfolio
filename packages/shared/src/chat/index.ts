@@ -6,8 +6,10 @@ export { CHAT_CONFIG } from './config.ts';
 export type { ChatConfig } from './config.ts';
 export { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './prompt.ts';
 export { evalFingerprint, fingerprintInput } from './fingerprint.ts';
-export { readCitation, translateStream } from './stream.ts';
+export { isDocIndex, translateStream } from './stream.ts';
 export type { StreamResult } from './stream.ts';
+export { anthropicMapper, anthropicProvider } from './providers/anthropic.ts';
+export type { ChatProvider, ProviderPart, TurnInput } from './providers/types.ts';
 export { runChatTurn } from './run.ts';
 export type { RunChatTurnArgs, TurnResult } from './run.ts';
 

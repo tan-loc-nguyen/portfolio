@@ -1,6 +1,7 @@
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
+import { parse } from 'yaml';
 
 export class SyncError extends Error {
   override readonly name = 'SyncError';
@@ -14,12 +15,29 @@ export const TARGETS: Record<Target, { source: string; out: string }> = {
   prod: { source: '.env.prod.local', out: 'supabase/functions/.env.prod' },
 };
 export const FUNCTION_ENV_PATH = TARGETS.local.out;
+const PROVIDER_KEYS = new Map([['anthropic', 'ANTHROPIC_API_KEY'], ['openai', 'OPENAI_API_KEY'], ['openrouter', 'OPENROUTER_API_KEY']]);
+const MODEL_FILE = 'content/assistant/model.yaml';
+
+/** The key name of the chat provider in model.yaml (anthropic when there is no such file). */
+function providerKeyName(root: string): string {
+  const path = join(root, MODEL_FILE);
+  if (!existsSync(path)) return 'ANTHROPIC_API_KEY';
+  let name: string | undefined;
+  try {
+    name = PROVIDER_KEYS.get((parse(readFileSync(path, 'utf8')) as { chat?: { provider?: string } } | null)?.chat?.provider ?? '');
+  } catch {
+    // unreadable YAML: same refusal
+  }
+  if (name === undefined) throw new SyncError(`${MODEL_FILE}: chat.provider must be one of ${[...PROVIDER_KEYS.keys()].join(', ')} (run pnpm content:check)`);
+  return name;
+}
+
 /** Function runtime secrets; SUPABASE_* are provided to functions by the platform. */
-const FUNCTION_SECRETS = ['ANTHROPIC_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS'] as const;
+const functionSecrets = (providerKey: string): string[] => [providerKey, 'IP_HASH_SALT', 'ALLOWED_ORIGINS'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** Why a prod file must not be uploaded (names only). */
-function prodProblems(prod: Record<string, string | undefined>, local: Record<string, string | undefined> | undefined): string[] {
+function prodProblems(prod: Record<string, string | undefined>, local: Record<string, string | undefined> | undefined, providerKey: string): string[] {
   const problems: string[] = [];
   const origins = (prod['ALLOWED_ORIGINS'] ?? '').split(',').map((o) => o.trim()).filter((o) => o !== '');
   const bad = origins.some((origin) => {
@@ -35,9 +53,9 @@ function prodProblems(prod: Record<string, string | undefined>, local: Record<st
   if (local !== undefined && salt !== '' && salt === (local['IP_HASH_SALT'] ?? '').trim()) {
     problems.push('IP_HASH_SALT is the same as the local one in .env.local (generate a different random string for prod)');
   }
-  const key = (prod['ANTHROPIC_API_KEY'] ?? '').trim();
-  if (local !== undefined && key !== '' && key === (local['ANTHROPIC_API_KEY'] ?? '').trim()) {
-    problems.push('ANTHROPIC_API_KEY is the same as the local one in .env.local (use a dedicated production key)');
+  const key = (prod[providerKey] ?? '').trim();
+  if (local !== undefined && key !== '' && key === (local[providerKey] ?? '').trim()) {
+    problems.push(`${providerKey} is the same as the local one in .env.local (use a dedicated production key)`);
   }
   if ('ANTHROPIC_BASE_URL' in prod) problems.push('ANTHROPIC_BASE_URL is present (test-only: it would redirect the paid key; delete the line)');
   return problems;
@@ -76,14 +94,16 @@ function computeFunctionEnv(root: string, target: Target = 'local'): FunctionEnv
     );
   }
   const local = parseEnv(readFileSync(localPath, 'utf8'));
+  const providerKey = providerKeyName(root);
   if (target === 'prod') {
     const localFile = join(root, TARGETS.local.source);
-    const problems = prodProblems(local, existsSync(localFile) ? parseEnv(readFileSync(localFile, 'utf8')) : undefined);
+    const problems = prodProblems(local, existsSync(localFile) ? parseEnv(readFileSync(localFile, 'utf8')) : undefined, providerKey);
     if (problems.length > 0) throw new SyncError(`refusing to build the prod file from ${source}:\n  - ${problems.join('\n  - ')}`);
   }
   const set = (name: string) => (local[name] ?? '').trim() !== '';
-  const missing = FUNCTION_SECRETS.filter((name) => !set(name));
-  const entries = FUNCTION_SECRETS.filter(set).map((name): [string, string] => [name, local[name] as string]);
+  const secrets = functionSecrets(providerKey);
+  const missing = secrets.filter((name) => !set(name));
+  const entries = secrets.filter(set).map((name): [string, string] => [name, local[name] as string]);
   return { entries, missing };
 }
 

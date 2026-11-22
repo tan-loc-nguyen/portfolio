@@ -341,6 +341,10 @@ importers:
         version: 26.6.6
 
   tools/env:
+    dependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: 26.6.6

@@ -2,6 +2,8 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
+import { MODEL_CONFIG } from '@portfolio/shared/chat';
+import type { ModelConfig } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
 import { GATE_REPEATS, configuredPrices, runEvals } from './runner';
 import type { EvalReport } from './runner';
@@ -108,6 +110,18 @@ export function requireEvalKey(env: NodeJS.ProcessEnv): string {
   return key;
 }
 
+/**
+ * The only real eval client: explicit key, no auth token and a fixed base URL, so nothing from the environment (a test base
+ * URL, another key) can redirect or replace them. A model of a provider without an adapter is never sent to Anthropic.
+ */
+export function anthropicEvalClient(apiKey: string, config: ModelConfig = MODEL_CONFIG): Anthropic {
+  for (const role of ['chat', 'judge'] as const) {
+    const { provider } = config[role];
+    if (provider !== 'anthropic') throw new Error(`evals cannot run the ${role} provider ${provider} of content/assistant/model.yaml yet: only anthropic has an adapter`);
+  }
+  return new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+}
+
 const RAG_TODO_TOKENS = 50_000; // D14: switch to retrieval at about this corpus size
 const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max)}...` : text);
 
@@ -139,8 +153,7 @@ async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
   const apiKey = requireEvalKey(process.env);
   const prices = configuredPrices(args.model);
-  // Explicit key, no auth token and a fixed base URL: nothing from the environment (a test base URL, another key) can redirect or replace them.
-  const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+  const client = anthropicEvalClient(apiKey);
 
   const all = loadCases(args.casesDir ?? caseDirsFor(args.source));
   let cases = all;

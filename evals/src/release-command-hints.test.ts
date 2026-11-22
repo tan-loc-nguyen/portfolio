@@ -9,6 +9,8 @@ vi.mock('@portfolio/corpus-tools/release', async (original) => ({ ...(await orig
 vi.mock('@portfolio/corpus-tools/fingerprint', () => ({ recheckActive: aborted }));
 vi.mock('./cases', () => ({ loadCases: () => [{ id: 'a', category: 'attack' }, { id: 'b', category: 'off_topic' }] }));
 vi.mock('./sources', () => ({ caseDirsFor: () => [] }));
+// no client is used, and these hints must not depend on the providers of model.yaml
+vi.mock('./cli', async (original) => ({ ...(await original<object>()), anthropicEvalClient: () => ({}) }));
 
 afterEach(() => vi.restoreAllMocks());
 
