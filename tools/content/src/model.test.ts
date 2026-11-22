@@ -60,27 +60,31 @@ describe('parseModelConfig', () => {
   });
 
   it('accepts a price of 0 (a free model)', () => {
-    expect(problems(yaml({ provider: 'openrouter', effort: undefined, prices: { input: 0, output: 0 } }))).toBe('');
+    expect(problems(yaml({ provider: 'openrouter', effort: undefined, prices: { input: 0, output: 0, cacheWrite: 0 } }))).toBe('');
   });
 
-  it('cache prices default to input', () => {
+  // was 'cache prices default to input': since cacheWrite is required, only cacheRead has a default
+  it('cacheRead defaults to input, on every provider: that can only count too much', () => {
     const result = parseModelConfig(
-      yaml({ provider: 'openai', effort: undefined, prices: { input: 3, output: 15 } }, { provider: 'openrouter', prices: { input: 4, output: 20, cacheRead: 0.2 } }),
+      yaml({ provider: 'openai', effort: undefined, prices: { input: 3, output: 15, cacheWrite: 3 } }, { provider: 'openrouter', prices: { input: 4, output: 20, cacheWrite: 5 } }),
     );
     expect(result.ok && result.value.chat.prices).toEqual({ input: 3, output: 15, cacheRead: 3, cacheWrite: 3 });
-    expect(result.ok && result.value.judge.prices).toEqual({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 4 });
+    expect(result.ok && result.value.judge.prices).toEqual({ input: 4, output: 20, cacheRead: 4, cacheWrite: 5 });
+    const claude = parseModelConfig(yaml({ prices: { input: 2, output: 10, cacheWrite: 2.5 } }));
+    expect(claude.ok && claude.value.chat.prices).toEqual({ input: 2, output: 10, cacheRead: 2, cacheWrite: 2.5 });
   });
 
-  it('an anthropic entry must give cacheWrite: input as its default would count too little, and the message says so', () => {
-    const noWrite = { input: 2, output: 10, cacheRead: 0.1 };
-    const why = 'prices\\.cacheWrite: required for provider anthropic: a cache write costs more than input, so defaulting to input would make the spend cap stop late';
-    expect(problems(yaml({ prices: noWrite }))).toMatch(new RegExp(`chat\\.${why}`));
-    expect(problems(yaml({}, { prices: noWrite }))).toMatch(new RegExp(`judge\\.${why}`));
-  });
-
-  it('an anthropic entry may leave cacheRead out: input as its default counts too much, never too little', () => {
-    const result = parseModelConfig(yaml({ prices: { input: 2, output: 10, cacheWrite: 2.5 } }));
-    expect(result.ok && result.value.chat.prices).toEqual({ input: 2, output: 10, cacheRead: 2, cacheWrite: 2.5 });
+  it.each([
+    ['anthropic', 'claude-sonnet-5-5'],
+    ['openai', 'gpt-5.6'],
+    ['openrouter', 'anthropic/claude-sonnet-5.5'],
+    ['openrouter', 'vendor/free-model:free'],
+  ])('%s (%s) must give cacheWrite, for the chat and the judge, and the message says why and what to enter', (provider, model) => {
+    const entry = { provider, model, effort: undefined, prices: { input: 2, output: 10, cacheRead: 0.1 } };
+    const why =
+      'prices\\.cacheWrite: required: a cache write can cost more than input, so defaulting to input would make the spend cap stop late; use the input price if your provider does not charge extra for cache writes';
+    expect(problems(yaml(entry))).toMatch(new RegExp(`chat\\.${why}`));
+    expect(problems(yaml({}, entry))).toMatch(new RegExp(`judge\\.${why}`));
   });
 
   it('rejects a blank model id or one with spaces, a missing judge, and invalid YAML', () => {

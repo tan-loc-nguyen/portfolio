@@ -62,7 +62,7 @@ describe('createApp (lazy, once per isolate)', () => {
     expect((await createApp({ getEnv: () => undefined })(req())).status).toBe(503);
   });
   it('with the real builder and a valid environment the handler answers (disallowed origin -> 403)', async () => {
-    const env: Record<string, string> = { SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SECRET_KEYS: '{"default":"k"}', ANTHROPIC_API_KEY: 'sk-ant-x', IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: 'https://tan.dev' };
+    const env: Record<string, string> = { SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SECRET_KEYS: '{"default":"k"}', ANTHROPIC_API_KEY: 'sk-ant-x', OPENAI_API_KEY: 'sk-x', OPENROUTER_API_KEY: 'sk-or-x', IP_HASH_SALT: 'x'.repeat(20), ALLOWED_ORIGINS: 'https://tan.dev' };
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const res = await createApp({ getEnv: (n) => env[n] })(new Request('https://x.test/', { method: 'POST', headers: { origin: 'https://evil.example' } }));
     expect(res.status).toBe(403);

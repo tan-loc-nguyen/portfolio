@@ -14,6 +14,7 @@ export const LIMITS = {
   heartbeatMs: 5000, // D32: SSE heartbeat interval
   clientTimeoutMs: 15000, // D32: client treats this much silence as a dropped connection
   modelIdleTimeoutMs: 30000, // D32: abort the turn after this long without streamed output
+  markerFirstTextIdleTimeoutMs: 75000, // OpenAI and OpenRouter, before the first text: a reasoning model may think silently
   modelTotalTimeoutMs: 90000, // D32: abort the turn after this long in total
   maxTokens: 4096, // max_tokens for the chat call (also the worst-case output in the spend reservation)
 } as const;

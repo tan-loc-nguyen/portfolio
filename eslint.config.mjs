@@ -33,9 +33,9 @@ export default defineConfig(
   {
     // shared code also runs on Deno (Edge Function) and its main entry is imported by the browser bundle:
     // - only the node-only files may import node:*;
-    // - the Anthropic SDK may only be imported as a TYPE (the client is injected by the caller), so it never lands in a bundle.
+    // - the model SDKs may only be imported as TYPES (the caller injects the client or model), so they never land in a bundle.
     files: ['packages/shared/src/**/*.ts'],
-    ignores: ['packages/shared/src/node.ts', 'packages/shared/src/corpus/parse-dir.ts', '**/*.test.ts'],
+    ignores: ['packages/shared/src/node.ts', 'packages/shared/src/corpus/parse-dir.ts', 'packages/shared/src/chat/providers/testkit.ts', '**/*.test.ts'],
     rules: {
       'no-restricted-imports': 'off',
       // the same ban for a dynamic import('node:fs') / import('fs'), which the import rule does not see
@@ -46,6 +46,7 @@ export default defineConfig(
           patterns: [
             { group: ['node:*', ...NODE_BUILTINS], message: 'Node-only import: keep it in a node-only file (src/node.ts, parse-dir.ts).' },
             { group: ['@anthropic-ai/sdk', '@anthropic-ai/sdk/*'], allowTypeImports: true, message: 'Import the Anthropic SDK as a type only (`import type`): the client is injected, and a value import would bundle the SDK.' },
+            { group: ['@ai-sdk/*'], allowTypeImports: true, message: 'Import the AI SDK as a type only (`import type`): the model is injected, and a value import would bundle the SDK.' },
           ],
         },
       ],

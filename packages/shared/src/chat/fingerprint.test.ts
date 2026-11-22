@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { CITATION_MARKERS_TEMPLATE } from '../generated/prompt';
+import { fillTemplate } from '../template';
 import { LIMITS } from '../limits';
 import { CHAT_CONFIG } from './config';
 import type { ChatConfig } from './config';
@@ -27,6 +29,24 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
     expect(new Set(each).size).toBe(3);
   });
 
+  it('a marker provider’s fingerprint covers the marker instructions and the plain-text documents; Claude’s covers neither', () => {
+    for (const provider of ['openai', 'openrouter'] as const) {
+      const text = fingerprintInput({ ...CHAT_CONFIG, provider });
+      expect(text).toContain(JSON.stringify(fillTemplate(CITATION_MARKERS_TEMPLATE, { name: 'Sample' })).slice(1, -1));
+      expect(text).toContain('<document slug=\\"profile\\" type=\\"profile\\">');
+      expect(text).toContain('Sample body.');
+      expect(text).toContain('offer_handoff');
+    }
+    const claude = fingerprintInput({ ...CHAT_CONFIG, provider: 'anthropic' });
+    expect(claude).not.toContain('[[slug-of-the-document]]');
+    expect(claude).not.toContain('<document slug');
+  });
+
+  it('openrouter’s data policy is part of the fingerprint: it changes which upstreams answer', () => {
+    expect(fingerprintInput({ ...CHAT_CONFIG, provider: 'openrouter' })).toContain('"data_collection":"deny"');
+    expect(fingerprintInput({ ...CHAT_CONFIG, provider: 'openai' })).not.toContain('data_collection');
+  });
+
   it('fingerprint ignores prices', async () => {
     const dearer: ChatConfig = { ...CHAT_CONFIG, prices: { input: 99, output: 999, cacheRead: 9, cacheWrite: 99 } };
     expect(await evalFingerprint(HASH, dearer)).toBe(await evalFingerprint(HASH));
@@ -42,8 +62,10 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
   });
 
   it('changes when the effort changes', async () => {
-    const other: ChatConfig = { ...CHAT_CONFIG, effort: CHAT_CONFIG.effort === 'high' ? 'medium' : 'high' };
-    expect(await evalFingerprint(HASH, other)).not.toBe(await evalFingerprint(HASH));
+    // effort is for anthropic only, whatever model.yaml picks
+    const base: ChatConfig = { ...CHAT_CONFIG, provider: 'anthropic' };
+    const other: ChatConfig = { ...base, effort: base.effort === 'high' ? 'medium' : 'high' };
+    expect(await evalFingerprint(HASH, other)).not.toBe(await evalFingerprint(HASH, base));
   });
 });
 

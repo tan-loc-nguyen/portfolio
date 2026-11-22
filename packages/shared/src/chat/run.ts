@@ -21,7 +21,7 @@ export type RunChatTurnArgs = {
   signal?: AbortSignal;
 };
 
-/** `StreamResult` plus price; `costUsd` is real only when usage is final and no fallback was seen. */
+/** `StreamResult` plus price (the provider's own, else the config prices); real only when usage is final and no fallback was seen. */
 export type TurnResult = StreamResult & {
   /** null when no usage was seen. */
   costUsd: number | null;
@@ -60,6 +60,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
   const parts = provider.stream({ docs, history, question, today, config: cfg }, controller.signal);
   let finished = false;
   let sawEvent = false;
+  let sawText = false;
   let rejectedBeforeStream = false;
   let reason: 'caller' | 'idle' | 'total' | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +88,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
       it = parts[Symbol.asyncIterator]();
       for (;;) {
         if (reason !== null) throw new Error(ABORTED);
-        idleTimer = setTimeout(() => end('idle'), LIMITS.modelIdleTimeoutMs);
+        idleTimer = setTimeout(() => end('idle'), cfg.provider === 'anthropic' || sawText ? LIMITS.modelIdleTimeoutMs : LIMITS.markerFirstTextIdleTimeoutMs);
         const read = it.next();
         read.catch(() => undefined); // a losing read may reject later
         const step = await Promise.race([read, aborted]);
@@ -98,6 +99,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
           return;
         }
         sawEvent = true;
+        if (step.value.type === 'text') sawText = true;
         yield step.value;
       }
     } catch (err) {
@@ -125,7 +127,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
     // already-aborted signal: never call the model, empty source ends the turn incomplete
     const source = reason === 'caller' ? (async function* (): AsyncGenerator<ProviderPart> {})() : guarded();
     const result = yield* translateStream(source, docs);
-    return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.prices, result.usage), rejectedBeforeStream };
+    return { ...result, costUsd: result.usage === null ? null : (result.reportedCostUsd ?? costUsd(cfg.prices, result.usage)), rejectedBeforeStream };
   } finally {
     clearTimeout(totalTimer);
     disarmIdle();

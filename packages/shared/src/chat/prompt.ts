@@ -1,7 +1,7 @@
 // Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
 import type Anthropic from '@anthropic-ai/sdk';
 import { anchorOf } from '../corpus/schema.ts';
-import { PROMPT_TEMPLATE } from '../generated/prompt.ts';
+import { CITATION_MARKERS_TEMPLATE, PROMPT_TEMPLATE } from '../generated/prompt.ts';
 import { ownerName } from '../owner.ts';
 import { fillTemplate } from '../template.ts';
 import type { CorpusDoc } from '../corpus/schema.ts';
@@ -11,6 +11,9 @@ import type { StoredTurn } from './types.ts';
 
 // Prompt text is content (system-prompt.md -> generated/prompt.ts), public by design (spec §11); `{{name}}` is the owner.
 export const systemPrompt = (name: string): string => fillTemplate(PROMPT_TEMPLATE, { name });
+
+/** For providers without native citations: the same prompt, then how to cite with `[[slug]]` markers. */
+const markerSystemPrompt = (name: string): string => `${systemPrompt(name)}\n\n${fillTemplate(CITATION_MARKERS_TEMPLATE, { name })}`;
 
 export const handoffTool = (name: string): Anthropic.Tool => ({
   name: 'offer_handoff',
@@ -85,13 +88,19 @@ function factLines(doc: CorpusDoc): string[] {
   }
 }
 
-function documentBlock(doc: CorpusDoc): Anthropic.Beta.BetaRequestDocumentBlock {
+/** One document's text: the facts, then the body. */
+function documentText(doc: CorpusDoc): string {
   const facts = factLines(doc).join('\n');
   // never an empty `data` (API rejects it; the slot keeps document_index aligned): render the title
-  const data = [facts, doc.body.trim()].filter((part) => part !== '').join('\n\n') || end(`Title: ${doc.title.trim() || doc.slug}`);
+  return [facts, doc.body.trim()].filter((part) => part !== '').join('\n\n') || end(`Title: ${doc.title.trim() || doc.slug}`);
+}
+
+const plainDocument = (doc: CorpusDoc): string => `<document slug="${doc.slug}" type="${doc.type}">\n${documentText(doc)}\n</document>`;
+
+function documentBlock(doc: CorpusDoc): Anthropic.Beta.BetaRequestDocumentBlock {
   return {
     type: 'document',
-    source: { type: 'text', media_type: 'text/plain', data },
+    source: { type: 'text', media_type: 'text/plain', data: documentText(doc) },
     title: doc.slug,
     context: JSON.stringify({ type: doc.type, anchor: anchorOf(doc) }),
     citations: { enabled: true },
@@ -122,6 +131,8 @@ function historyMessages(history: StoredTurn[]): Anthropic.Beta.BetaMessageParam
   }
   return out;
 }
+
+const dateLine = (today: string): string => `Today's date: ${today}. (Set by the site. The visitor's message follows.)`;
 
 /** Only a real calendar date (YYYY-MM-DD): it becomes prompt text. */
 function assertIsoDate(today: string): void {
@@ -160,7 +171,7 @@ export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], q
       {
         role: 'user',
         content: [
-          { type: 'text', text: `Today's date: ${today}. (Set by the site. The visitor's message follows.)` },
+          { type: 'text', text: dateLine(today) },
           { type: 'text', text: question },
         ],
       },
@@ -171,4 +182,16 @@ export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], q
     req.fallbacks = 'default';
   }
   return req;
+}
+
+export type MarkerPrompt = { system: string; messages: { role: 'user' | 'assistant'; texts: string[] }[] };
+
+/** The same turn for a provider that cites with markers: the documents as slugged plain text, in `orderDocs` order. */
+export function buildMarkerPrompt(docs: CorpusDoc[], history: StoredTurn[], question: string, today: string): MarkerPrompt {
+  assertIsoDate(today);
+  const past = historyMessages(history).map((m) => ({ role: m.role as 'user' | 'assistant', texts: [plainText(m.content)] }));
+  return {
+    system: markerSystemPrompt(ownerName(docs)),
+    messages: [{ role: 'user', texts: [orderDocs(docs).map(plainDocument).join('\n\n')] }, ...past, { role: 'user', texts: [dateLine(today), question] }],
+  };
 }

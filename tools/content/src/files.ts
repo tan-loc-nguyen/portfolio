@@ -26,14 +26,20 @@ function readText(l: Layout, path: string): Read<string> {
   return { ok: true, value: readFileSync(path, 'utf8') };
 }
 
-/** The prompt text: the file without its one trailing newline, with only known placeholders. */
-export function readSystemPrompt(l: Layout): Read<string> {
-  const file = readText(l, l.systemPrompt);
+/** Prompt text: the file without its one trailing newline, with only known placeholders. */
+function readPrompt(l: Layout, path: string, more: (text: string) => Problem[] = () => []): Read<string> {
+  const file = readText(l, path);
   if (!file.ok) return file;
   const text = file.value.replace(/\n$/, '');
-  const problems = [...(text.trim() === '' ? ['is empty'] : []), ...placeholderProblems(text, PROMPT_PLACEHOLDERS)].map((p) => `${rel(l, l.systemPrompt)}: ${p}`);
+  const problems = [...(text.trim() === '' ? ['is empty'] : more(text)), ...placeholderProblems(text, PROMPT_PLACEHOLDERS)].map((p) => `${rel(l, path)}: ${p}`);
   return problems.length > 0 ? { ok: false, problems } : { ok: true, value: text };
 }
+
+export const readSystemPrompt = (l: Layout): Read<string> => readPrompt(l, l.systemPrompt);
+
+/** The instructions for providers that cite with markers: without the syntax, every answer of theirs would be uncited. */
+export const readCitationMarkers = (l: Layout): Read<string> =>
+  readPrompt(l, l.citationMarkers, (text) => (/\[\[[^[\]\s]+\]\]/.test(text) ? [] : ['must show the marker syntax, for example [[slug-of-the-document]]']));
 
 export function readModelConfig(l: Layout): Read<ModelConfig> {
   const file = readText(l, l.modelConfig);

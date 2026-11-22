@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS } from '@portfolio/shared/chat';
+import type { CorpusDoc } from '@portfolio/shared/chat';
 import {
   ChatDbError,
   DB_TIMEOUT_MS,
@@ -347,18 +348,39 @@ describe('createAnthropicClient', () => {
 });
 
 describe('createChatProvider', () => {
-  it.each(['openai', 'openrouter'] as const)('%s has no adapter yet: it fails clearly and no Anthropic client is built with that key', (provider) => {
+  const DOCS: CorpusDoc[] = [
+    {
+      slug: 'profile',
+      type: 'profile',
+      title: 'Profile',
+      url: null,
+      frontmatter: { type: 'profile', title: 'Profile', name: 'Alex', tagline: 't', email: 'a@example.com', links: { github: 'https://github.com/a', linkedin: 'https://linkedin.com/in/a' }, example_questions: ['q'] },
+      body: 'Body.',
+    },
+  ];
+
+  it.each([
+    ['openai', 'https://api.openai.com/v1/responses', { store: false }],
+    ['openrouter', 'https://openrouter.ai/api/v1/chat/completions', { max_tokens: 4096, stream_options: { include_usage: true }, provider: { data_collection: 'deny' } }],
+  ] as const)('%s: one request to its own API with its own key, whatever a base-URL variable says, and no Anthropic client', async (provider, url, body) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    for (const name of ['OPENAI_BASE_URL', 'OPENROUTER_BASE_URL', 'ANTHROPIC_BASE_URL']) vi.stubEnv(name, 'http://127.0.0.1:1');
+    for (const name of ['OPENAI_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'k-from-the-environment');
+    const sent: { url: string; auth: string | null; body: unknown }[] = [];
     const create = vi.fn();
-    expect(() => createChatProvider({ provider, providerKey: 'k-other' }, create)).toThrow(`no chat adapter for provider ${provider}`);
+    const chat = createChatProvider({ provider, providerKey: 'k-given' }, create, async (target, init) => {
+      sent.push({ url: String(target), auth: new Headers(init?.headers).get('authorization'), body: JSON.parse(String(init?.body)) });
+      return new Response('{"error":{"message":"x"}}', { status: 401 });
+    });
+    const config = { ...CHAT_CONFIG, provider, model: 'some-model' };
+    await expect(async () => {
+      for await (const part of chat.stream({ docs: DOCS, history: [], question: 'q', today: '2026-11-17', config }, new AbortController().signal)) void part;
+    }).rejects.toMatchObject({ status: 401, message: 'model call failed' });
+    expect(sent).toEqual([{ url, auth: 'Bearer k-given', body: expect.objectContaining({ model: 'some-model', ...body }) }]);
     expect(create).not.toHaveBeenCalled();
-    let name = '';
-    try {
-      createChatProvider({ provider, providerKey: 'k-other' }, create);
-    } catch (err) {
-      name = errorKind(err); // what the startup log shows
-    }
-    expect(name).toBe(`NoChatAdapter.${provider}`);
+    vi.unstubAllEnvs();
   });
+
   it('anthropic builds the Anthropic client with the provider key', () => {
     const create = vi.fn(() => ({ beta: {} }) as never);
     createChatProvider({ provider: 'anthropic', providerKey: 'sk-ant-x' }, create);

@@ -8,14 +8,17 @@ const prices = z.strictObject({ input: price, output: price, cacheRead: price.op
 const entry = { provider: z.enum(PROVIDERS), model: z.string().regex(/^\S+$/, 'must be a model id, without spaces'), prices };
 type RawEntry = z.infer<z.ZodObject<typeof entry>>;
 
-const NEEDS_CACHE_WRITE = 'required for provider anthropic: a cache write costs more than input, so defaulting to input would make the spend cap stop late';
-function checkCacheWrite({ provider, prices }: RawEntry, ctx: z.RefinementCtx): void {
-  if (provider === 'anthropic' && prices.cacheWrite === undefined) ctx.addIssue({ code: 'custom', path: ['prices', 'cacheWrite'], message: NEEDS_CACHE_WRITE });
+const NEEDS_CACHE_WRITE =
+  'required: a cache write can cost more than input, so defaulting to input would make the spend cap stop late; use the input price if your provider does not charge extra for cache writes';
+function checkCacheWrite({ prices }: RawEntry, ctx: z.RefinementCtx): void {
+  if (prices.cacheWrite === undefined) ctx.addIssue({ code: 'custom', path: ['prices', 'cacheWrite'], message: NEEDS_CACHE_WRITE });
 }
 
+// a left-out cacheRead counts as input, which can only count too much
 function withCacheDefaults<E extends RawEntry>(raw: E) {
-  const { input, output, cacheRead = input, cacheWrite = input } = raw.prices;
-  return { ...raw, prices: { input, output, cacheRead, cacheWrite } };
+  const { input, output, cacheRead = input, cacheWrite } = raw.prices;
+  // checkCacheWrite has run: it is there
+  return { ...raw, prices: { input, output, cacheRead, cacheWrite: cacheWrite as number } };
 }
 
 export const ModelConfigSchema = z.strictObject({

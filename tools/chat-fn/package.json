@@ -15,6 +15,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
+    "@ai-sdk/openai": "4.0.123",
     "@anthropic-ai/sdk": "1.8.0",
     "@supabase/supabase-js": "2.119.0",
     "@types/node": "26.6.6"

@@ -33,6 +33,19 @@ describe('content:check --example (what pnpm test runs)', () => {
     expect(errors).toContain('off-topic.yaml: must be a YAML list of cases');
   });
 
+  it('checks the citation-marker instructions: committed, not empty, showing the syntax, with known placeholders only', () => {
+    const { l } = temp();
+    const errors = () => checkContent(l, example).errors.join('\n');
+    rmSync(l.citationMarkers);
+    expect(errors()).toContain('content/assistant/citation-markers.md is missing');
+    writeFileSync(l.citationMarkers, '\n');
+    expect(errors()).toContain('content/assistant/citation-markers.md: is empty');
+    writeFileSync(l.citationMarkers, 'Cite your sources about {{name}}.\n');
+    expect(errors()).toContain('citation-markers.md: must show the marker syntax');
+    writeFileSync(l.citationMarkers, 'Write [[slug]] for {{nmae}}.\n');
+    expect(errors()).toContain('citation-markers.md: unknown placeholder {{nmae}}');
+  });
+
   it('fails when the fun-facts sources do not match the facts', () => {
     const { l } = temp();
     writeFileSync(l.funFactsSources, '# sources\n\n1. https://example.org\n');

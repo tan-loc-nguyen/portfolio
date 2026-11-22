@@ -3,6 +3,7 @@ import type { CorpusDoc } from '../corpus/schema.ts';
 import type { ChatConfig } from './config.ts';
 import { CHAT_CONFIG } from './config.ts';
 import { buildMessagesRequest } from './prompt.ts';
+import { WIRE_BODY, markerCallOptions } from './providers/markerAdapter.ts';
 
 // A fixed one-document corpus: only the prompt, tool schema, config and document formatting matter here; the real
 // documents are covered by the corpus content_hash that is hashed together with this request.
@@ -27,9 +28,11 @@ const SAMPLE_DOCS: CorpusDoc[] = [
 
 /** The exact text that is hashed: the provider and the request the chat sends, built from the sample corpus with a fixed date and question. */
 export function fingerprintInput(cfg: ChatConfig = CHAT_CONFIG): string {
-  const request = buildMessagesRequest(SAMPLE_DOCS, [], 'fingerprint', cfg, '2000-01-01');
   // anthropic hashes the bare request, as before there were providers, so an eval recorded then stays current
-  return JSON.stringify(cfg.provider === 'anthropic' ? request : { provider: cfg.provider, request });
+  if (cfg.provider === 'anthropic') return JSON.stringify(buildMessagesRequest(SAMPLE_DOCS, [], 'fingerprint', cfg, '2000-01-01'));
+  // a marker provider's call holds the marker instructions and the plain-text rendering of the documents
+  const call = markerCallOptions(cfg.provider, { docs: SAMPLE_DOCS, history: [], question: 'fingerprint', today: '2000-01-01', config: cfg });
+  return JSON.stringify({ provider: cfg.provider, model: cfg.model, call, body: WIRE_BODY[cfg.provider] });
 }
 
 /** D19: an eval pass counts for one sha-256 of the corpus content_hash, the provider and the chat request (model, effort, prompt), not prices. */

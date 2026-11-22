@@ -18,6 +18,7 @@ describe('LIMITS', () => {
       heartbeatMs: 5000, // D32: SSE heartbeat
       clientTimeoutMs: 15000, // D32: client drops a silent connection
       modelIdleTimeoutMs: 30000, // D32: no streamed output
+      markerFirstTextIdleTimeoutMs: 75000, // marker providers, before the first text
       modelTotalTimeoutMs: 90000, // D32: whole turn
       maxTokens: 4096,
     });

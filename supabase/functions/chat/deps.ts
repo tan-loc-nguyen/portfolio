@@ -1,10 +1,11 @@
 // Real handler dependencies: `ChatDb` over supabase-js (service role, PostgREST) and the chat provider.
 // Runtime-neutral apart from npm imports, so Vitest tests it with fakes.
 // One timeout per DB call; errors carry the step name only (never a message, payload, IP or hash).
+import { createOpenAI } from '@ai-sdk/openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
-import { LIMITS, anthropicProvider, isDocType } from '@portfolio/shared/chat';
-import type { ChatProvider, CorpusDoc, Provider, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
+import { LIMITS, anthropicProvider, isDocType, openaiProvider, openrouterProvider } from '@portfolio/shared/chat';
+import type { ChatProvider, CorpusDoc, ModelFactory, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import type { ChatEnv } from './env.ts';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
@@ -74,17 +75,32 @@ export function createAnthropicClient(apiKey: string, create: (opts: Constructor
   return create({ apiKey, maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
 }
 
-/** Startup fails (the log shows the name), so a key and config are never sent to another provider's API. */
-export class NoChatAdapterError extends Error {
-  constructor(provider: Provider) {
-    super(`no chat adapter for provider ${provider}`);
-    this.name = `NoChatAdapter.${provider}`;
-  }
-}
+// `baseURL` is always given: without it the SDK takes OPENAI_BASE_URL, which would send the paid key elsewhere
+const openaiModel =
+  (apiKey: string): ModelFactory =>
+  (model, fetch) =>
+    createOpenAI({ apiKey, baseURL: 'https://api.openai.com/v1', fetch }).responses(model);
 
-export function createChatProvider(env: Pick<ChatEnv, 'provider' | 'providerKey'>, anthropic: (apiKey: string) => Pick<Anthropic, 'beta'> = createAnthropicClient): ChatProvider {
-  if (env.provider !== 'anthropic') throw new NoChatAdapterError(env.provider);
-  return anthropicProvider(anthropic(env.providerKey));
+// OpenRouter speaks Chat Completions, so the OpenAI client serves it; the adapter adds OpenRouter's own body fields
+const openrouterModel =
+  (apiKey: string): ModelFactory =>
+  (model, fetch) =>
+    createOpenAI({ apiKey, baseURL: 'https://openrouter.ai/api/v1', fetch }).chat(model);
+
+/** Each provider gets only its own key. `fetchFn` is for tests, and only the AI SDK adapters use it. */
+export function createChatProvider(
+  env: Pick<ChatEnv, 'provider' | 'providerKey'>,
+  anthropic: (apiKey: string) => Pick<Anthropic, 'beta'> = createAnthropicClient,
+  fetchFn?: typeof globalThis.fetch,
+): ChatProvider {
+  switch (env.provider) {
+    case 'anthropic':
+      return anthropicProvider(anthropic(env.providerKey));
+    case 'openai':
+      return openaiProvider(openaiModel(env.providerKey), fetchFn);
+    case 'openrouter':
+      return openrouterProvider(openrouterModel(env.providerKey), fetchFn);
+  }
 }
 
 const REFUSALS: readonly ServerNotice[] = ['session_limit', 'rate_limited', 'busy', 'not_ready'];

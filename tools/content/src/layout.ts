@@ -12,6 +12,7 @@ export function layout(root: string = REPO_ROOT) {
     root,
     content,
     systemPrompt: join(content, 'assistant/system-prompt.md'),
+    citationMarkers: join(content, 'assistant/citation-markers.md'),
     uiCopy: join(content, 'assistant/ui-copy.yaml'),
     modelConfig: join(content, 'assistant/model.yaml'),
     genericChecks: join(content, 'assistant/checks'),

@@ -11,6 +11,8 @@ export type StreamResult = {
   usage: Usage | null;
   /** True once a final message_delta merged; otherwise usage is UNKNOWN: settle at the reservation. */
   usageFinal: boolean;
+  /** The provider's own price of the turn, sent with `usage`. */
+  reportedCostUsd?: number;
   /** A fallback model was involved; its tokens may be outside `usage`, so settle at the reservation. */
   fallbackSeen: boolean;
   /** Stored assistant turn: joined text only, `[]` when empty; do not store an incomplete one. */
@@ -38,6 +40,7 @@ class Translator {
   private finished = false;
   private failed = false;
   private usageFinal = false;
+  private reportedCostUsd: number | undefined;
   private fallbackSeen = false;
   handoff: HandoffReason | null = null;
 
@@ -73,6 +76,7 @@ class Translator {
     return {
       usage: this.usage,
       usageFinal: this.usageFinal,
+      ...(this.reportedCostUsd !== undefined && { reportedCostUsd: this.reportedCostUsd }),
       fallbackSeen: this.fallbackSeen,
       assistantContent: text.trim() === '' ? [] : [{ type: 'text', text }],
       handoff: this.handoff,
@@ -95,6 +99,7 @@ class Translator {
         return [{ type: 'handoff', reason: part.reason }];
       case 'usage':
         this.usage = part.usage;
+        this.reportedCostUsd = part.reportedCostUsd;
         if (part.final) this.usageFinal = true;
         return [];
       case 'fallback':

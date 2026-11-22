@@ -24,7 +24,7 @@ export type ProviderPart =
   | { type: 'text_end' }
   | { type: 'handoff'; reason: HandoffReason }
   /** A cumulative snapshot, the last one wins; `final` once the output tokens are the real count. */
-  | { type: 'usage'; usage: Usage; final: boolean }
+  | { type: 'usage'; usage: Usage; final: boolean; /** the provider's own price of the turn */ reportedCostUsd?: number }
   /** Another model took part, so `usage` may not cover the turn: it settles at the reservation. */
   | { type: 'fallback' }
   /** A failure reported inside the stream: the answer is incomplete, reading goes on. */

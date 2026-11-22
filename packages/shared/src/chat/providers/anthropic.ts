@@ -3,13 +3,10 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Usage } from '../../pricing.ts';
 import { buildMessagesRequest } from '../prompt.ts';
 import { isDocIndex } from '../stream.ts';
-import { HANDOFF_REASONS } from '../types.ts';
+import { HANDOFF_TOOL_NAME, MAX_TOOL_JSON, handoffReason } from './handoff.ts';
 import type { ChatProvider, ProviderPart, TurnInput } from './types.ts';
 
-// partial tool-input JSON buffer cap; the real input is `{"reason":"not_in_corpus"}`
-const MAX_TOOL_JSON = 2048;
 const FINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'tool_use', 'stop_sequence']);
-const HANDOFF_TOOL_NAME = 'offer_handoff';
 
 type Record_ = Record<string, unknown>;
 const isRecord = (v: unknown): v is Record_ => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -101,15 +98,8 @@ export function anthropicMapper(): (event: unknown) => ProviderPart[] {
     blocks.delete(index);
     if (block?.kind === 'text') return [{ type: 'text_end' }];
     if (block?.kind !== 'tool' || block.overflow) return [];
-    let input: unknown;
-    try {
-      input = JSON.parse(block.json);
-    } catch {
-      return []; // empty or truncated JSON
-    }
-    const reason = isRecord(input) ? input.reason : undefined;
-    const valid = HANDOFF_REASONS.find((r) => r === reason);
-    return valid === undefined ? [] : [{ type: 'handoff', reason: valid }];
+    const reason = handoffReason(block.json);
+    return reason === null ? [] : [{ type: 'handoff', reason }];
   };
 
   const map = (event: unknown): ProviderPart[] => {

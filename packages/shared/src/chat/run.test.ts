@@ -10,6 +10,7 @@ import { CHAT_CONFIG } from './config';
 import { buildMessagesRequest } from './prompt';
 import { anthropicParts, anthropicProvider } from './providers/anthropic';
 import { runChatTurn } from './run';
+import type { ChatProvider, ProviderPart } from './providers/types';
 import type { TurnResult } from './run';
 import { translateStream } from './stream';
 import type { StoredTurn } from './types';
@@ -30,6 +31,8 @@ const history: StoredTurn[] = [
   { role: 'assistant', content: [{ type: 'text', text: 'Hello' }] },
 ];
 const QUESTION = 'What was the role at Acme?';
+// the Claude cases, whatever model.yaml picks
+const CLAUDE = { ...CHAT_CONFIG, provider: 'anthropic' as const };
 
 // --- a fake SDK stream: events, an optional delay before each, abort() that mirrors the SDK (rejects the pending read) ---
 type FakeStream = AsyncIterable<Raw> & { abort: ReturnType<typeof vi.fn> };
@@ -88,7 +91,7 @@ function fakeClient(make: (opts: Opts) => FakeStream): { client: Client; calls: 
   return { client, calls, streams };
 }
 
-const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ provider: anthropicProvider(client), docs, history, question: QUESTION, cfg: CHAT_CONFIG, today: TODAY, ...extra });
+const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ provider: anthropicProvider(client), docs, history, question: QUESTION, cfg: CLAUDE, today: TODAY, ...extra });
 
 async function drain(gen: AsyncGenerator<unknown, TurnResult>): Promise<{ events: unknown[]; result: TurnResult }> {
   const events: unknown[] = [];
@@ -185,7 +188,7 @@ describe('runChatTurn: pass-through', () => {
     const { client, calls } = fakeClient((o) => scripted(recorded('cited-answer'), o));
     await drain(runChatTurn(baseArgs(client)));
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.request).toEqual(buildMessagesRequest(docs, history, QUESTION, CHAT_CONFIG, TODAY));
+    expect(calls[0]!.request).toEqual(buildMessagesRequest(docs, history, QUESTION, CLAUDE, TODAY));
     expect(calls[0]!.options?.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -490,6 +493,57 @@ describe('runChatTurn: the idle timer counts every event, not only the ones the 
     await vi.advanceTimersByTimeAsync(1);
     expect((await p).result).toMatchObject({ complete: false, usageFinal: false, rejectedBeforeStream: false });
     expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'timeout', kind: 'idle' }]);
+  });
+});
+
+describe('runChatTurn: idle time before the first text', () => {
+  /** A provider that sends each part after its own wait, in ms. */
+  const paced = (steps: [number, ProviderPart][]): ChatProvider => ({
+    requestText: () => '',
+    async *stream() {
+      for (const [wait, part] of steps) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        yield part;
+      }
+    },
+  });
+  const done: [number, ProviderPart] = [0, { type: 'end', finished: true }];
+  const text: ProviderPart = { type: 'text', text: 'a' };
+
+  async function turnOf(provider: 'anthropic' | 'openai' | 'openrouter', steps: [number, ProviderPart][], ms: number) {
+    vi.useFakeTimers();
+    const run = drain(runChatTurn({ ...baseArgs({} as Client), provider: paced(steps), cfg: { ...CHAT_CONFIG, provider } }));
+    await vi.advanceTimersByTimeAsync(ms);
+    return (await run).result;
+  }
+
+  it.each(['openai', 'openrouter'] as const)('%s may think silently for longer than the idle timeout before its first text', async (provider) => {
+    const silent = LIMITS.markerFirstTextIdleTimeoutMs - 1;
+    expect(await turnOf(provider, [[silent, text], done], silent + 10)).toMatchObject({ complete: true });
+  });
+
+  it.each(['openai', 'openrouter'] as const)('%s is still cut when the silence before the first text passes its own limit, activity resetting it', async (provider) => {
+    const steps: [number, ProviderPart][] = [[1000, { type: 'activity' }], [LIMITS.markerFirstTextIdleTimeoutMs + 1, text], done];
+    expect(await turnOf(provider, steps, 1000 + LIMITS.markerFirstTextIdleTimeoutMs + 10)).toMatchObject({ complete: false, assistantContent: [] });
+  });
+
+  it.each(['openai', 'openrouter'] as const)('%s gets the usual idle timeout once text has started', async (provider) => {
+    const steps: [number, ProviderPart][] = [[10, text], [LIMITS.modelIdleTimeoutMs + 1, text], done];
+    expect(await turnOf(provider, steps, LIMITS.modelIdleTimeoutMs + 100)).toMatchObject({ complete: false, assistantContent: [{ type: 'text', text: 'a' }] });
+  });
+
+  it('Claude’s timing is unchanged: the usual idle timeout, before the first text too', async () => {
+    expect(await turnOf('anthropic', [[LIMITS.modelIdleTimeoutMs + 1, text], done], LIMITS.modelIdleTimeoutMs + 10)).toMatchObject({ complete: false, assistantContent: [] });
+    vi.useRealTimers();
+    expect(await turnOf('anthropic', [[LIMITS.modelIdleTimeoutMs - 1, text], done], LIMITS.modelIdleTimeoutMs + 10)).toMatchObject({ complete: true });
+  });
+
+  it('the longer wait stays inside the total turn limit', async () => {
+    expect(LIMITS.markerFirstTextIdleTimeoutMs).toBeGreaterThan(LIMITS.modelIdleTimeoutMs);
+    expect(LIMITS.markerFirstTextIdleTimeoutMs).toBeLessThan(LIMITS.modelTotalTimeoutMs);
+    const wait = LIMITS.markerFirstTextIdleTimeoutMs - 1000;
+    const steps: [number, ProviderPart][] = [[wait, { type: 'activity' }], [wait, text], done];
+    expect(await turnOf('openai', steps, LIMITS.modelTotalTimeoutMs + 10)).toMatchObject({ complete: false, assistantContent: [] });
   });
 });
 
