@@ -1,6 +1,7 @@
 // What is printed after a run that did not pass: retry commands that run as written, and nothing untrue. No model call: the run itself is mocked.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
+import { CHAT_CONFIG } from '@portfolio/shared/chat';
 import { recheckCommand, releaseCommand } from './release-command';
 
 const aborted = vi.hoisted(() => async () => ({ pass: false, aborted: true, costUsd: 0 }));
@@ -22,12 +23,12 @@ describe.each(['local', 'prod'] as const)('cost-limit retry hints on the %s targ
   };
 
   it('release', async () => {
-    const args = { command: 'release', draftId: 'abc', model: 'claude-sonnet-5-5', maxCostUsd: 1 } as const;
+    const args = { command: 'release', draftId: 'abc', model: CHAT_CONFIG.model, maxCostUsd: 1 } as const;
     expect(await printed(() => releaseCommand({ args, target, db, hook: async () => {}, env }))).toContain(`\`pnpm corpus release abc --target ${target} --max-cost 2\``);
   });
 
   it('a pick release retries the same pick: without it the copied command would run every eval', async () => {
-    const args = { command: 'release', draftId: 'abc', model: 'claude-sonnet-5-5', maxCostUsd: 1, evals: { mode: 'pick', categories: ['attack', 'off_topic'] } } as const;
+    const args = { command: 'release', draftId: 'abc', model: CHAT_CONFIG.model, maxCostUsd: 1, evals: { mode: 'pick', categories: ['attack', 'off_topic'] } } as const;
     expect(await printed(() => releaseCommand({ args, target, db, hook: async () => {}, env }))).toContain(
       `\`pnpm corpus release abc --target ${target} --evals pick --categories attack,off_topic --max-cost 2\``,
     );

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYOUT, corpusDir } from '@portfolio/content-tools';
 import type { CorpusDoc } from '@portfolio/shared';
-import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, evalFingerprint } from '@portfolio/shared/chat';
 import { FakeCorpusDb } from './fake-db';
 import { publishCorpus, type PublishDeps } from './publish';
 import type { GateReport } from './release';
@@ -19,7 +19,7 @@ const dir = (() => {
 
 function report(hash: string, pass = true): GateReport {
   return {
-    pass, model: CHAT_MODEL, judgeModel: 'claude-opus-5-5', contentHashOrFixture: hash, today: '2026-11-20', corpusTokens: 1, costUsd: 0.1, costComplete: true,
+    pass, model: CHAT_CONFIG.model, judgeModel: 'claude-opus-5-5', contentHashOrFixture: hash, today: '2026-11-20', corpusTokens: 1, costUsd: 0.1, costComplete: true,
     repeats: 3, casesRun: 1, casesTotal: 1, partial: false,
     cases: [{ id: 'a', category: 'fact', critical: false, passed: pass ? 3 : 0, runs: 3, pass }],
     results: [1, 2, 3].map((run) => ({ id: 'a', run, pass, failures: pass ? [] : ['no'], answer: 'x', judge: 'ok' })),

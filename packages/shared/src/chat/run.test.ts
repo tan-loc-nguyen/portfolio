@@ -144,7 +144,7 @@ describe('runChatTurn: pass-through', () => {
     const got = await drain(runChatTurn(baseArgs(client)));
     const want = await direct(events);
     expect(got.events).toEqual(want.events);
-    expect(got.result).toEqual({ ...want.result, costUsd: costUsd(CHAT_CONFIG.model, want.result.usage!), rejectedBeforeStream: false });
+    expect(got.result).toEqual({ ...want.result, costUsd: costUsd(CHAT_CONFIG.prices, want.result.usage!), rejectedBeforeStream: false });
     expect(got.result.complete).toBe(true);
     expect(got.result.usageFinal).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
@@ -166,7 +166,7 @@ describe('runChatTurn: pass-through', () => {
     expect(result.complete).toBe(false);
     expect(result.usageFinal).toBe(false);
     expect(result.usage).toEqual({ input_tokens: 10, output_tokens: 3 });
-    expect(result.costUsd).toBe(costUsd(CHAT_CONFIG.model, { input_tokens: 10, output_tokens: 3 }));
+    expect(result.costUsd).toBe(costUsd(CHAT_CONFIG.prices, { input_tokens: 10, output_tokens: 3 }));
     expect(result.assistantContent).toEqual([{ type: 'text', text: 'Hi' }]);
   });
 

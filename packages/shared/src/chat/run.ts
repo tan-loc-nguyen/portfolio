@@ -136,7 +136,7 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
     // already-aborted signal: never call the model, empty source ends the turn incomplete
     const source = reason === 'caller' ? (async function* (): AsyncGenerator<RawEvent> {})() : guarded();
     const result = yield* translateStream(source, docs);
-    return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.model, result.usage), rejectedBeforeStream };
+    return { ...result, costUsd: result.usage === null ? null : costUsd(cfg.prices, result.usage), rejectedBeforeStream };
   } finally {
     clearTimeout(totalTimer);
     disarmIdle();

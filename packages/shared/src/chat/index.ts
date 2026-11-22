@@ -1,6 +1,8 @@
-// Server entry (`@portfolio/shared/chat`): the chat model, prompt and request builder. Kept out of the main entry so the
+// Server entry (`@portfolio/shared/chat`): the model config, prompt and request builder. Kept out of the main entry so the
 // browser bundle (apps/web imports `@portfolio/shared`) never pulls them in. Runtime-neutral (Node and Deno).
-export { CHAT_CONFIG, CHAT_MODEL } from './config.ts';
+export { MODEL_CONFIG } from '../generated/model.ts';
+export type { Effort, ModelConfig, Provider } from '../model.ts';
+export { CHAT_CONFIG } from './config.ts';
 export type { ChatConfig } from './config.ts';
 export { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './prompt.ts';
 export { evalFingerprint, fingerprintInput } from './fingerprint.ts';
@@ -17,7 +19,7 @@ export { log } from '../log.ts';
 export type { LogEvent, LogFields } from '../log.ts';
 export { redactPii } from '../redact.ts';
 export { costUsd, estimateTokens, worstCaseUsd } from '../pricing.ts';
-export type { ModelId, Usage } from '../pricing.ts';
+export type { Prices, Usage } from '../pricing.ts';
 export { CARD_NOTICES, ChatEventClientSchema, ChatEventSchema, HANDOFF_REASONS, SERVER_NOTICES } from './types.ts';
 export type { ChatEvent, HandoffReason, ServerNotice, StoredTurn } from './types.ts';
 export type { CorpusDoc } from '../corpus/schema.ts';

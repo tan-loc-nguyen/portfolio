@@ -3,7 +3,7 @@ import { extname, join } from 'node:path';
 import { CorpusParseError, parseMarkdownDoc, techIconId, validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { loadCases } from './cases.ts';
-import { funFactsSourceProblems, readFunFacts, readSystemPrompt, readUiCopy, rel, type Problem } from './files.ts';
+import { funFactsSourceProblems, readFunFacts, readModelConfig, readSystemPrompt, readUiCopy, rel, type Problem } from './files.ts';
 import { LAYOUT, PERSONAL_HINT, checksDir, corpusDir, type Layout } from './layout.ts';
 
 /** Which data set is checked: the committed example (`pnpm test`, the build) or the owner's own (`release` needs its checks too). */
@@ -119,6 +119,8 @@ export function checkContent(l: Layout = LAYOUT, mode: CheckMode): CheckResult {
   if (!prompt.ok) errors.push(...prompt.problems);
   const ui = readUiCopy(l);
   if (!ui.ok) errors.push(...ui.problems);
+  const model = readModelConfig(l);
+  if (!model.ok) errors.push(...model.problems);
   const facts = readFunFacts(l);
   if (!facts.ok) errors.push(...facts.problems);
   else errors.push(...funFactsSourceProblems(l, facts.value.length));

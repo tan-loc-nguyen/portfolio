@@ -2,16 +2,14 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import { PRICES } from '@portfolio/shared';
-import type { ModelId } from '@portfolio/shared';
 import { loadCases } from './cases';
-import { GATE_REPEATS, runEvals } from './runner';
+import { GATE_REPEATS, configuredPrices, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { caseDirsFor, loadSource } from './sources';
 import type { SourceSpec } from './sources';
 
 const USAGE = `usage:
-  pnpm eval --source example|personal|active|version:<id> --model <claude-haiku-5-5|claude-sonnet-5-5|claude-opus-5-5>
+  pnpm eval --source example|personal|active|version:<id> --model <id, one that content/assistant/model.yaml prices>
             [--cases <dir>, replaces the default case directories] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>] [--smoke]
   --only and --repeats below 3 make a partial run, which is refused unless --smoke is given; a smoke run is never valid for the release gate.`;
 
@@ -24,7 +22,7 @@ export class CliUsageError extends Error {
 
 type Args = {
   source: SourceSpec;
-  model: ModelId;
+  model: string;
   casesDir: string | undefined;
   maxCostUsd: number;
   repeats: number;
@@ -32,8 +30,6 @@ type Args = {
   only: string[] | undefined;
   smoke: boolean;
 };
-
-const MODELS = Object.keys(PRICES) as ModelId[];
 
 function parseSource(value: string): SourceSpec {
   if (value === 'example') return { kind: 'example' };
@@ -71,8 +67,8 @@ export function parseArgs(argv: string[]): Args {
   if (values.source === undefined) throw new CliUsageError('--source is required');
   if (values.model === undefined) throw new CliUsageError('--model is required');
   const source = parseSource(values.source);
-  const model = MODELS.find((m) => m === values.model);
-  if (model === undefined) throw new CliUsageError(`--model must be one of ${MODELS.join(', ')}`);
+  const model = values.model;
+  if (!/^\S+$/.test(model)) throw new CliUsageError('--model needs a model id, without spaces');
 
   let maxCostUsd = 3;
   if (values['max-cost'] !== undefined) {
@@ -142,6 +138,7 @@ export function formatReport(report: EvalReport): string {
 async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
   const apiKey = requireEvalKey(process.env);
+  const prices = configuredPrices(args.model);
   // Explicit key, no auth token and a fixed base URL: nothing from the environment (a test base URL, another key) can redirect or replace them.
   const client = new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
 
@@ -157,7 +154,7 @@ async function main(argv: string[]): Promise<void> {
 
   console.log(`eval: model ${args.model}, ${cases.length} case(s) x ${args.repeats} run(s), corpus ${corpus.contentHashOrFixture}, max cost $${args.maxCostUsd.toFixed(2)}`);
 
-  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd, casesTotal: all.length });
+  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, prices, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd, casesTotal: all.length });
   console.log(formatReport(report));
   if (args.jsonFile !== undefined) {
     writeFileSync(args.jsonFile, `${JSON.stringify(report, null, 2)}\n`);

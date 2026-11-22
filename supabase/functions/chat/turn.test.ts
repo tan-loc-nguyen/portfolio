@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { CHAT_CONFIG, CHAT_MODEL, LIMITS, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
 import type { ChatEvent, StoredTurn } from '@portfolio/shared/chat';
 import { createHandler } from './handler.ts';
 import type { BeginTurnResult, Deps } from './handler.ts';
@@ -68,7 +68,7 @@ describe('a successful turn', () => {
 
     expect(methods(db)).toEqual(['beginTurn', 'docs', 'reserve', 'settle', 'saveTurn', 'saveTurn', 'finish']);
     expectLedgerOnce(db);
-    expectSettledAt(db, costUsd(CHAT_MODEL, { input_tokens: 47, output_tokens: 221, cache_creation_input_tokens: 6072, cache_read_input_tokens: 0 }));
+    expectSettledAt(db, costUsd(CHAT_CONFIG.prices, { input_tokens: 47, output_tokens: 221, cache_creation_input_tokens: 6072, cache_read_input_tokens: 0 }));
     expect(db.calls.find((c) => c.method === 'reserve')?.args[1]).toBe(LIMITS.spendCapUsd);
     expect(db.calls.find((c) => c.method === 'finish')?.args).toEqual([SESSION]);
 
@@ -85,7 +85,7 @@ describe('a successful turn', () => {
     await (await handler(chatRequest({ sessionId: SESSION, message: ' Hello there ' }))).text();
     expect(model.calls).toHaveLength(1);
     expect(model.calls[0]?.request).toEqual(buildMessagesRequest(testDocs(), history, 'Hello there', CHAT_CONFIG, TODAY));
-    expect(model.calls[0]?.request).toMatchObject({ model: CHAT_MODEL, max_tokens: LIMITS.maxTokens });
+    expect(model.calls[0]?.request).toMatchObject({ model: CHAT_CONFIG.model, max_tokens: LIMITS.maxTokens });
     expect(model.calls[0]?.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -153,7 +153,7 @@ describe('a successful turn', () => {
     await (await handler(chatRequest({ sessionId: SESSION, message: 'Hello' }))).text();
     const priced = (h: StoredTurn[]) => {
       const tokens = Math.ceil(estimateTokens(JSON.stringify(buildMessagesRequest(testDocs(), h, 'Hello', CHAT_CONFIG, TODAY))) * 2);
-      return Math.ceil(Number((worstCaseUsd(CHAT_MODEL, tokens, LIMITS.maxTokens) * 1e6).toFixed(6))) / 1e6;
+      return Math.ceil(Number((worstCaseUsd(CHAT_CONFIG.prices, tokens, LIMITS.maxTokens) * 1e6).toFixed(6))) / 1e6;
     };
     expect(reservedAmount(db)).toBeGreaterThanOrEqual(priced(history));
     // a mutant that leaves the history out of the estimate reserves less: this test would catch it
@@ -161,7 +161,7 @@ describe('a successful turn', () => {
     expect(reservedAmount(db)).toBeGreaterThan(priced([]));
     // and more than the naive system prompt + document bodies + question estimate, doubled
     const naive = systemPrompt('Alex') + testDocs().map((d) => `${d.title}${d.body}`).join('') + 'Hello';
-    expect(reservedAmount(db)).toBeGreaterThanOrEqual(worstCaseUsd(CHAT_MODEL, estimateTokens(naive) * 2, LIMITS.maxTokens));
+    expect(reservedAmount(db)).toBeGreaterThanOrEqual(worstCaseUsd(CHAT_CONFIG.prices, estimateTokens(naive) * 2, LIMITS.maxTokens));
   });
 
   it('a message at the limit reserves more than a half-length one (the estimate reads the question AS SENT)', async () => {
@@ -352,7 +352,7 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
     const { events } = await readEvents(await handler(chatRequest()));
     expect(shape(events).slice(-2)).toEqual(['notice:unavailable', 'done']);
     expect(doneOf(events)).toMatchObject({ complete: false, retryable: true });
-    expectSettledAt(db, costUsd(CHAT_MODEL, usage));
+    expectSettledAt(db, costUsd(CHAT_CONFIG.prices, usage));
     expect(settleArgs(db)[0]?.[1]).toBeLessThan(reservedAmount(db));
   });
 
@@ -367,7 +367,7 @@ describe('an incomplete model result (timeout, refusal, error, abort)', () => {
     const usage = { input_tokens: 100, output_tokens: 5_000_000 };
     const { handler, db } = setup({ steps: rawAnswer({ usage, cite: 0 }) });
     await (await handler(chatRequest())).text();
-    const computed = costUsd(CHAT_MODEL, usage);
+    const computed = costUsd(CHAT_CONFIG.prices, usage);
     expect(computed).toBeGreaterThan(reservedAmount(db));
     expectSettledAt(db, computed);
   });

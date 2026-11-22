@@ -63,7 +63,7 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   let reserveUsd: number;
   try {
     const request = buildMessagesRequest(docs, ctx.history, ctx.message, CHAT_CONFIG, ctx.today);
-    reserveUsd = reservationUsd(CHAT_CONFIG.model, JSON.stringify(request), LIMITS.maxTokens);
+    reserveUsd = reservationUsd(CHAT_CONFIG.prices, JSON.stringify(request), LIMITS.maxTokens);
   } catch (err) {
     log('chat.model_error', { step: 'estimate', kind: errorKind(err) });
     return unavailable(ctx);

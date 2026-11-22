@@ -1,4 +1,4 @@
-import { readFunFacts, readSystemPrompt, readUiCopy, rel, writeIfChanged, type Problem } from './files.ts';
+import { readFunFacts, readModelConfig, readSystemPrompt, readUiCopy, rel, writeIfChanged, type Problem } from './files.ts';
 import { LAYOUT, type Layout } from './layout.ts';
 import { checkContent } from './check.ts';
 
@@ -24,11 +24,13 @@ export function buildContent(l: Layout = LAYOUT): { written: string[]; unchanged
   const prompt = readSystemPrompt(l);
   const uiCopy = readUiCopy(l);
   const funFacts = readFunFacts(l);
+  const model = readModelConfig(l);
   const { errors } = checkContent(l, { data: 'example' });
-  if (!prompt.ok || !uiCopy.ok || !funFacts.ok || errors.length > 0) throw new ContentError('content:build failed', errors);
+  if (!prompt.ok || !uiCopy.ok || !funFacts.ok || !model.ok || errors.length > 0) throw new ContentError('content:build failed', errors);
 
   const outputs: [string, string][] = [
     [l.generated.prompt, `${HEADER('content/assistant/system-prompt.md')}export const PROMPT_TEMPLATE: string = ${literal(prompt.value)};\n`],
+    [l.generated.model, `${HEADER('content/assistant/model.yaml')}import type { ModelConfig } from '../model.ts';\nexport const MODEL_CONFIG: ModelConfig = ${json(model.value).trimEnd()};\n`],
     [l.generated.uiCopy, json(uiCopy.value)],
     [l.generated.funFacts, json(funFacts.value)],
   ];

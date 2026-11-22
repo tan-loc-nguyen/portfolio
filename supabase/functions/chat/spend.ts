@@ -2,7 +2,7 @@
 // Reserve 2x the token estimate (citations cost ~1.6x); release only when the call provably never happened;
 // otherwise settle at the computed cost when usage is final and no fallback was used, else at the reserved amount.
 import { LIMITS, estimateTokens, log, worstCaseUsd } from '@portfolio/shared/chat';
-import type { ModelId, TurnResult } from '@portfolio/shared/chat';
+import type { Prices, TurnResult } from '@portfolio/shared/chat';
 import type { ChatDb } from './handler.ts';
 import { errorKind } from './util.ts';
 
@@ -15,10 +15,13 @@ export function ceilUsd(usd: number): number {
   return Math.ceil(Number((usd * 1e6).toFixed(6))) / 1e6;
 }
 
-/** Worst case for SAFETY_FACTOR x estimated tokens plus full output; throws when unpriceable. */
-export function reservationUsd(model: ModelId, requestText: string, maxTokens: number): number {
+/** The ledger's smallest amount: model.yaml allows a price of 0, and a reservation of 0 is refused. */
+const MIN_RESERVATION_USD = 0.000001;
+
+/** Worst case for SAFETY_FACTOR x estimated tokens plus full output. */
+export function reservationUsd(prices: Prices, requestText: string, maxTokens: number): number {
   const tokens = Math.ceil(estimateTokens(requestText) * SAFETY_FACTOR);
-  return ceilUsd(worstCaseUsd(model, tokens, maxTokens));
+  return Math.max(ceilUsd(worstCaseUsd(prices, tokens, maxTokens)), MIN_RESERVATION_USD);
 }
 
 /** Real cost, or null when unknown: no usage, usage not final, a fallback model involved, or an unusable price. */

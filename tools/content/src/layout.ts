@@ -13,6 +13,7 @@ export function layout(root: string = REPO_ROOT) {
     content,
     systemPrompt: join(content, 'assistant/system-prompt.md'),
     uiCopy: join(content, 'assistant/ui-copy.yaml'),
+    modelConfig: join(content, 'assistant/model.yaml'),
     genericChecks: join(content, 'assistant/checks'),
     funFacts: join(content, 'game/fun-facts.json'),
     funFactsSources: join(content, 'game/fun-facts.sources.md'),
@@ -21,6 +22,7 @@ export function layout(root: string = REPO_ROOT) {
     personal: join(data, 'personal'),
     generated: {
       prompt: join(root, 'packages/shared/src/generated/prompt.ts'),
+      model: join(root, 'packages/shared/src/generated/model.ts'),
       uiCopy: join(root, 'apps/web/app/generated/ui-copy.json'),
       funFacts: join(root, 'apps/web/app/generated/fun-facts.json'),
     },

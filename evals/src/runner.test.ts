@@ -72,6 +72,8 @@ const opts = (f: ReturnType<typeof fakeClient>, cases: EvalCase[], over: Partial
   docs,
   cases,
   model: 'claude-haiku-5-5',
+  prices: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  judge: { model: 'claude-opus-5-5', prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } },
   repeats: 3,
   contentHashOrFixture: 'example:abc',
   today: '2026-11-17',
@@ -229,7 +231,7 @@ describe('inputs', () => {
     await expect(runEvals(opts(fakeClient(), [c('a'), c('a')]))).rejects.toThrow(/duplicate/);
   });
 
-  it('uses the given model for the chat turns and claude-opus-5-5 for the judge', async () => {
+  it('uses the given model for the chat turns and the given judge model for the judge', async () => {
     const f = fakeClient();
     await runEvals(opts(f, [c('a')], { repeats: 1, model: 'claude-sonnet-5-5' }));
     expect((f.stream.mock.calls[0]![0] as unknown as { model: string }).model).toBe('claude-sonnet-5-5');

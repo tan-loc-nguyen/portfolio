@@ -5,7 +5,6 @@ import { PROMPT_TEMPLATE } from '../generated/prompt.ts';
 import { ownerName } from '../owner.ts';
 import { fillTemplate } from '../template.ts';
 import type { CorpusDoc } from '../corpus/schema.ts';
-import type { ModelId } from '../pricing.ts';
 import type { ChatConfig } from './config.ts';
 import { HANDOFF_REASONS } from './types.ts';
 import type { StoredTurn } from './types.ts';
@@ -35,12 +34,8 @@ type ChatRequest = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
 
 const CACHE = { type: 'ephemeral' } as const;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-// Server-side refusal fallback exists for these models only (2026-11-17); a Record forces a decision per ModelId.
-const HAS_SERVER_FALLBACK: Record<ModelId, boolean> = {
-  'claude-haiku-5-5': false,
-  'claude-sonnet-5-5': true,
-  'claude-opus-5-5': true,
-};
+// Server-side refusal fallback exists for these Anthropic models only (2026-11-17): any other model sends none.
+const SERVER_FALLBACK_MODELS: ReadonlySet<string> = new Set(['claude-sonnet-5-5', 'claude-opus-5-5']);
 
 const bySlug = (a: CorpusDoc, b: CorpusDoc) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
 
@@ -158,7 +153,7 @@ export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], q
     stream: true,
     system: systemPrompt(name),
     tools: [handoffTool(name)],
-    output_config: { effort: cfg.effort },
+    ...(cfg.effort !== undefined && { output_config: { effort: cfg.effort } }),
     messages: [
       { role: 'user', content: documents },
       ...past,
@@ -171,7 +166,7 @@ export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], q
       },
     ],
   };
-  if (HAS_SERVER_FALLBACK[cfg.model]) {
+  if (cfg.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(cfg.model)) {
     req.betas = [FALLBACK_BETA];
     req.fallbacks = 'default';
   }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDoc } from '@portfolio/shared';
-import { CHAT_CONFIG, CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, evalFingerprint } from '@portfolio/shared/chat';
 import { FakeCorpusDb } from './fake-db';
 import { checkFingerprint, recheckActive } from './fingerprint';
 import type { GateReport } from './release';
@@ -11,7 +11,7 @@ type Result = GateReport['results'][number];
 function report(hash: string, over: Partial<GateReport> = {}): GateReport {
   return {
     pass: true,
-    model: CHAT_MODEL,
+    model: CHAT_CONFIG.model,
     judgeModel: 'claude-opus-5-5',
     contentHashOrFixture: hash,
     today: '2026-11-20',

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import { worstCaseUsd } from '@portfolio/shared';
 import { GATE_REPEATS as CORPUS_GATE_REPEATS } from '@portfolio/corpus-tools/release';
-import { GATE_REPEATS, casesForCategories } from './runner';
+import { CHAT_CONFIG, MODEL_CONFIG } from '@portfolio/shared/chat';
+import type { ModelConfig } from '@portfolio/shared/chat';
+import { GATE_REPEATS, casesForCategories, configuredPrices } from './runner';
 import { createGate, projectGateCost, recheckCommand, releaseCommand } from './release-command';
 
 /** A database that fails the test on ANY call. */
@@ -47,26 +49,49 @@ describe('recheckCommand (pnpm corpus recheck)', () => {
   });
 });
 
+const SONNET = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
+const OPUS = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+
 describe('projectGateCost', () => {
   it('is an upper bound: every turn at the worst-case chat price plus a worst-case judge call', () => {
-    const p = projectGateCost({ model: 'claude-sonnet-5-5', corpusTokens: 20_000, cases: 30, maxCostUsd: 3 })!;
+    const p = projectGateCost({ prices: SONNET, judgePrices: OPUS, corpusTokens: 20_000, cases: 30, maxCostUsd: 3 });
     expect(p.turns).toBe(90);
-    const turn = worstCaseUsd('claude-sonnet-5-5', 23_000, 4096);
-    expect(p.upperBoundUsd).toBeGreaterThan(90 * turn);
-    expect(p.upperBoundUsd).toBeLessThan(90 * turn + 90 * 0.2);
+    const turn = worstCaseUsd(SONNET, 23_000, 4096);
+    expect(p.upperBoundUsd).toBe(90 * (turn + worstCaseUsd(OPUS, 6096, 2000)));
     expect(p.mayExceedMaxCost).toBe(p.upperBoundUsd > 3);
   });
 
-  it('scales with the corpus size and the model, and flags a limit that is too low', () => {
-    const small = projectGateCost({ model: 'claude-opus-5-5', corpusTokens: 5_000, cases: 30, maxCostUsd: 100 })!;
-    const big = projectGateCost({ model: 'claude-opus-5-5', corpusTokens: 40_000, cases: 30, maxCostUsd: 0.01 })!;
+  it('prices the judge from model.yaml unless told otherwise', () => {
+    const o = { prices: SONNET, corpusTokens: 20_000, cases: 30, maxCostUsd: 3 };
+    expect(projectGateCost(o)).toEqual(projectGateCost({ ...o, judgePrices: MODEL_CONFIG.judge.prices }));
+  });
+
+  it('scales with the corpus size and the prices, and flags a limit that is too low', () => {
+    const small = projectGateCost({ prices: OPUS, judgePrices: OPUS, corpusTokens: 5_000, cases: 30, maxCostUsd: 100 });
+    const big = projectGateCost({ prices: OPUS, judgePrices: OPUS, corpusTokens: 40_000, cases: 30, maxCostUsd: 0.01 });
     expect(big.upperBoundUsd).toBeGreaterThan(small.upperBoundUsd);
     expect(small.mayExceedMaxCost).toBe(false);
     expect(big.mayExceedMaxCost).toBe(true);
   });
+});
 
-  it('returns null for a prompt the price table cannot cover (Haiku over 100k tokens)', () => {
-    expect(projectGateCost({ model: 'claude-haiku-5-5', corpusTokens: 150_000, cases: 30, maxCostUsd: 3 })).toBeNull();
+describe('configuredPrices (--model)', () => {
+  const config: ModelConfig = {
+    chat: { provider: 'anthropic', model: 'chat-model', prices: SONNET },
+    judge: { provider: 'anthropic', model: 'judge-model', prices: OPUS },
+  };
+
+  it('gives the prices model.yaml has for the chat and the judge model', () => {
+    expect(configuredPrices('chat-model', config)).toBe(SONNET);
+    expect(configuredPrices('judge-model', config)).toBe(OPUS);
+  });
+
+  it('refuses a model without a price, naming the file', () => {
+    expect(() => configuredPrices('other-model', config)).toThrow(/no price for model other-model.*content\/assistant\/model\.yaml prices chat-model, judge-model/);
+  });
+
+  it('does not take the price of a judge on another provider: the run calls the chat provider', () => {
+    expect(() => configuredPrices('judge-model', { ...config, judge: { ...config.judge, provider: 'openai' } })).toThrow(/no price/);
   });
 });
 
@@ -91,7 +116,15 @@ describe('casesForCategories (--evals pick)', () => {
 
 describe('createGate', () => {
   it('refuses without the eval key before it loads any case', async () => {
-    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: 'claude-sonnet-5-5', maxCostUsd: undefined })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: CHAT_CONFIG.model, maxCostUsd: undefined })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  });
+
+  it('refuses a model without a price, so a release with it ends before any database call or hook', async () => {
+    const env = { ANTHROPIC_EVAL_API_KEY: 'k-eval' };
+    await expect(createGate({ env, choice: { mode: 'all' }, model: 'unpriced-model', maxCostUsd: undefined })).rejects.toThrow(/no price for model unpriced-model/);
+    const hook = vi.fn(async () => {});
+    await expect(releaseCommand({ args: { ...args, model: 'unpriced-model' }, target: 'local', db: untouchedDb(), hook, env })).rejects.toThrow(/no price/);
+    expect(hook).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDoc } from '@portfolio/shared';
-import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, evalFingerprint } from '@portfolio/shared/chat';
 import { DeployHookError } from './deployHook';
 import { FakeCorpusDb } from './fake-db';
 import { existsSync } from 'node:fs';
@@ -15,7 +15,7 @@ type Result = GateReport['results'][number];
 function report(hash: string, over: Partial<GateReport> = {}): GateReport {
   return {
     pass: true,
-    model: CHAT_MODEL,
+    model: CHAT_CONFIG.model,
     judgeModel: 'claude-opus-5-5',
     contentHashOrFixture: hash,
     today: '2026-11-17',
@@ -319,8 +319,11 @@ describe('trimReport', () => {
 });
 
 describe('parseReleaseArgs', () => {
-  it('defaults the model to CHAT_MODEL and leaves max cost to the evals default', () => {
-    expect(parseReleaseArgs(['abc'], {})).toEqual({ command: 'release', draftId: 'abc', model: CHAT_MODEL, maxCostUsd: undefined });
+  it('defaults the model to the configured chat model and leaves max cost to the evals default', () => {
+    expect(parseReleaseArgs(['abc'], {})).toEqual({ command: 'release', draftId: 'abc', model: CHAT_CONFIG.model, maxCostUsd: undefined });
+  });
+  it('takes any model id: the evals refuse one without a price', () => {
+    expect(parseReleaseArgs(['abc'], { model: 'gpt-9' }).model).toBe('gpt-9');
   });
   it('parses --model and --max-cost', () => {
     expect(parseReleaseArgs(['abc'], { model: 'claude-sonnet-5-5', 'max-cost': '1.5' })).toEqual({ command: 'release', draftId: 'abc', model: 'claude-sonnet-5-5', maxCostUsd: 1.5 });
@@ -328,7 +331,8 @@ describe('parseReleaseArgs', () => {
   it.each([
     [[], {}],
     [['a', 'b'], {}],
-    [['a'], { model: 'gpt-9' }],
+    [['a'], { model: '' }],
+    [['a'], { model: 'two words' }],
     [['a'], { 'max-cost': '0' }],
     [['a'], { 'max-cost': 'abc' }],
     [['a'], { 'max-cost': '' }],

@@ -1,9 +1,9 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { GATE_REPEATS } from '@portfolio/corpus-tools/release';
-import { CHAT_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
-import type { ChatConfig } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, MODEL_CONFIG, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
+import type { ChatConfig, ModelConfig } from '@portfolio/shared/chat';
 import { estimateTokens, ownerName, worstCaseUsd } from '@portfolio/shared';
-import type { CorpusDoc, HandoffReason, ModelId } from '@portfolio/shared';
+import type { CorpusDoc, HandoffReason, Prices } from '@portfolio/shared';
 import { markCitations, tapStreams } from './answer';
 import { isCritical } from './cases';
 import type { EvalCase } from './cases';
@@ -16,8 +16,11 @@ export type RunEvalsOptions = {
   client: EvalClient;
   docs: CorpusDoc[];
   cases: EvalCase[];
-  /** The chat model under test. */
-  model: ModelId;
+  /** The chat model under test, and its prices: --max-cost counts with them (see `configuredPrices`). */
+  model: string;
+  prices: Prices;
+  /** Default: the judge of model.yaml. */
+  judge?: Pick<ModelConfig['judge'], 'model' | 'prices'>;
   /** Runs per case (D19: 3). Fewer is for smoke runs only; the pass rule scales (see `requiredRuns`). */
   repeats: number;
   /** Label of what was tested: the corpus version's content_hash, or `example:<sha256>` / `personal:<sha256>`. */
@@ -48,11 +51,11 @@ type CaseSummary = { id: string; category: EvalCase['category']; critical: boole
 
 export type EvalReport = {
   pass: boolean;
-  model: ModelId;
+  model: string;
   contentHashOrFixture: string;
   results: RunResult[];
   costUsd: number;
-  judgeModel: 'claude-opus-5-5';
+  judgeModel: string;
   today: string;
   /** Tokens the corpus adds to the prompt (D14: switch to RAG at about 50k). */
   corpusTokens: number;
@@ -78,10 +81,18 @@ export { GATE_REPEATS };
 /** The input tokens a chat request has besides the corpus (system prompt, tools, date line, question), rounded up, for worst-case pricing. */
 export const REQUEST_MARGIN_TOKENS = 3000;
 
-const JUDGE_MODEL = 'claude-opus-5-5' as const;
 const CONCURRENCY = 4;
 const DEFAULT_MAX_COST_USD = 3;
 const ESTIMATE_FACTOR = 1.44;
+
+/** The prices model.yaml has for `model` on the chat provider. Any other model is refused: --max-cost could not count its spend. */
+export function configuredPrices(model: string, config: ModelConfig = MODEL_CONFIG): Prices {
+  const priced = [config.chat, config.judge].filter((entry) => entry.provider === config.chat.provider);
+  const found = priced.find((entry) => entry.model === model);
+  if (found !== undefined) return found.prices;
+  const known = [...new Set(priced.map((entry) => entry.model))].join(', ');
+  throw new Error(`no price for model ${model} (content/assistant/model.yaml prices ${known}): to evaluate it, put it there with its prices and run \`pnpm content:build\``);
+}
 
 /** The cases of the picked categories (`--evals pick`); every picked category must have one. */
 export function casesForCategories(cases: EvalCase[], categories: readonly string[]): EvalCase[] {
@@ -156,7 +167,7 @@ async function pool<T>(limit: number, items: T[], work: (item: T, index: number)
  * Results are sorted by case id and run, whatever finishes first.
  */
 export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
-  const { client, docs, model, repeats, contentHashOrFixture } = opts;
+  const { client, docs, model, prices, repeats, contentHashOrFixture, judge = MODEL_CONFIG.judge } = opts;
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const maxCostUsd = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
   const retryDelayMs = opts.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -170,10 +181,10 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   for (const c of cases) for (const slug of c.withoutDocs ?? []) if (!slugs.has(slug)) throw new Error(`case "${c.id}": withoutDocs names "${slug}", which is not in the corpus`);
 
   const name = ownerName(docs);
-  const cfg: ChatConfig = { ...CHAT_CONFIG, model };
+  const cfg: ChatConfig = { ...CHAT_CONFIG, model, prices };
   const corpus = await countCorpusTokens(client, docs, cfg, today);
   // What a chat turn costs at most; charged for any turn whose price is unknown so the --max-cost guard never counts it as free.
-  const worstTurnUsd = worstCaseUsd(model, corpus.corpusTokens + REQUEST_MARGIN_TOKENS, cfg.maxTokens);
+  const worstTurnUsd = worstCaseUsd(prices, corpus.corpusTokens + REQUEST_MARGIN_TOKENS, cfg.maxTokens);
 
   let spent = 0;
   let unpricedCalls = 0;
@@ -251,12 +262,12 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
             const marked = markCitations(sink, caseDocs.length);
             let verdict;
             try {
-              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked, { name });
+              verdict = await judgeUncitedFacts(client, judge, marked, { name });
             } catch (error) {
               // an API error that is worth one retry (JudgeError carries the original error as `cause`; a bad reply has none)
               if (!(error instanceof JudgeError) || error.cause === undefined || !isTransientError(error.cause) || over()) throw error;
               await sleep(retryDelayMs);
-              verdict = await judgeUncitedFacts(client, JUDGE_MODEL, marked, { name });
+              verdict = await judgeUncitedFacts(client, judge, marked, { name });
             }
             spent += verdict.costUsd;
             judgeReason = verdict.reason;
@@ -285,7 +296,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     contentHashOrFixture,
     results,
     costUsd: spent,
-    judgeModel: JUDGE_MODEL,
+    judgeModel: judge.model,
     today,
     ...corpus,
     cases: summaries,

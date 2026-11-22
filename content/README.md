@@ -8,13 +8,14 @@ Text about a person is not here: that is `data/` (see `data/README.md`).
 | --- | --- | --- |
 | `assistant/system-prompt.md` | yes (committed) | the chat function, evals, `pnpm test`. `{{name}}` is the owner's first name, read from the active corpus's `profile.md` when the chat runs; no other placeholder is allowed. |
 | `assistant/ui-copy.yaml` | yes (committed) | the site build. Every key is required and an unknown key is an error; each string may only use the `{{placeholders}}` listed at the top of the file. |
+| `assistant/model.yaml` | yes (committed) | the chat function, evals, `pnpm corpus`. The chat model and the eval judge: provider, model id and prices (USD per 1M tokens, which the spend cap and `--max-cost` count with); `effort` for anthropic only. Enter the highest price tier a prompt could reach (`claude-haiku-5-5` is 5x above 100,000 prompt tokens); 0 only for free models. `cacheWrite` is required for anthropic; where `cacheRead` or `cacheWrite` is left out, it counts as `input`. |
 | `assistant/checks/*.yaml` | yes, at least one file (committed) | evals and `pnpm corpus release`. Generic eval cases (attacks, off-topic, greetings) that work for any corpus; cases that name a fact of one corpus go in `data/<set>/checks/`. |
 | `game/fun-facts.json` | yes (committed) | the site build (the slime game). At least 25 short facts that are not about the owner. |
 | `game/fun-facts.sources.md` | yes (committed) | `pnpm content:check`: one numbered source line with a URL per fact, same order. Nothing imports it. |
 
 ## How it reaches the app
 
-`pnpm content:build` validates these files and writes git-ignored modules: `packages/shared/src/generated/prompt.ts` (the prompt template, for the Edge Function and the evals) and `apps/web/app/generated/ui-copy.json` and `fun-facts.json` (for the site). `pnpm dev`, `build`, `test`, `typecheck`, `deno:check`, `e2e` and the other scripts run it first, and the dev server rebuilds when a file here changes. **CI and deploy steps must run `pnpm content:build` first** (tools called directly, such as the function deploy, do not run the pre-hooks).
+`pnpm content:build` validates these files and writes git-ignored modules: `packages/shared/src/generated/prompt.ts` (the prompt template) and `model.ts` (the model config), both for the Edge Function and the evals, and `apps/web/app/generated/ui-copy.json` and `fun-facts.json` (for the site). `pnpm dev`, `build`, `test`, `typecheck`, `deno:check`, `e2e` and the other scripts run it first, and the dev server rebuilds when a file here changes. **CI and deploy steps must run `pnpm content:build` first** (tools called directly, such as the function deploy, do not run the pre-hooks).
 
 An edit to the prompt changes the assistant, and the eval fingerprint covers it: Deploy's `pnpm corpus fingerprint-check` fails until you re-run the paid eval on your machine with `pnpm corpus recheck`. No workflow runs evals, and an edit to the generic checks is not gated at all.
 

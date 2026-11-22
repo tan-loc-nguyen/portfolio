@@ -1,35 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { PRICES, costUsd, estimateTokens, worstCaseUsd, type ModelId, type Usage } from './pricing';
+import { costUsd, estimateTokens, worstCaseUsd, type Prices, type Usage } from './pricing';
 
-const MODELS = Object.keys(PRICES) as ModelId[];
+// round numbers, deliberately not any real model's prices
+const PRICES: Prices = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+const NONE: Usage = { input_tokens: 0, output_tokens: 0 };
 
 describe('costUsd', () => {
-  it('bills 1M input tokens on Sonnet 5.5 at $2', () => {
-    expect(costUsd('claude-sonnet-5-5', { input_tokens: 1_000_000, output_tokens: 0 })).toBe(2);
+  it('costUsd uses the given prices', () => {
+    const million: Usage = { ...NONE, input_tokens: 1_000_000 };
+    expect(costUsd(PRICES, million)).toBe(3);
+    expect(costUsd({ ...PRICES, input: 7 }, million)).toBe(7);
   });
 
   it('bills output tokens at the output price', () => {
-    expect(costUsd('claude-sonnet-5-5', { input_tokens: 0, output_tokens: 1_000_000 })).toBe(10);
+    expect(costUsd(PRICES, { ...NONE, output_tokens: 1_000_000 })).toBe(15);
   });
 
   it('bills cache-read tokens at cacheRead, not input', () => {
-    const cost = costUsd('claude-sonnet-5-5', {
-      input_tokens: 0,
-      output_tokens: 0,
-      cache_read_input_tokens: 1_000_000,
-    });
-    expect(cost).toBe(PRICES['claude-sonnet-5-5'].cacheRead);
-    expect(cost).toBeLessThan(PRICES['claude-sonnet-5-5'].input);
+    expect(costUsd(PRICES, { ...NONE, cache_read_input_tokens: 1_000_000 })).toBe(0.3);
   });
 
   it('bills cache-creation tokens at cacheWrite', () => {
-    expect(
-      costUsd('claude-opus-5-5', {
-        input_tokens: 0,
-        output_tokens: 0,
-        cache_creation_input_tokens: 1_000_000,
-      }),
-    ).toBe(PRICES['claude-opus-5-5'].cacheWrite);
+    expect(costUsd(PRICES, { ...NONE, cache_creation_input_tokens: 1_000_000 })).toBe(3.75);
   });
 
   it('sums the four token kinds', () => {
@@ -39,34 +31,21 @@ describe('costUsd', () => {
       cache_read_input_tokens: 1_000_000,
       cache_creation_input_tokens: 1_000_000,
     };
-    const p = PRICES['claude-haiku-5-5'];
-    expect(costUsd('claude-haiku-5-5', usage)).toBeCloseTo(p.input + p.output + p.cacheRead + p.cacheWrite, 10);
+    expect(costUsd(PRICES, usage)).toBeCloseTo(3 + 15 + 0.3 + 3.75, 10);
   });
 
   it('treats missing cache fields as zero', () => {
-    expect(costUsd('claude-haiku-5-5', { input_tokens: 0, output_tokens: 0 })).toBe(0);
-  });
-});
-
-describe('PRICES', () => {
-  it('has a positive, ordered price for every model', () => {
-    for (const m of MODELS) {
-      const p = PRICES[m];
-      expect(p.cacheRead).toBeGreaterThan(0);
-      expect(p.cacheRead).toBeLessThan(p.input);
-      expect(p.cacheWrite).toBeGreaterThan(p.input);
-      expect(p.output).toBeGreaterThan(p.input);
-    }
+    expect(costUsd(PRICES, NONE)).toBe(0);
   });
 });
 
 describe('worstCaseUsd', () => {
   it('prices input and max output tokens with no cache discount', () => {
-    expect(worstCaseUsd('claude-sonnet-5-5', 1_000_000, 0)).toBeGreaterThanOrEqual(2);
-    expect(worstCaseUsd('claude-sonnet-5-5', 0, 1_000_000)).toBe(10);
+    expect(worstCaseUsd(PRICES, 1_000_000, 0)).toBe(3.75);
+    expect(worstCaseUsd(PRICES, 0, 1_000_000)).toBe(15);
   });
 
-  it('is never below costUsd for any usage with the same totals', () => {
+  it('is never below costUsd for any usage with the same totals, whatever price is the highest', () => {
     const est = 10_000;
     const max = 4096;
     const splits: Usage[] = [
@@ -75,22 +54,12 @@ describe('worstCaseUsd', () => {
       { input_tokens: 0, output_tokens: max, cache_creation_input_tokens: est },
       { input_tokens: 1_000, output_tokens: 0, cache_read_input_tokens: 4_000, cache_creation_input_tokens: 5_000 },
     ];
-    for (const m of MODELS) {
+    const lists: Prices[] = [PRICES, { input: 5, output: 15, cacheRead: 0.3, cacheWrite: 1 }, { input: 1, output: 15, cacheRead: 9, cacheWrite: 2 }];
+    for (const prices of lists) {
       for (const u of splits) {
-        expect(worstCaseUsd(m, est, max)).toBeGreaterThanOrEqual(costUsd(m, u));
+        expect(worstCaseUsd(prices, est, max)).toBeGreaterThanOrEqual(costUsd(prices, u));
       }
     }
-  });
-});
-
-describe('worstCaseUsd Haiku long-prompt guard', () => {
-  it('throws for Haiku prompts over 100,000 tokens (5x tier not modelled)', () => {
-    expect(() => worstCaseUsd('claude-haiku-5-5', 100_001, 4096)).toThrow(/100/);
-  });
-
-  it('allows Haiku at exactly 100,000 tokens and other models above it', () => {
-    expect(() => worstCaseUsd('claude-haiku-5-5', 100_000, 4096)).not.toThrow();
-    expect(() => worstCaseUsd('claude-sonnet-5-5', 500_000, 4096)).not.toThrow();
   });
 });
 

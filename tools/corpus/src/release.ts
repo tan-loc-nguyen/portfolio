@@ -1,6 +1,5 @@
-import { PRICES } from '@portfolio/shared';
-import type { CorpusDoc, ModelId } from '@portfolio/shared';
-import { CHAT_MODEL, evalFingerprint } from '@portfolio/shared/chat';
+import type { CorpusDoc } from '@portfolio/shared';
+import { CHAT_CONFIG, evalFingerprint } from '@portfolio/shared/chat';
 import { activateVersion } from './activate';
 import type { CorpusDb, EvalMode } from './db';
 import { DeployHookError } from './deployHook';
@@ -82,7 +81,7 @@ export function trimReport(report: GateReport): Record<string, unknown> {
 function untrustworthy(report: GateReport, hash: string, selection: EvalSelection): string | null {
   const picked = selection.mode === 'pick' ? selection.caseIds : null;
   if (report.contentHashOrFixture !== hash) return 'the report was not run on this draft content (its label differs from the draft content_hash)';
-  if (report.model !== CHAT_MODEL) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_MODEL}`;
+  if (report.model !== CHAT_CONFIG.model) return `the report was run on ${clip(report.model, 60)}, not the production chat model ${CHAT_CONFIG.model}`;
   if (picked === null && report.partial) return 'the run is partial (not every case, or fewer than 3 repeats)';
   if (picked !== null && (report.casesRun !== picked.length || [...report.cases.map((c) => c.id)].sort().join() !== [...picked].sort().join())) return 'the run did not cover exactly the picked cases';
   if (report.aborted === true) return `the run was aborted${report.abortReason !== undefined ? `: ${clip(report.abortReason, FAILURE_MAX)}` : ''}`;
@@ -217,18 +216,14 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   return evaluated;
 }
 
-export type ReleaseArgs = { command: 'release'; draftId: string; model: ModelId; maxCostUsd: number | undefined };
+export type ReleaseArgs = { command: 'release'; draftId: string; model: string; maxCostUsd: number | undefined };
 
 /** `rest` are the positionals after `release`; `values` the parsed `--model` / `--max-cost` flags. Throws a plain Error with the problem. */
 export function parseReleaseArgs(rest: string[], values: { model?: string | undefined; 'max-cost'?: string | undefined }): ReleaseArgs {
   if (rest.length !== 1) throw new Error('release takes exactly one <draftId>');
-  const models = Object.keys(PRICES) as ModelId[];
-  let model: ModelId = CHAT_MODEL;
-  if (values.model !== undefined) {
-    const found = models.find((m) => m === values.model);
-    if (found === undefined) throw new Error(`--model must be one of ${models.join(', ')}`);
-    model = found;
-  }
+  // any id parses; the evals refuse, before any call, one that model.yaml does not price
+  const model = values.model ?? CHAT_CONFIG.model;
+  if (!/^\S+$/.test(model)) throw new Error('--model needs a model id, without spaces');
   let maxCostUsd: number | undefined;
   const rawCost = values['max-cost'];
   if (rawCost !== undefined) {

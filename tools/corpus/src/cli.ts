@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs, parseEnv } from 'node:util';
 import { LAYOUT, PERSONAL_HINT, checkContent, corpusDir } from '@portfolio/content-tools';
 import { CATEGORIES } from '@portfolio/content-tools/cases';
-import { CHAT_MODEL } from '@portfolio/shared/chat';
+import { CHAT_CONFIG } from '@portfolio/shared/chat';
 import type { CorpusDoc } from '@portfolio/shared';
 import { createGithub, type CiState, type Github } from '@portfolio/platform-tools/github';
 import { workspaceRoot } from '@portfolio/platform-tools/run';
@@ -363,7 +363,7 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
       if (evals.mode !== 'none') {
         assertRepoCheckout('publish');
         // needs the eval key and the cases: checked before anything is written
-        gate = await (await deps.loadEvals()).createGate({ env: deps.env, choice: evals, model: CHAT_MODEL, maxCostUsd: args.maxCostUsd });
+        gate = await (await deps.loadEvals()).createGate({ env: deps.env, choice: evals, model: CHAT_CONFIG.model, maxCostUsd: args.maxCostUsd });
       }
       const hook = siteHook(target, deps);
       const { published } = await publishCorpus({

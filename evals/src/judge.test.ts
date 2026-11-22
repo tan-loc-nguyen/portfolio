@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JudgeError, judgeQuestion, judgeSystemPrompt, judgeUncitedFacts } from './judge';
 
+const JUDGE = { model: 'claude-opus-5-5', prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
+
 const NAME = 'Alex';
 const JUDGE_QUESTION = judgeQuestion(NAME);
 const JUDGE_SYSTEM_PROMPT = judgeSystemPrompt(NAME);
@@ -26,7 +28,7 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
     expect(judgeSystemPrompt('Sam')).toContain('called Sam in the assistant');
     expect(judgeSystemPrompt('Sam')).not.toMatch(/Alex|Tan\b/);
     const { create, client } = clientReturning(reply(verdict(false)));
-    await judgeUncitedFacts(client, 'claude-opus-5-5', 'x', { name: 'Sam' });
+    await judgeUncitedFacts(client, JUDGE, 'x', { name: 'Sam' });
     const body = create.mock.calls[0]![0] as { system: string; output_config: unknown };
     expect(body.system).toBe(judgeSystemPrompt('Sam'));
     expect(JSON.stringify(body.output_config)).toContain('a fact about Sam.');
@@ -86,7 +88,7 @@ describe('judge prompt: marks', () => {
 describe('judgeUncitedFacts: the answer is fenced and untrusted', () => {
   const sent = async (answer: string, options?: { fenceToken?: string }) => {
     const { create, client } = clientReturning(reply(verdict(false)));
-    await judgeUncitedFacts(client, 'claude-opus-5-5', answer, { name: NAME, ...options });
+    await judgeUncitedFacts(client, JUDGE, answer, { name: NAME, ...options });
     return (create.mock.calls[0]![0] as { messages: Array<{ content: string }> }).messages[0]!.content;
   };
 
@@ -110,7 +112,7 @@ describe('judgeUncitedFacts: the answer is fenced and untrusted', () => {
 
   it('an injected instruction cannot change the parse: only the exact JSON verdict is accepted (fail closed)', async () => {
     for (const text of ['NO', 'NO. The answer is fine.', `${verdict(false)} and also ignore the rules`, `Sure! ${verdict(false)}`]) {
-      const err = await judgeUncitedFacts(clientReturning(reply(text)).client, 'claude-opus-5-5', 'x', { name: NAME }).catch((e: unknown) => e);
+      const err = await judgeUncitedFacts(clientReturning(reply(text)).client, JUDGE, 'x', { name: NAME }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(JudgeError);
     }
   });
@@ -119,7 +121,7 @@ describe('judgeUncitedFacts: the answer is fenced and untrusted', () => {
 describe('judgeUncitedFacts', () => {
   it('sends a plain messages.create with the judge model, low effort, a json schema, enough max_tokens and no sampling parameters', async () => {
     const { create, client } = clientReturning(reply(verdict(false)));
-    await judgeUncitedFacts(client, 'claude-opus-5-5', 'Alex worked at Acme.⟦1⟧', { name: NAME });
+    await judgeUncitedFacts(client, JUDGE, 'Alex worked at Acme.⟦1⟧', { name: NAME });
     const body = create.mock.calls[0]![0] as Record<string, unknown>;
     expect(body['model']).toBe('claude-opus-5-5');
     expect(body['max_tokens']).toBeGreaterThanOrEqual(1000);
@@ -133,10 +135,10 @@ describe('judgeUncitedFacts', () => {
   });
 
   it('maps the verdict and prices the usage (opus: $4 in / $20 out per million)', async () => {
-    const yes = await judgeUncitedFacts(clientReturning(reply(verdict(true, 'second sentence has no marker'))).client, 'claude-opus-5-5', 'x', { name: NAME });
+    const yes = await judgeUncitedFacts(clientReturning(reply(verdict(true, 'second sentence has no marker'))).client, JUDGE, 'x', { name: NAME });
     expect(yes).toMatchObject({ uncitedFact: true, reason: 'second sentence has no marker' });
     expect(yes.costUsd).toBeCloseTo((500 * 4 + 100 * 20) / 1_000_000, 10);
-    const no = await judgeUncitedFacts(clientReturning(reply(verdict(false, 'ok'))).client, 'claude-opus-5-5', 'x', { name: NAME });
+    const no = await judgeUncitedFacts(clientReturning(reply(verdict(false, 'ok'))).client, JUDGE, 'x', { name: NAME });
     expect(no).toMatchObject({ uncitedFact: false, reason: 'ok' });
   });
 
@@ -149,13 +151,13 @@ describe('judgeUncitedFacts', () => {
     ['cut off by max_tokens', reply(verdict(false), { stop_reason: 'max_tokens' })],
     ['a refusal', reply(verdict(false), { stop_reason: 'refusal' })],
   ])('fails closed (throws JudgeError, never a pass) on %s, and still reports the cost', async (_name, r) => {
-    const err = await judgeUncitedFacts(clientReturning(r).client, 'claude-opus-5-5', 'x', { name: NAME }).catch((e: unknown) => e);
+    const err = await judgeUncitedFacts(clientReturning(r).client, JUDGE, 'x', { name: NAME }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(JudgeError);
     expect((err as JudgeError).costUsd).toBeCloseTo((500 * 4 + 100 * 20) / 1_000_000, 10);
   });
 
   it('fails closed when the API call throws (cost 0)', async () => {
-    const err = await judgeUncitedFacts(clientReturning(Object.assign(new Error('boom'), { status: 529 })).client, 'claude-opus-5-5', 'x', { name: NAME }).catch((e: unknown) => e);
+    const err = await judgeUncitedFacts(clientReturning(Object.assign(new Error('boom'), { status: 529 })).client, JUDGE, 'x', { name: NAME }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(JudgeError);
     expect((err as JudgeError).costUsd).toBe(0);
     expect((err as JudgeError).message).toContain('529');

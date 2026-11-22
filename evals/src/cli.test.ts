@@ -34,6 +34,10 @@ describe('parseArgs', () => {
     expect(parseArgs(['--source', 'personal', '--model', 'claude-sonnet-5-5']).source).toEqual({ kind: 'personal' });
   });
 
+  it('takes any model id: model.yaml decides later whether it can be priced', () => {
+    expect(parseArgs(['--source', 'example', '--model', 'vendor/some-model:free']).model).toBe('vendor/some-model:free');
+  });
+
   it('--source fixtures was renamed example: it fails and says so', () => {
     expect(() => parseArgs(['--source', 'fixtures', '--model', 'claude-haiku-5-5'])).toThrow(/use --source example/);
   });
@@ -43,7 +47,8 @@ describe('parseArgs', () => {
     [['--source', 'example'], /--model/],
     [['--source', 'nope', '--model', 'claude-haiku-5-5'], /--source/],
     [['--source', 'version:', '--model', 'claude-haiku-5-5'], /--source/],
-    [['--source', 'example', '--model', 'gpt-5'], /--model/],
+    [['--source', 'example', '--model', ''], /--model/],
+    [['--source', 'example', '--model', 'two words'], /--model/],
     [['--source', 'example', '--model', 'claude-haiku-5-5', '--max-cost', '-1'], /--max-cost/],
     [['--source', 'example', '--model', 'claude-haiku-5-5', '--max-cost', 'abc'], /--max-cost/],
     [['--source', 'example', '--model', 'claude-haiku-5-5', '--repeats', '0'], /--repeats/],

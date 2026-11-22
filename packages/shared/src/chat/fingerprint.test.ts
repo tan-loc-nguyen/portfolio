@@ -19,9 +19,22 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
     expect(await evalFingerprint(HASH)).not.toBe(await evalFingerprint('b'.repeat(64)));
   });
 
-  it('changes when the model changes', async () => {
-    const other: ChatConfig = { ...CHAT_CONFIG, model: CHAT_CONFIG.model === 'claude-opus-5-5' ? 'claude-haiku-5-5' : 'claude-opus-5-5' };
-    expect(await evalFingerprint(HASH, other)).not.toBe(await evalFingerprint(HASH));
+  it('fingerprint changes with provider and model', async () => {
+    const base = await evalFingerprint(HASH);
+    expect(await evalFingerprint(HASH, { ...CHAT_CONFIG, model: `${CHAT_CONFIG.model}-other` })).not.toBe(base);
+    // one model id on each of the three providers: the request body alone would not tell openai from openrouter
+    const each = await Promise.all((['anthropic', 'openai', 'openrouter'] as const).map((provider) => evalFingerprint(HASH, { ...CHAT_CONFIG, model: 'same-model', provider })));
+    expect(new Set(each).size).toBe(3);
+  });
+
+  it('fingerprint ignores prices', async () => {
+    const dearer: ChatConfig = { ...CHAT_CONFIG, prices: { input: 99, output: 999, cacheRead: 9, cacheWrite: 99 } };
+    expect(await evalFingerprint(HASH, dearer)).toBe(await evalFingerprint(HASH));
+  });
+
+  it('an anthropic config hashes exactly the request, as before providers (a recorded eval stays current)', () => {
+    const cfg: ChatConfig = { ...CHAT_CONFIG, provider: 'anthropic' };
+    expect(fingerprintInput(cfg).startsWith(`{"model":${JSON.stringify(cfg.model)},`)).toBe(true);
   });
 
   it('changes when max tokens change', async () => {
@@ -29,7 +42,7 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
   });
 
   it('changes when the effort changes', async () => {
-    const other = { ...CHAT_CONFIG, effort: 'high' } as unknown as ChatConfig;
+    const other: ChatConfig = { ...CHAT_CONFIG, effort: CHAT_CONFIG.effort === 'high' ? 'medium' : 'high' };
     expect(await evalFingerprint(HASH, other)).not.toBe(await evalFingerprint(HASH));
   });
 });

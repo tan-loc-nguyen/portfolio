@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { CHAT_MODEL, LIMITS, estimateTokens, worstCaseUsd } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS, estimateTokens, worstCaseUsd } from '@portfolio/shared/chat';
 import { SAFETY_FACTOR, ceilUsd, knownCostUsd, reservationUsd, withSpendReservation } from './spend.ts';
 import { makeFakeDb } from './testkit.ts';
 
@@ -41,19 +41,19 @@ describe('knownCostUsd: the cost is only known when the usage is final and no fa
 describe('reservationUsd', () => {
   it('doubles the token estimate (citations-enabled documents cost ~1.6x what len/3 suggests) and reserves the worst case', () => {
     const text = 'x'.repeat(3000);
-    const naive = worstCaseUsd(CHAT_MODEL, estimateTokens(text), LIMITS.maxTokens);
-    const got = reservationUsd(CHAT_MODEL, text, LIMITS.maxTokens);
+    const naive = worstCaseUsd(CHAT_CONFIG.prices, estimateTokens(text), LIMITS.maxTokens);
+    const got = reservationUsd(CHAT_CONFIG.prices, text, LIMITS.maxTokens);
     expect(SAFETY_FACTOR).toBe(2);
-    expect(got).toBe(ceilUsd(worstCaseUsd(CHAT_MODEL, Math.ceil(estimateTokens(text) * 2), LIMITS.maxTokens)));
+    expect(got).toBe(ceilUsd(worstCaseUsd(CHAT_CONFIG.prices, Math.ceil(estimateTokens(text) * 2), LIMITS.maxTokens)));
     expect(got).toBeGreaterThan(naive);
   });
 
-  it('throws for a Haiku prompt whose DOUBLED estimate is over 100K tokens (worstCaseUsd refuses to under-reserve)', () => {
-    const justUnder = 'x'.repeat(3 * 50_000); // estimate 50,000 -> doubled 100,000: allowed
-    expect(() => reservationUsd('claude-haiku-5-5', justUnder, LIMITS.maxTokens)).not.toThrow();
-    const over = 'x'.repeat(3 * 50_001); // doubled 100,002
-    expect(() => reservationUsd('claude-haiku-5-5', over, LIMITS.maxTokens)).toThrow();
-    expect(() => reservationUsd('claude-sonnet-5-5', over, LIMITS.maxTokens)).not.toThrow();
+  it('reserves the same amount as before the prices moved to model.yaml (Sonnet 5.5, 3,000 characters)', () => {
+    expect(reservationUsd({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, 'x'.repeat(3000), 4096)).toBe(0.04596);
+  });
+
+  it('a free model still reserves the smallest ledger amount: 0 would be refused and take the chat down', () => {
+    expect(reservationUsd({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, 'hello', LIMITS.maxTokens)).toBe(0.000001);
   });
 });
 

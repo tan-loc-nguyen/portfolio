@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, relative, sep } from 'node:path';
 import { PROMPT_PLACEHOLDERS, placeholderProblems } from '@portfolio/shared';
+import type { ModelConfig } from '@portfolio/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
 import { FunFactsSchema } from './funFacts.ts';
 import type { Layout } from './layout.ts';
+import { parseModelConfig } from './model.ts';
 import { UiCopySchema, type UiCopy } from './uiCopy.ts';
 
 export type Problem = string;
@@ -31,6 +33,13 @@ export function readSystemPrompt(l: Layout): Read<string> {
   const text = file.value.replace(/\n$/, '');
   const problems = [...(text.trim() === '' ? ['is empty'] : []), ...placeholderProblems(text, PROMPT_PLACEHOLDERS)].map((p) => `${rel(l, l.systemPrompt)}: ${p}`);
   return problems.length > 0 ? { ok: false, problems } : { ok: true, value: text };
+}
+
+export function readModelConfig(l: Layout): Read<ModelConfig> {
+  const file = readText(l, l.modelConfig);
+  if (!file.ok) return file;
+  const parsed = parseModelConfig(file.value);
+  return parsed.ok ? parsed : { ok: false, problems: parsed.problems.map((p) => `${rel(l, l.modelConfig)}: ${p}`) };
 }
 
 export function readUiCopy(l: Layout): Read<UiCopy> {

@@ -25,16 +25,14 @@ const SAMPLE_DOCS: CorpusDoc[] = [
   },
 ];
 
-/** The exact text that is hashed: the request the chat sends, built from the sample corpus with a fixed date and question. */
+/** The exact text that is hashed: the provider and the request the chat sends, built from the sample corpus with a fixed date and question. */
 export function fingerprintInput(cfg: ChatConfig = CHAT_CONFIG): string {
-  return JSON.stringify(buildMessagesRequest(SAMPLE_DOCS, [], 'fingerprint', cfg, '2000-01-01'));
+  const request = buildMessagesRequest(SAMPLE_DOCS, [], 'fingerprint', cfg, '2000-01-01');
+  // anthropic hashes the bare request, as before there were providers, so an eval recorded then stays current
+  return JSON.stringify(cfg.provider === 'anthropic' ? request : { provider: cfg.provider, request });
 }
 
-/**
- * D19: an eval pass is valid for one fingerprint = sha-256 of the corpus content_hash and the chat request (system
- * prompt, tool schema, model, max tokens, effort, document formatting). Any change to those means the answers may change,
- * so the last pass no longer counts.
- */
+/** D19: an eval pass counts for one sha-256 of the corpus content_hash, the provider and the chat request (model, effort, prompt), not prices. */
 export async function evalFingerprint(contentHash: string, cfg: ChatConfig = CHAT_CONFIG): Promise<string> {
   const bytes = new TextEncoder().encode(`${contentHash}\n${fingerprintInput(cfg)}`);
   const digest = await crypto.subtle.digest('SHA-256', bytes);

@@ -1,4 +1,4 @@
-import { CHAT_MODEL } from '@portfolio/shared/chat';
+import { CHAT_CONFIG } from '@portfolio/shared/chat';
 import { describe, expect, it } from 'vitest';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -97,7 +97,7 @@ describe('readConfig', () => {
 
 describe('parseArgs: release', () => {
   it('parses release with defaults and flags', () => {
-    expect(parseArgs(['release', 'abc'])).toEqual({ command: 'release', draftId: 'abc', model: CHAT_MODEL, maxCostUsd: undefined });
+    expect(parseArgs(['release', 'abc'])).toEqual({ command: 'release', draftId: 'abc', model: CHAT_CONFIG.model, maxCostUsd: undefined });
     expect(parseArgs(['release', 'abc', '--model', 'claude-haiku-5-5', '--max-cost', '2'])).toEqual({
       command: 'release',
       draftId: 'abc',
@@ -109,7 +109,7 @@ describe('parseArgs: release', () => {
   it.each([
     [['release']],
     [['release', 'a', 'b']],
-    [['release', 'a', '--model', 'nope']],
+    [['release', 'a', '--model', 'two words']],
     [['release', 'a', '--max-cost', '-1']],
     [['release', 'a', '--note', 'x']],
     [['activate', 'a', '--model', 'claude-haiku-5-5']],

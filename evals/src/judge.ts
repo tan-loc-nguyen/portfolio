@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { costUsd } from '@portfolio/shared';
 import type { Usage } from '@portfolio/shared';
+import type { ModelConfig } from '@portfolio/shared/chat';
 import { z } from 'zod';
 
 /** D19, verbatim. The judge answers this and nothing else (no tone, no verdict grading, no correctness). */
@@ -69,7 +70,7 @@ const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
  */
 export async function judgeUncitedFacts(
   client: Pick<Anthropic, 'messages'>,
-  judgeModel: 'claude-opus-5-5',
+  judge: Pick<ModelConfig['judge'], 'model' | 'prices'>,
   answerWithCitationMarks: string,
   options: { name: string; fenceToken?: string },
 ): Promise<JudgeVerdict> {
@@ -79,7 +80,7 @@ export async function judgeUncitedFacts(
   try {
     response = await client.messages.create(
       {
-        model: judgeModel,
+        model: judge.model,
         max_tokens: JUDGE_MAX_TOKENS,
         // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
         output_config: { effort: 'low', format: { type: 'json_schema', schema: verdictJsonSchema(options.name) } },
@@ -93,7 +94,7 @@ export async function judgeUncitedFacts(
     throw new JudgeError(`judge call failed (${typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error'})`, 0, { cause: error });
   }
 
-  const cost = costUsd(judgeModel, usageOf(response.usage));
+  const cost = costUsd(judge.prices, usageOf(response.usage));
   if (response.stop_reason !== 'end_turn') throw new JudgeError(`judge did not finish (stop_reason ${String(response.stop_reason)})`, cost);
 
   const text = response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');

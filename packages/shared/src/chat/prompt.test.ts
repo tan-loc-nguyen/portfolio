@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { parseMarkdownDoc } from '../corpus/parse';
 import type { CorpusDoc } from '../corpus/schema';
 import { LIMITS } from '../limits';
-import { CHAT_CONFIG, CHAT_MODEL } from './config';
+import { CHAT_CONFIG } from './config';
 import type { ChatConfig } from './config';
+import { MODEL_CONFIG } from '../generated/model';
 import { PROMPT_TEMPLATE } from '../generated/prompt';
 import { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './prompt';
 import type { StoredTurn } from './types';
@@ -19,7 +20,7 @@ const docs: CorpusDoc[] = readdirSync(FIXTURES)
 const SYSTEM_PROMPT = systemPrompt('Alex');
 const HANDOFF_TOOL = handoffTool('Alex');
 
-const cfg: ChatConfig = { model: 'claude-opus-5-5', maxTokens: LIMITS.maxTokens, effort: 'low' };
+const cfg: ChatConfig = { provider: 'anthropic', model: 'claude-opus-5-5', maxTokens: LIMITS.maxTokens, effort: 'low', prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
 
 type Block = Record<string, unknown>;
 type Msg = { role: string; content: string | Block[] };
@@ -67,9 +68,8 @@ const history: StoredTurn[] = [
 ];
 
 describe('config', () => {
-  it('uses claude-sonnet-5-5 (Task 5.4 eval selection) with the shared token limit and low effort', () => {
-    expect(CHAT_MODEL).toBe('claude-sonnet-5-5');
-    expect(CHAT_CONFIG).toEqual({ model: CHAT_MODEL, maxTokens: LIMITS.maxTokens, effort: 'low' });
+  it('is the chat entry of model.yaml with the shared token limit', () => {
+    expect(CHAT_CONFIG).toEqual({ ...MODEL_CONFIG.chat, maxTokens: LIMITS.maxTokens });
   });
 });
 
@@ -535,10 +535,19 @@ describe('buildMessagesRequest: refusal fallback (Sonnet 5.5 / Opus 5.5 only)', 
     expect(req.betas).toEqual(['server-side-fallback-2026-07-01']);
   });
 
-  it('Haiku 5.5 has no fallback parameters (a fallback list would be a 400)', () => {
-    const req = build({ cfg: { ...cfg, model: 'claude-haiku-5-5' } });
+  it.each([
+    ['Haiku 5.5 (a fallback list would be a 400)', { model: 'claude-haiku-5-5' }],
+    ['an unknown Anthropic model', { model: 'claude-next-9' }],
+    ['a known id on another provider', { provider: 'openrouter' as const, model: 'claude-sonnet-5-5' }],
+    ['an id that is only an object key', { model: 'constructor' }],
+  ])('%s has no fallback parameters', (_name, over) => {
+    const req = build({ cfg: { ...cfg, ...over } });
     expect(req).not.toHaveProperty('fallbacks');
     expect(req).not.toHaveProperty('betas');
+  });
+
+  it('a config without effort sends no output_config', () => {
+    expect(build({ cfg: { provider: cfg.provider, model: cfg.model, maxTokens: cfg.maxTokens, prices: cfg.prices } })).not.toHaveProperty('output_config');
   });
 });
 

@@ -1,0 +1,11 @@
+# The chat model and the eval judge. Changing it is a code change: commit it, then run the evals again.
+# prices: USD per 1M tokens (checked 2026-11-17); enter the highest tier a prompt could reach (claude-haiku-5-5: 5x above 100,000 prompt tokens); 0 only for free models; anthropic needs cacheWrite, else cache prices default to input.
+chat:
+  provider: anthropic # anthropic | openai | openrouter
+  model: claude-sonnet-5-5 # chosen from eval runs: Haiku 5.5 and Opus 5.5 each failed critical cases
+  effort: low # anthropic only: low | medium | high; the answer is a lookup, and a visitor is waiting
+  prices: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }
+judge:
+  provider: anthropic
+  model: claude-opus-5-5
+  prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
