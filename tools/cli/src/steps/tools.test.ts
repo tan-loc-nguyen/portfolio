@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkTools, describeTool, probeVersion, type Probe, type ToolName } from './tools';
+import { IncompleteError, MissingFlagError } from '../step';
+import { fakeContext, removeTempRoots, type FakeOptions } from '../testkit';
+import { checkTools, describeTool, probeVersion, toolsStep, type Probe, type ToolName } from './tools';
 
 const ALL: Record<ToolName, string> = {
   node: 'v26.13.0\n',
@@ -107,5 +109,102 @@ describe('probeVersion', () => {
   it('returns false for a binary that is there and fails', () => {
     vi.stubEnv('NODE_OPTIONS', '--no-such-flag'); // the real node then exits non-zero
     expect(probe('node')).toBe(false);
+  });
+});
+
+describe('tools step', () => {
+  afterEach(removeTempRoots);
+
+  /** A machine without gh, where the install command works (unless `code` says otherwise) and puts gh there. */
+  function machine(options: FakeOptions & { missing?: ToolName[]; code?: number } = {}) {
+    const { missing = ['gh'], code = 0, ...rest } = options;
+    const absent = new Set<ToolName>(missing);
+    const installs: Array<{ command: string; interactive: boolean }> = [];
+    const fake = fakeContext({
+      probe: (name) => (absent.has(name) ? null : ALL[name]),
+      install: async (command) => {
+        installs.push({ command, interactive: fake.ctx.interactive });
+        if (code === 0) absent.delete('gh');
+        return code;
+      },
+      ...rest,
+    });
+    return { ...fake, installs };
+  }
+
+  it('is done when node, git and gh work: Docker is optional', async () => {
+    const t = machine({ missing: ['docker'] });
+    expect(await toolsStep.detect(t.ctx)).toBe('done');
+    await toolsStep.run(t.ctx, {});
+    expect(t.output()).toMatch(/docker.*optional/is);
+    expect(t.installs).toEqual([]);
+  });
+
+  it.each([null, false] as const)('is not done when gh is %s', async (probed) => {
+    const t = machine({ probe: (name) => (name === 'gh' ? probed : ALL[name]) });
+    expect(await toolsStep.detect(t.ctx)).toBe('todo');
+  });
+
+  it('installs only after a yes, with no as the default', async () => {
+    const t = machine({ answers: [true] });
+    await toolsStep.run(t.ctx, {});
+    expect(t.asked).toMatchObject([{ kind: 'confirm', initial: false }]);
+    expect(t.asked[0]?.message).toContain('brew install gh');
+    expect(t.installs).toEqual([{ command: 'brew install gh', interactive: true }]);
+  });
+
+  it('installs nothing after a no', async () => {
+    const t = machine({ answers: [false] });
+    await expect(toolsStep.run(t.ctx, {})).rejects.toThrow(IncompleteError);
+    expect(t.installs).toEqual([]);
+  });
+
+  // --yes confirms the steps an agent runs; putting software on the machine has to be asked for by name
+  it.each([{}, { yes: true }])('non-interactive never installs without --install (%j)', async (flags) => {
+    const t = machine({ interactive: false });
+    await expect(toolsStep.run(t.ctx, flags)).rejects.toThrow(IncompleteError);
+    expect(t.installs).toEqual([]);
+    expect(t.output()).toContain('brew install gh');
+    expect(t.output()).toContain('npm run portfolio -- tools --install --yes');
+  });
+
+  it('--install without --yes names --yes and installs nothing', async () => {
+    const t = machine({ interactive: false });
+    await expect(toolsStep.run(t.ctx, { install: true })).rejects.toThrow(MissingFlagError);
+    expect(t.installs).toEqual([]);
+  });
+
+  it('--install --yes installs', async () => {
+    const t = machine({ interactive: false });
+    await toolsStep.run(t.ctx, { install: true, yes: true });
+    expect(t.installs.map((i) => i.command)).toEqual(['brew install gh']);
+  });
+
+  it('is not finished when the install fails', async () => {
+    const t = machine({ answers: [true], code: 1 });
+    await expect(toolsStep.run(t.ctx, {})).rejects.toThrow(/gh.*new terminal/s);
+  });
+
+  it('only links when brew or winget is not there', async () => {
+    const t = machine({ has: () => false });
+    await expect(toolsStep.run(t.ctx, {})).rejects.toThrow(IncompleteError);
+    expect(t.output()).toMatch(/brew is not installed.*https:\/\/cli\.github\.com/s);
+    expect(t.installs).toEqual([]);
+  });
+
+  it('never offers Docker, even when it is the only thing missing besides gh', async () => {
+    const t = machine({ missing: ['gh', 'docker'], answers: [true] });
+    await toolsStep.run(t.ctx, {});
+    expect(t.installs.map((i) => i.command)).toEqual(['brew install gh']);
+  });
+
+  it('offers no second install over a node that is too old', async () => {
+    const t = machine({ probe: (name) => (name === 'node' ? 'v24.11.1' : ALL[name]) });
+    await expect(toolsStep.run(t.ctx, {})).rejects.toThrow(IncompleteError);
+    expect(t.installs).toEqual([]);
+  });
+
+  it('has only the --install flag of its own', () => {
+    expect(toolsStep.options).toEqual({ install: { type: 'boolean' } });
   });
 });

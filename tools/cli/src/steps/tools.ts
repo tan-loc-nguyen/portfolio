@@ -1,5 +1,7 @@
-// Which of the tools a fork needs are on this machine, and how to get the others. It only reports: nothing is installed here.
+// Which of the tools a fork needs are on this machine, and how to get the others. The step installs only what was agreed to.
 import { spawnSync } from 'node:child_process';
+import { portfolioCommand } from '@portfolio/platform-tools/commands';
+import { IncompleteError, MissingFlagError, type Context, type Flags, type Step } from '../step';
 
 export type ToolName = 'node' | 'git' | 'gh' | 'docker';
 /** `install` is set when the tool is missing or too old (without a `command`, only the link is offered); `broken`: installed but does not run. */
@@ -50,3 +52,48 @@ export function describeTool({ name, found, version, broken, install }: ToolRepo
   const how = install.command ? `${install.command}  (or ${install.link})` : install.link;
   return `  ${found ? 'too old' : 'missing'}  ${have}: ${how}`;
 }
+
+/** Docker is not here: only the local database and the chat preview need it, and it is only ever linked. */
+const REQUIRED: ToolName[] = ['node', 'git', 'gh'];
+const usable = ({ found, install, broken }: ToolReport) => found && !install && !broken;
+const notReady = (reports: ToolReport[]) => reports.filter((report) => REQUIRED.includes(report.name) && !usable(report));
+
+async function offerInstall(ctx: Context, flags: Flags, { name, found, install }: ToolReport): Promise<void> {
+  const command = install?.command;
+  // never over a tool that is there but too old: the old one can stay first on PATH
+  if (found || !install || !command) return;
+  const manager = command.split(' ')[0] ?? '';
+  if (!ctx.has(manager)) {
+    ctx.log(`${manager} is not installed, so install ${name} from ${install.link}`);
+    return;
+  }
+  if (ctx.interactive) {
+    if (!(await ctx.ui.confirm(`Install ${name} now? This runs \`${command}\``, false))) return;
+  } else if (flags['install'] !== true) {
+    // --yes alone confirms steps; putting software on the machine also has to be asked for by name
+    ctx.log(`To install ${name}, run \`${command}\` yourself, or \`${portfolioCommand('tools', '--install', '--yes')}\`.`);
+    return;
+  } else if (flags['yes'] !== true) {
+    throw new MissingFlagError('--yes', `needed to confirm \`${command}\``);
+  }
+  const code = await ctx.install(command);
+  if (code !== 0) ctx.log(`\`${command}\` failed (exit ${code}). You can install ${name} from ${install.link}`);
+}
+
+export const toolsStep: Step = {
+  id: 'tools',
+  title: 'Tools',
+  options: { install: { type: 'boolean' } },
+  detect: async (ctx) => (notReady(checkTools(ctx.os, ctx.probe)).length === 0 ? 'done' : 'todo'),
+  async run(ctx, flags) {
+    const reports = checkTools(ctx.os, ctx.probe);
+    for (const report of reports) {
+      ctx.log(`${describeTool(report)}${report.name === 'docker' ? '  (optional: only for the local database and the chat preview)' : ''}`);
+    }
+    for (const report of notReady(reports)) await offerInstall(ctx, flags, report);
+    const left = notReady(checkTools(ctx.os, ctx.probe)).map((report) => report.name);
+    if (left.length > 0) {
+      throw new IncompleteError(`Still needed: ${left.join(', ')}. After installing, open a new terminal (so it is found) and run \`${portfolioCommand()}\`.`);
+    }
+  },
+};

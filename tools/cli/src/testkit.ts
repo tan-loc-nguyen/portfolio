@@ -1,0 +1,115 @@
+// Test doubles: a context whose prompts, git and installer are scripted, so no test reaches a terminal, a repo or an account.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { CliResult, Runner } from '@portfolio/platform-tools/run';
+import { fakeRunner, type FakeCall } from '@portfolio/platform-tools/fakes';
+import { createGithub } from '@portfolio/platform-tools/github';
+import { createSupabase } from '@portfolio/platform-tools/supabase';
+import { createVercel } from '@portfolio/platform-tools/vercel';
+import type { Context, Prompts } from './step';
+
+const dirs: string[] = [];
+export const removeTempRoots = () => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+export function tempRoot(prefix = 'portfolio-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+/** Answers the prompts in order; a prompt that was not expected fails the test. */
+export function fakePrompts(answers: Array<boolean | string> = []) {
+  const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; values?: string[] }> = [];
+  const next = (kind: keyof Prompts, message: string) => {
+    if (answers.length === 0) throw new Error(`unexpected ${kind} prompt: ${message}`);
+    return answers.shift();
+  };
+  const ui: Prompts = {
+    async confirm(message, initial) {
+      asked.push({ kind: 'confirm', message, initial });
+      return next('confirm', message) as boolean;
+    },
+    async select<T extends string>(message: string, options: Array<{ value: T }>) {
+      asked.push({ kind: 'select', message, values: options.map((o) => o.value) });
+      return next('select', message) as T;
+    },
+    async text(message, fallback) {
+      asked.push({ kind: 'text', message });
+      return (next('text', message) as string) || fallback;
+    },
+  };
+  return { ui, asked };
+}
+
+export const ok: CliResult = { stdout: '', stderr: '', code: 0 };
+export const failed = (stderr: string, code = 1): CliResult => ({ stdout: '', stderr, code });
+
+export const HEAD_COMMIT = 'a'.repeat(40);
+
+/** Remotes that really change, so a test can see what the clone is left with. A reply can be added while a test runs. */
+export function fakeGit(remotes: Record<string, string> = {}, replies: Record<string, CliResult> = {}) {
+  const calls: Array<{ line: string; opts: Parameters<Context['git']>[1] }> = [];
+  const git: Context['git'] = async (args, opts) => {
+    const line = args.join(' ');
+    calls.push({ line, opts });
+    if (replies[line]) return replies[line];
+    const [command, sub, first = '', second = ''] = args;
+    // a clone on main at the top of its repo, with no private files and no ssh command of its own
+    if (command === 'check-ignore' || command === 'ls-files' || command === '--no-replace-objects' || command === 'branch') return ok;
+    if (command === 'rev-parse') return sub === '--show-prefix' ? ok : { ...ok, stdout: `${HEAD_COMMIT}\n` };
+    if (command === 'symbolic-ref') return { ...ok, stdout: 'main\n' };
+    if (command === 'config') return failed('', 1);
+    if (command === 'remote' && sub === 'get-url') {
+      const name = args.at(-1) ?? '';
+      return remotes[name] === undefined ? failed(`error: No such remote '${name}'`, 2) : { ...ok, stdout: `${remotes[name]}\n` };
+    }
+    if (command === 'remote' && sub === 'rename' && remotes[first] !== undefined && remotes[second] === undefined) {
+      remotes[second] = remotes[first];
+      delete remotes[first];
+      return ok;
+    }
+    if (command === 'remote' && sub === 'add' && remotes[first] === undefined) {
+      remotes[first] = second;
+      return ok;
+    }
+    if (command === 'push') return ok;
+    throw new Error(`unexpected git ${line}`);
+  };
+  /** The calls that change something. */
+  const changes = () => calls.map((c) => c.line).filter((line) => !/^(check-ignore|ls-files|--no-replace-objects log|symbolic-ref|rev-parse|config|remote get-url) /.test(line));
+  return { git, remotes, calls, changes };
+}
+
+export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string>; script?: FakeCall[]; run?: Runner };
+
+export function fakeContext(options: FakeOptions = {}) {
+  const { answers, script, run: given, ...overrides } = options;
+  const prompts = fakePrompts(answers);
+  const lines: string[] = [];
+  const runner = fakeRunner(script ?? []);
+  const run = given ?? runner;
+  const git = fakeGit();
+  const ctx: Context = {
+    root: overrides.root ?? tempRoot(),
+    os: 'darwin',
+    interactive: true,
+    git: git.git,
+    probe: () => 'v26.13.0',
+    has: () => true,
+    install: async (command) => {
+      throw new Error(`unexpected install: ${command}`);
+    },
+    ...overrides,
+    ui: prompts.ui,
+    log: (line) => void lines.push(line),
+    github: createGithub(run, {
+      originUrl: async () => {
+        const result = await ctx.git(['remote', 'get-url', 'origin']);
+        return result.code === 0 ? result.stdout.trim() : null;
+      },
+    }),
+    supabase: createSupabase({ run }),
+    vercel: createVercel({ run }),
+  };
+  return { ctx, lines, output: () => lines.join('\n'), asked: prompts.asked, runner };
+}

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CliError, redact, resolveTool, runJson, runOk, runProcess } from './run';
+import { CliError, CliTimeoutError, redact, resolveTool, runJson, runOk, runProcess, ToolMissingError } from './run';
 import { fakeRunner } from './fakes';
 
 const SECRET = 'sb_secret_VERYSECRET123';
@@ -85,8 +85,12 @@ describe('resolveTool', () => {
     expect(resolveTool('supabase').prefix[0]).toMatch(/node_modules[/\\]supabase[/\\]dist[/\\]supabase\.js$/);
   });
 
-  it('a missing package names the install command', () => {
-    expect(() => resolveTool('vercel', mkdtempSync(join(tmpdir(), 'empty-')))).toThrow(/vercel is not installed.*pnpm install/);
+  // a forker has no pnpm on PATH after setup, so the command named is the npm one
+  it('a missing package names the install command, as its own kind of error', () => {
+    const resolve = () => resolveTool('vercel', mkdtempSync(join(tmpdir(), 'empty-')));
+    expect(resolve).toThrow(/vercel is not installed.*npm run setup/);
+    expect(resolve).toThrow(ToolMissingError);
+    expect(resolve).toThrow(CliError);
   });
 });
 
@@ -105,6 +109,60 @@ describe('runProcess', () => {
   it('a child that never reads its stdin does not crash the caller', async () => {
     const result = await node('process.exit(3)', { input: 'x'.repeat(200_000) });
     expect(result.code).toBe(3);
+  });
+});
+
+describe('runProcess with timeoutMs', () => {
+  const HANG = 'setInterval(() => {}, 1000)';
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const gone = async (pid: number) => {
+    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50));
+    return !alive(pid);
+  };
+  const pidFile = () => join(mkdtempSync(join(tmpdir(), 'pid-')), 'pid');
+  const writePid = (file: string, pid: string) => `require('fs').writeFileSync(${JSON.stringify(file)}, String(${pid}));`;
+
+  it('kills a child that does not finish, and says it timed out', async () => {
+    const file = pidFile();
+    const error = await node(`${writePid(file, 'process.pid')} ${HANG}`, { timeoutMs: 1500 }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CliTimeoutError);
+    expect(error).toBeInstanceOf(CliError);
+    expect(String(error)).toMatch(/timed out after 1\.5 s/);
+    expect(await gone(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 15_000);
+
+  it('redacts the timeout error like any other', async () => {
+    const error = await runProcess(process.execPath, ['-e', HANG], { timeoutMs: 200, secrets: [SECRET] }, `tool ${SECRET}`).catch((e: unknown) => e);
+    expect(String(error)).toContain('tool ***');
+    expect(String(error)).not.toContain(SECRET);
+  });
+
+  // the supabase package's launcher is exactly this: a node parent that starts the real binary on its own pipes
+  it.skipIf(process.platform === 'win32')('does not wait for a grandchild holding the pipes, and the launcher passes the signal on', async () => {
+    const file = pidFile();
+    const launcher = `const child = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(HANG)}], { stdio: 'inherit' }); ${writePid(file, 'child.pid')}
+      process.on('SIGTERM', () => { child.kill('SIGTERM'); process.exit(1); });`;
+    const started = Date.now();
+    await expect(node(launcher, { timeoutMs: 1500 })).rejects.toThrow(CliTimeoutError);
+    expect(Date.now() - started).toBeLessThan(8000);
+    expect(await gone(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 15_000);
+
+  it.skipIf(process.platform === 'win32')('forces out a child that ignores the first signal', async () => {
+    const file = pidFile();
+    await expect(node(`process.on('SIGTERM', () => {}); ${writePid(file, 'process.pid')} ${HANG}`, { timeoutMs: 1500 })).rejects.toThrow(CliTimeoutError);
+    expect(await gone(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 15_000);
+
+  it('leaves a child that finishes in time alone', async () => {
+    expect(await node('console.log(1)', { timeoutMs: 10_000 })).toMatchObject({ stdout: '1\n', code: 0 });
   });
 });
 

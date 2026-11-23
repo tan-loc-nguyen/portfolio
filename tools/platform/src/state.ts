@@ -1,6 +1,7 @@
 // .portfolio/state.json: which projects this clone is set up against. Non-secret ids only.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { portfolioCommand } from './commands';
 
 export type StepId = 'tools' | 'github' | 'accounts' | 'login' | 'supabase' | 'vercel' | 'provider' | 'secrets' | 'data' | 'release' | 'deploy';
 
@@ -19,7 +20,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export function readState(root: string): State {
   const file = stateFile(root);
   if (!existsSync(file)) return { steps: {} };
-  const invalid = () => new Error(`${file} is not valid: fix it, or delete it and run \`pnpm portfolio\` again (it finds your existing projects)`);
+  const invalid = () => new Error(`${file} is not valid: fix it, or delete it and run \`${portfolioCommand()}\` again (it finds your existing projects)`);
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(file, 'utf8'));

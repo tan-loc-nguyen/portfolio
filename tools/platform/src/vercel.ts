@@ -1,5 +1,5 @@
 // The Vercel side: the CLI for changes, and `vercel api` (the same login) for reads, whose JSON is the documented REST shape.
-import { runCli, runJson, runOk, type Runner } from './run';
+import { LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, type Runner } from './run';
 
 export type VercelProject = { projectId: string; orgId: string; name: string };
 export type DeployHook = { id: string; name: string; ref: string; url: string };
@@ -95,7 +95,11 @@ export function createVercel(deps: { run?: Runner } = {}) {
 
     /** True when the CLI is logged in. */
     async loggedIn(): Promise<boolean> {
-      return (await run('vercel', ['whoami'])).code === 0;
+      return (await run('vercel', ['whoami'], { timeoutMs: LOGIN_CHECK_TIMEOUT_MS })).code === 0;
+    },
+
+    async login(): Promise<void> {
+      await runOk(run, 'vercel', ['login'], { interactive: true });
     },
   };
 }

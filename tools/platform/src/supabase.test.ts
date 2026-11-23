@@ -142,4 +142,11 @@ describe('supabase', () => {
     const run = fakeRunner([{ tool: 'supabase', args: ['secrets', 'list', '--remote=abc', ...json], stdout: '[{"name":"ALLOWED_ORIGINS","value":"digest"}]' }]);
     expect(await createSupabase({ run }).listFunctionSecretNames('abc')).toEqual(['ALLOWED_ORIGINS']);
   });
+
+  // a logged-out CLI that waits for a login of its own must not hang the wizard
+  it('the login check gives up after 30 s', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'list', '--output-format', 'json'] }]);
+    await createSupabase({ run }).loggedIn();
+    expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
+  });
 });

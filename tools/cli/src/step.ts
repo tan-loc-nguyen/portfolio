@@ -1,0 +1,66 @@
+// What a wizard step is, and what it is given. A new step is one Step object added to the list in steps/index.ts.
+import type { Github } from '@portfolio/platform-tools/github';
+import type { CliResult } from '@portfolio/platform-tools/run';
+import type { StepId } from '@portfolio/platform-tools/state';
+import type { Supabase } from '@portfolio/platform-tools/supabase';
+import type { Vercel } from '@portfolio/platform-tools/vercel';
+import type { Probe } from './steps/tools';
+
+export type StepStatus = 'done' | 'todo' | 'partial';
+export type Flags = Record<string, string | boolean | undefined>;
+
+export type Step = {
+  id: StepId;
+  title: string;
+  /** The step's own flags; --yes always exists. */
+  options?: Record<string, { type: 'string' | 'boolean' }>;
+  /** What is true now: the state file alone can be stale. */
+  detect(ctx: Context): Promise<StepStatus>;
+  /** Resolves only when the step really succeeded, because that records it as done; otherwise it throws. */
+  run(ctx: Context, flags: Flags): Promise<void>;
+};
+
+/** Each prompt throws CancelledError on Ctrl-C or Esc. */
+export type Prompts = {
+  confirm(message: string, initial: boolean): Promise<boolean>;
+  select<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T>;
+  /** An empty answer is `fallback`. */
+  text(message: string, fallback: string): Promise<string>;
+};
+
+export type Context = {
+  root: string;
+  os: NodeJS.Platform;
+  /** False for `portfolio <step>`: nothing may wait for an answer. */
+  interactive: boolean;
+  ui: Prompts;
+  log(line: string): void;
+  github: Github;
+  supabase: Supabase;
+  vercel: Vercel;
+  /** git in the clone; `interactive` gives it the terminal, and then nothing is captured. */
+  git(args: string[], opts?: { interactive?: boolean; env?: Record<string, string> }): Promise<CliResult>;
+  probe: Probe;
+  /** True when a program of this name is on PATH. */
+  has(command: string): boolean;
+  /** Runs an install command and returns its exit code. */
+  install(command: string): Promise<number>;
+};
+
+/** The command line is wrong or incomplete (exit 2). */
+export class UsageError extends Error {}
+export class MissingFlagError extends UsageError {
+  constructor(flag: string, why: string) {
+    super(`missing ${flag}: ${why}`);
+  }
+}
+/** The step did not finish; the message says what is left (exit 1). */
+export class IncompleteError extends Error {}
+export class CancelledError extends Error {}
+
+/** --yes, or the user's answer. Without a terminal and without --yes it stops, naming the flag. */
+export async function confirmed(ctx: Context, flags: Flags, question: string, initial: boolean): Promise<boolean> {
+  if (flags['yes'] === true) return true;
+  if (!ctx.interactive) throw new MissingFlagError('--yes', `needed to confirm "${question}"`);
+  return ctx.ui.confirm(question, initial);
+}

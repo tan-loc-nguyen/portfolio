@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./commands": "./src/commands.ts",
     "./state": "./src/state.ts",
     "./run": "./src/run.ts",
     "./github": "./src/github.ts",

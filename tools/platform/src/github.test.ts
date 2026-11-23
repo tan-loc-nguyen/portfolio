@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGithub } from './github';
+import { createGithub, githubSlug } from './github';
 import { fakeRunner } from './fakes';
 
 const SECRET = 'sbp_TOKEN_0123456789';
@@ -42,18 +42,70 @@ describe('github', () => {
     run.done();
   });
 
-  const view = { tool: 'gh' as const, args: ['repo', 'view', '--json', 'nameWithOwner,owner,visibility,url'] };
+  const FIELDS = 'nameWithOwner,owner,visibility,url,isEmpty,viewerCanAdminister';
+  const view = { tool: 'gh' as const, args: ['repo', 'view', REPO, '--json', FIELDS] };
+  const withOrigin = (url: string | null) => ({ originUrl: async () => url });
+  const ORIGIN = withOrigin(`https://github.com/${REPO}.git`);
 
-  it.each(['no git remotes found', 'none of the git remotes configured for this repository point to a known GitHub host', 'GraphQL: Could not resolve to a Repository with the name \'a/b\'. (repository)'])(
-    'repoView is null without a GitHub repo (%s)',
-    async (stderr) => {
-      expect(await createGithub(fakeRunner([{ ...view, stderr, code: 1 }])).repoView()).toBeNull();
-    },
-  );
+  it('repoView is null when GitHub has no such repo', async () => {
+    const stderr = "GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)";
+    expect(await createGithub(fakeRunner([{ ...view, stderr, code: 1 }]), ORIGIN).repoView()).toBeNull();
+  });
 
   it('repoView fails, and never says there is no repo, when gh itself fails', async () => {
     const run = fakeRunner([{ ...view, stderr: 'error connecting to api.github.com', code: 1 }]);
-    await expect(createGithub(run).repoView()).rejects.toThrow(/error connecting/);
+    await expect(createGithub(run, ORIGIN).repoView()).rejects.toThrow(/error connecting/);
+  });
+
+  // with no argument gh prefers a remote called upstream over origin, so the repo is always named
+  it('repoView asks about the repo origin points to', async () => {
+    const stdout = JSON.stringify({ nameWithOwner: REPO, owner: { login: 'me' }, visibility: 'PRIVATE', url: `https://github.com/${REPO}`, isEmpty: true, viewerCanAdminister: true });
+    const run = fakeRunner([{ ...view, stdout }]);
+    expect(await createGithub(run, ORIGIN).repoView()).toEqual({ nameWithOwner: REPO, owner: 'me', visibility: 'PRIVATE', url: `https://github.com/${REPO}`, empty: true, canAdminister: true });
+    run.done();
+  });
+
+  it.each([null, 'https://gitlab.com/me/site.git', '/somewhere/site.git'])('repoView asks gh nothing when origin is %s', async (url) => {
+    const run = fakeRunner([]);
+    expect(await createGithub(run, withOrigin(url)).repoView()).toBeNull();
+    run.done();
+  });
+
+  it('findRepo looks a repo up by name', async () => {
+    const run = fakeRunner([{ ...view, stderr: 'GraphQL: Could not resolve to a Repository', code: 1 }]);
+    expect(await createGithub(run).findRepo(REPO)).toBeNull();
+    run.done();
+  });
+
+  it.each([
+    'https://github.com/me/site',
+    'https://github.com/me/site.git',
+    'https://github.com/me/site/',
+    'https://x-access-token:abc@github.com/me/site.git',
+    'git@github.com:me/site.git',
+    'ssh://git@github.com/me/site.git',
+    'ssh://git@ssh.github.com:443/me/site.git',
+  ])('githubSlug reads %s', (url) => {
+    expect(githubSlug(url)).toBe('me/site');
+  });
+
+  it.each(['https://gitlab.com/me/site.git', 'https://github.com.evil.example/me/site', 'https://evil.example/github.com/me/site', 'git@evil.example:github.com/me/site', 'https://github.com/me'])('githubSlug refuses %s', (url) => {
+    expect(githubSlug(url)).toBeNull();
+  });
+
+  it('keeps the dots of a repo name', () => {
+    expect(githubSlug('git@github.com:me/me.github.io.git')).toBe('me/me.github.io');
+  });
+
+  it('loggedIn reads gh auth status, and login takes the terminal', async () => {
+    const status = { tool: 'gh' as const, args: ['auth', 'status', '--hostname', 'github.com'] };
+    const run = fakeRunner([status, { ...status, code: 1 }, { tool: 'gh', args: ['auth', 'login'] }]);
+    const github = createGithub(run);
+    expect(await github.loggedIn()).toBe(true);
+    expect(await github.loggedIn()).toBe(false);
+    expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
+    await github.login();
+    expect(run.calls[2]?.opts?.interactive).toBe(true);
   });
 
   it('createRepo refuses while origin exists, before gh creates anything', async () => {
@@ -62,8 +114,9 @@ describe('github', () => {
     run.done();
   });
 
-  it('createRepo creates from this clone and pushes', async () => {
-    const run = fakeRunner([{ tool: 'gh', args: ['repo', 'create', 'site', '--private', '--source', '.', '--remote', 'origin', '--push'] }]);
+  // gh --push would push the branch under its own name, and CI, Deploy and the deploy hook all expect main
+  it('createRepo creates the repo and adds origin, and pushes nothing', async () => {
+    const run = fakeRunner([{ tool: 'gh', args: ['repo', 'create', 'site', '--private', '--source', '.', '--remote', 'origin'] }]);
     await createGithub(run, { originUrl: async () => null }).createRepo('site', 'private');
     run.done();
   });

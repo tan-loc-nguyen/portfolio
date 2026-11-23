@@ -100,4 +100,17 @@ describe('vercel', () => {
   it('refuses a domain that could break out of an API path', async () => {
     await expect(createVercel({ run: fakeRunner([]) }).domainsVerify(PROJECT, 'a.com/../x?y')).rejects.toThrow(/not a domain/);
   });
+
+  it('login takes the terminal', async () => {
+    const run = fakeRunner([{ tool: 'vercel', args: ['login'] }]);
+    await createVercel({ run }).login();
+    expect(run.calls[0]?.opts?.interactive).toBe(true);
+  });
+
+  // a logged-out CLI that waits for a login of its own must not hang the wizard
+  it('the login check gives up after 30 s', async () => {
+    const run = fakeRunner([{ tool: 'vercel', args: ['whoami'] }]);
+    await createVercel({ run }).loggedIn();
+    expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
+  });
 });

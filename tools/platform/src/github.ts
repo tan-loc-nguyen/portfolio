@@ -1,13 +1,19 @@
 // The GitHub side, through `gh` (logged in by the user).
-import { CliError, runCli, runJson, runOk, runProcess, workspaceRoot, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, runProcess, workspaceRoot, type Runner } from './run';
 
 export type CiState = 'success' | 'failure' | 'running' | 'none';
 export type Visibility = 'private' | 'public';
-export type Repo = { nameWithOwner: string; owner: string; visibility: string; url: string };
+export type Repo = { nameWithOwner: string; owner: string; visibility: string; url: string; empty: boolean; canAdminister: boolean };
 
 type Deps = { sleep?: (ms: number) => Promise<void>; originUrl?: () => Promise<string | null> };
 
-const NO_REPO = /no git remotes found|none of the git remotes|could not resolve to a repository/i;
+const NO_REPO = /could not resolve to a repository/i;
+const REPO_FIELDS = 'nameWithOwner,owner,visibility,url,isEmpty,viewerCanAdminister';
+// the host has to be github.com itself, after an optional scheme and user
+const GITHUB_URL = /^(?:(?:https?|ssh):\/\/(?:[^@/]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?\/|(?:[^@/:]+@)?github\.com:\/?)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+
+/** `owner/name` for a github.com remote URL, else null. */
+export const githubSlug = (url: string): string | null => GITHUB_URL.exec(url.trim())?.[1] ?? null;
 
 async function gitOriginUrl(): Promise<string | null> {
   const result = await runProcess('git', ['remote', 'get-url', 'origin'], { cwd: workspaceRoot() }, 'git');
@@ -27,30 +33,50 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
     await runOk(run, 'gh', [kind, 'set', name, '--env', env, '--repo', repo], { input: value, secrets: kind === 'secret' ? [value] : [] });
   };
 
+  const originUrl = deps.originUrl ?? gitOriginUrl;
+
+  /** The named repo, or null when GitHub has none you can see. Any other failure throws. */
+  const findRepo = async (slug: string): Promise<Repo | null> => {
+    const result = await run('gh', ['repo', 'view', slug, '--json', REPO_FIELDS]);
+    if (result.code !== 0) {
+      if (NO_REPO.test(result.stderr)) return null;
+      throw new CliError(`gh repo view failed (exit ${result.code}): ${result.stderr.trim().slice(-2000)}`);
+    }
+    const repo = JSON.parse(result.stdout) as { nameWithOwner: string; owner: { login: string }; visibility: string; url: string; isEmpty: boolean; viewerCanAdminister: boolean };
+    return { nameWithOwner: repo.nameWithOwner, owner: repo.owner.login, visibility: repo.visibility, url: repo.url, empty: repo.isEmpty, canAdminister: repo.viewerCanAdminister };
+  };
+
   return {
     async currentUser(): Promise<string> {
       return (await runOk(run, 'gh', ['api', 'user', '--jq', '.login'])).stdout.trim();
     },
 
-    /** The repo `origin` points to, or null when there is none on GitHub. Any other failure throws. */
-    async repoView(): Promise<Repo | null> {
-      const args = ['repo', 'view', '--json', 'nameWithOwner,owner,visibility,url'];
-      const result = await run('gh', args);
-      if (result.code !== 0) {
-        if (NO_REPO.test(result.stderr)) return null;
-        throw new CliError(`gh repo view failed (exit ${result.code}): ${result.stderr.trim().slice(-2000)}`);
-      }
-      const repo = JSON.parse(result.stdout) as { nameWithOwner: string; owner: { login: string }; visibility: string; url: string };
-      return { nameWithOwner: repo.nameWithOwner, owner: repo.owner.login, visibility: repo.visibility, url: repo.url };
+    /** True when gh is logged in to github.com. */
+    async loggedIn(): Promise<boolean> {
+      return (await run('gh', ['auth', 'status', '--hostname', 'github.com'], { timeoutMs: LOGIN_CHECK_TIMEOUT_MS })).code === 0;
     },
 
-    /** Creates the repo from this clone and pushes the current branch. */
+    async login(): Promise<void> {
+      await runOk(run, 'gh', ['auth', 'login'], { interactive: true });
+    },
+
+    findRepo,
+
+    /** The repo `origin` points to, or null when there is none on GitHub. */
+    async repoView(): Promise<Repo | null> {
+      // always named: with no argument gh prefers a remote called upstream over origin
+      const url = await originUrl();
+      const slug = url === null ? null : githubSlug(url);
+      return slug === null ? null : findRepo(slug);
+    },
+
+    /** Creates the repo for this clone and adds it as origin. It pushes nothing: gh would push the branch under its own name. */
     async createRepo(name: string, visibility: Visibility): Promise<void> {
-      // gh creates the repo before it adds the remote: with an origin in place that leaves an empty repo and no push
-      if ((await (deps.originUrl ?? gitOriginUrl)()) !== null) {
+      // gh creates the repo before it adds the remote: with an origin in place that leaves a repo no remote points to
+      if ((await originUrl()) !== null) {
         throw new Error('this clone already has a remote called origin: keep it under another name with `git remote rename origin upstream`, then run this again');
       }
-      await runOk(run, 'gh', ['repo', 'create', name, `--${visibility}`, '--source', '.', '--remote', 'origin', '--push']);
+      await runOk(run, 'gh', ['repo', 'create', name, `--${visibility}`, '--source', '.', '--remote', 'origin']);
     },
 
     async ensureEnvironment(repo: string, env: 'production'): Promise<void> {

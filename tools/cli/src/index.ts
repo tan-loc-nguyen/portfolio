@@ -1,4 +1,13 @@
-// `pnpm portfolio`: for now the tool check only; the wizard and the menu are not built yet.
-import { checkTools, describeTool, probeVersion } from './steps/tools';
+// The entry of `npm run portfolio` (`pnpm portfolio`).
+import { main } from './cli';
+import { createContext } from './context';
+import { PLANNED, STEPS } from './steps';
 
-console.log(['Tool check:', ...checkTools(process.platform, probeVersion).map(describeTool), '', 'The guided setup wizard is not built yet: it arrives next. Nothing was installed or changed.'].join('\n'));
+process.exitCode = await main(process.argv.slice(2), {
+  steps: STEPS,
+  planned: PLANNED,
+  tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  log: (line) => console.log(line),
+  error: (line) => console.error(line),
+  context: createContext,
+});

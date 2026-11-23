@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { SETUP_COMMAND } from './commands';
 
 export type CliTool = 'gh' | 'supabase' | 'vercel';
 
@@ -16,7 +17,13 @@ export type RunOptions = {
   env?: Record<string, string>;
   /** The child takes the terminal (logins): nothing is captured, so only for commands that handle no secret of ours. */
   interactive?: boolean;
+  /** After this long the child is killed and the call fails with CliTimeoutError. */
+  timeoutMs?: number;
 };
+
+/** For a login check: a logged-out CLI may sit waiting for a login of its own. */
+export const LOGIN_CHECK_TIMEOUT_MS = 30_000;
+const KILL_GRACE_MS = 2000;
 
 export type CliResult = { stdout: string; stderr: string; code: number };
 export type Runner = (tool: CliTool, args: string[], opts?: RunOptions) => Promise<CliResult>;
@@ -24,6 +31,11 @@ export type Runner = (tool: CliTool, args: string[], opts?: RunOptions) => Promi
 export class CliError extends Error {
   override readonly name = 'CliError';
 }
+
+export class CliTimeoutError extends CliError {}
+
+/** A project CLI that is not in node_modules. */
+export class ToolMissingError extends CliError {}
 
 export function redact(text: string, secrets: readonly string[]): string {
   // a CLI or an API may echo a value trimmed, or escaped inside JSON
@@ -51,7 +63,7 @@ export function resolveTool(tool: CliTool, root: string = workspaceRoot()): { co
   if (tool === 'gh') return { command: 'gh', prefix: [] };
   const dir = join(root, 'node_modules', tool);
   const manifest = join(dir, 'package.json');
-  if (!existsSync(manifest)) throw new CliError(`${tool} is not installed in ${root}: run \`pnpm install\``);
+  if (!existsSync(manifest)) throw new ToolMissingError(`${tool} is not installed in ${root}: run \`${SETUP_COMMAND}\``);
   const { bin } = JSON.parse(readFileSync(manifest, 'utf8')) as { bin: string | Record<string, string> };
   const script = typeof bin === 'string' ? bin : bin[tool];
   if (script === undefined) throw new CliError(`the ${tool} package has no ${tool} entry point`);
@@ -61,7 +73,9 @@ export function resolveTool(tool: CliTool, root: string = workspaceRoot()): { co
 export function runProcess(command: string, args: string[], opts: RunOptions = {}, label = command): Promise<CliResult> {
   const secrets = secretsOf(opts);
   return new Promise((resolvePromise, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const fail = (error: unknown) => {
+      clearTimeout(timer);
       const code = (error as { code?: string }).code;
       const why = code === 'ENOENT' ? 'not found (is it installed?)' : error instanceof Error ? error.message : String(error);
       reject(new CliError(redact(`could not run ${label}: ${why}`, secrets)));
@@ -81,7 +95,22 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
     // a child that exits without reading its input closes the pipe: that is its exit code's business, not a crash
     child.stdin?.on('error', () => {});
     child.stdin?.end(opts.input ?? '');
+    const { timeoutMs } = opts;
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        // SIGTERM first: the project CLIs' launcher passes it on to the real binary, which SIGKILL would orphan
+        child.kill();
+        const force = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+        force.unref();
+        child.on('exit', () => clearTimeout(force));
+        // a grandchild can hold the pipes open, so neither the result nor this process waits for them
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        reject(new CliTimeoutError(redact(`${label} timed out after ${timeoutMs / 1000} s`, secrets)));
+      }, timeoutMs);
+    }
     child.on('close', (code) => {
+      clearTimeout(timer);
       const text = (chunks: Buffer[]) => redact(Buffer.concat(chunks).toString('utf8'), secrets);
       resolvePromise({ stdout: text(out), stderr: text(err), code: code ?? 1 });
     });

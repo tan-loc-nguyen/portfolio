@@ -11,6 +11,7 @@ export const TOOLING_ONLY = [
   'API_URL', 'SERVICE_ROLE_KEY', // `supabase status --env` output
   'ANTHROPIC_BASE_URL', // only tests set it
   'ANTHROPIC_CUSTOM_HEADERS', // the Anthropic SDK's own: the evals delete it
+  'GIT_SSH_COMMAND', 'GIT_SSH', // git's own: `pnpm portfolio` keeps the user's ssh command when it pushes
 ] as const;
 
 /** Replaced names: [name, what to use instead]. */

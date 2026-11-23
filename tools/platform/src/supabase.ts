@@ -1,5 +1,5 @@
 // The Supabase side: the CLI (logged in by the user), plus the Management API for what the CLI only takes in argv or a file.
-import { redact, runCli, runJson, runOk, type Runner } from './run';
+import { LOGIN_CHECK_TIMEOUT_MS, redact, runCli, runJson, runOk, type Runner } from './run';
 
 const JSON_OUT = ['--output-format', 'json'];
 const API = 'https://api.supabase.com/v1';
@@ -139,7 +139,7 @@ export function createSupabase(deps: Deps = {}) {
 
     /** True when the CLI is logged in. */
     async loggedIn(): Promise<boolean> {
-      return (await run('supabase', ['projects', 'list', ...JSON_OUT])).code === 0;
+      return (await run('supabase', ['projects', 'list', ...JSON_OUT], { timeoutMs: LOGIN_CHECK_TIMEOUT_MS })).code === 0;
     },
 
     async login(): Promise<void> {

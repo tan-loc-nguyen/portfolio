@@ -3,10 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "pnpm portfolio: the setup wizard and menu for a fork. So far only the tool check.",
+  "description": "pnpm portfolio: the setup wizard and menu for a fork.",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@portfolio/platform-tools": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.6"
