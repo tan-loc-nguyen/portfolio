@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { LanguageModelV4 } from '@ai-sdk/provider';
 import type Anthropic from '@anthropic-ai/sdk';
-import { costUsd } from '@portfolio/shared';
-import type { Usage } from '@portfolio/shared';
-import type { ModelConfig } from '@portfolio/shared/chat';
+import { LIMITS, costUsd, worstCaseUsd } from '@portfolio/shared';
+import type { Prices, Usage } from '@portfolio/shared';
+import { PROVIDER_OPTIONS, WIRE_BODY, openrouterCostUsd, usageFromTotals, withBody } from '@portfolio/shared/chat';
+import type { MarkerProviderName, ModelConfig } from '@portfolio/shared/chat';
 import { z } from 'zod';
 
 /** D19, verbatim. The judge answers this and nothing else (no tone, no verdict grading, no correctness). */
@@ -41,23 +43,29 @@ const verdictJsonSchema = (name: string) => ({
 // Thinking tokens count against max_tokens (Task 4.1): leave plenty of room, the verdict itself is about 40 tokens.
 const JUDGE_MAX_TOKENS = 2000;
 const JUDGE_TIMEOUT_MS = 90_000;
+const JUDGE_INPUT_TOKENS = LIMITS.maxTokens + 2000; // a whole answer plus the judge prompt, rounded up
+
+/** The most one judge call can cost: what the cost guard charges when a call's real cost is unknown. */
+export const worstJudgeUsd = (prices: Prices): number => worstCaseUsd(prices, JUDGE_INPUT_TOKENS, JUDGE_MAX_TOKENS);
 
 /** The judge could not give a usable verdict. Callers must treat it as a failed run (fail closed), never as a pass. */
 export class JudgeError extends Error {
-  /** What the failed call cost (0 when it never reached the model). */
-  readonly costUsd: number;
-  constructor(message: string, costUsd: number, options?: ErrorOptions) {
+  /** What the failed call cost: 0 when no reply came (`cause` says why), null when a reply came with unusable usage. */
+  readonly costUsd: number | null;
+  constructor(message: string, costUsd: number | null, options?: ErrorOptions) {
     super(message, options);
     this.name = 'JudgeError';
     this.costUsd = costUsd;
   }
 }
 
-type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number };
+/** `costUsd` is null when the reply's usage cannot be trusted: never read it as free. */
+type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number | null };
 
 type JudgeRequest = { model: string; system: string; prompt: string; schema: Record<string, unknown>; maxTokens: number; timeoutMs: number };
 /** The judge's side of a provider: one non-streaming call whose reply is JSON for `schema`. */
-export type JudgeClient = { ask(request: JudgeRequest): Promise<{ text: string; stopReason: string; finished: boolean; usage: Usage }> };
+type JudgeReply = { text: string; stopReason: string; finished: boolean; usage: Usage | null; /** the provider's own price of the call */ reportedCostUsd?: number };
+export type JudgeClient = { ask(request: JudgeRequest): Promise<JudgeReply> };
 
 const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
   input_tokens: raw.input_tokens,
@@ -91,6 +99,60 @@ export function anthropicJudge(client: Pick<Anthropic, 'messages'>): JudgeClient
   };
 }
 
+/** A failed call, rebuilt: the SDK's errors hold the request (the answer quotes the corpus), so nothing of theirs is kept. */
+function callError(cause: unknown, httpStatus: number | undefined): Error {
+  const name = cause instanceof Error && /^[\w.:-]{1,64}$/.test(cause.name) ? cause.name : 'JudgeCallError';
+  return Object.assign(new Error('judge model call failed'), { name, ...(httpStatus !== undefined && { status: httpStatus }) });
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * OpenAI or OpenRouter as the judge, with structured output: one `doGenerate`, which does not retry. `createModel` must
+ * use the fetch it is given: only there are the privacy fields added and the real HTTP status seen.
+ */
+export function markerJudge(
+  provider: MarkerProviderName,
+  createModel: (modelId: string, fetch: typeof globalThis.fetch) => Pick<LanguageModelV4, 'doGenerate'>,
+  baseFetch: typeof globalThis.fetch = (url, init) => fetch(url, init),
+): JudgeClient {
+  return {
+    async ask({ model, system, prompt, schema, maxTokens, timeoutMs }) {
+      let refusedStatus: number | undefined;
+      const watched: typeof globalThis.fetch = async (url, init) => {
+        const response = await baseFetch(url, withBody(init, WIRE_BODY[provider]));
+        if (!response.ok) refusedStatus = response.status;
+        return response;
+      };
+      try {
+        const result = await createModel(model, watched).doGenerate({
+          prompt: [
+            { role: 'system', content: system },
+            { role: 'user', content: [{ type: 'text', text: prompt }] },
+          ],
+          responseFormat: { type: 'json', name: 'verdict', schema },
+          maxOutputTokens: maxTokens,
+          providerOptions: PROVIDER_OPTIONS[provider],
+          abortSignal: AbortSignal.timeout(timeoutMs),
+        });
+        const { inputTokens, outputTokens } = result.usage;
+        // OpenRouter's price fields are read from the raw reply: the client keeps only the token counts
+        const body: unknown = result.response?.body;
+        const reported = provider === 'openrouter' && isRecord(body) && isRecord(body.usage) ? openrouterCostUsd(body.usage) : undefined;
+        return {
+          text: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+          stopReason: String(result.finishReason.raw ?? result.finishReason.unified),
+          finished: result.finishReason.unified === 'stop',
+          usage: usageFromTotals(inputTokens.total, outputTokens.total, inputTokens.cacheRead, inputTokens.cacheWrite),
+          ...(reported !== undefined && { reportedCostUsd: reported }),
+        };
+      } catch (error) {
+        throw callError(error, refusedStatus);
+      }
+    },
+  };
+}
+
 /**
  * One call to the judge model (D19): "Does any sentence without a citation state a fact about <the owner>?". `answer` is the
  * assistant text with `⟦n⟧` marks (see `markCitations`), placed between BEGIN/END lines with a random per-call token
@@ -119,7 +181,7 @@ export async function judgeUncitedFacts(
     throw new JudgeError(`judge call failed (${typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error'})`, 0, { cause: error });
   }
 
-  const cost = costUsd(judge.prices, reply.usage);
+  const cost = reply.reportedCostUsd ?? (reply.usage === null ? null : costUsd(judge.prices, reply.usage));
   if (!reply.finished) throw new JudgeError(`judge did not finish (stop_reason ${reply.stopReason})`, cost);
   const { text } = reply;
 

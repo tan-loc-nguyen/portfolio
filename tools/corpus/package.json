@@ -6,6 +6,8 @@
   "exports": {
     "./active": "./src/active.ts",
     "./db": "./src/db.ts",
+    "./eval-guard": "./src/evalGuard.ts",
+    "./eval-keys": "./src/evalKeys.ts",
     "./fingerprint": "./src/fingerprint.ts",
     "./release": "./src/release.ts"
   },

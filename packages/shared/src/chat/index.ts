@@ -2,6 +2,7 @@
 // browser bundle (apps/web imports `@portfolio/shared`) never pulls them in. Runtime-neutral (Node and Deno).
 export { MODEL_CONFIG } from '../generated/model.ts';
 export type { Effort, ModelConfig, Provider } from '../model.ts';
+export { PROVIDERS } from '../model.ts';
 export { CHAT_CONFIG } from './config.ts';
 export type { ChatConfig } from './config.ts';
 export { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './prompt.ts';
@@ -10,8 +11,10 @@ export { isDocIndex, translateStream } from './stream.ts';
 export type { StreamResult } from './stream.ts';
 export { anthropicMapper, anthropicProvider } from './providers/anthropic.ts';
 export { openaiProvider } from './providers/openai.ts';
-export { openrouterProvider } from './providers/openrouter.ts';
-export type { ModelFactory } from './providers/markerAdapter.ts';
+export { openrouterCostUsd, openrouterProvider } from './providers/openrouter.ts';
+// the eval judge calls these providers too: same privacy fields, same reading of usage
+export { PROVIDER_OPTIONS, WIRE_BODY, usageFromTotals, withBody } from './providers/markerAdapter.ts';
+export type { MarkerProviderName, ModelFactory } from './providers/markerAdapter.ts';
 export type { ChatProvider, ProviderPart, TurnInput } from './providers/types.ts';
 export { runChatTurn } from './run.ts';
 export type { RunChatTurnArgs, TurnResult } from './run.ts';

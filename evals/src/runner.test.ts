@@ -4,8 +4,11 @@ import { parseMarkdownDoc } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { EvalCase } from './cases';
+import { claudeClients, evalClients } from './clients';
+import { worstJudgeUsd } from './judge';
 import { runEvals } from './runner';
 import type { RunEvalsOptions } from './runner';
+import { PRICES, citedStream, configOf, eventStream, fakeProviders, json, judgeReply } from './testkit';
 
 const root = join(import.meta.dirname, '../..');
 const FIXTURE_DIR = join(root, 'data/example/corpus');
@@ -68,7 +71,7 @@ function fakeClient(o: FakeOpts = {}) {
 }
 
 const opts = (f: ReturnType<typeof fakeClient>, cases: EvalCase[], over: Partial<RunEvalsOptions> = {}): RunEvalsOptions => ({
-  client: f.client,
+  clients: claudeClients(f.client),
   docs,
   cases,
   model: 'claude-haiku-5-5',
@@ -528,5 +531,86 @@ describe('thrown turns and transient errors', () => {
     const bad = fakeClient({ judge: () => 'not json' });
     await runEvals(opts(bad, [c('fact-x')], { ...fast, repeats: 1 }));
     expect(bad.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+const JUDGE_WORST = worstJudgeUsd({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 });
+
+describe('citation rate (answers that should cite: every run of a mustCite case)', () => {
+  it('counts the cited answers over every run of the cases that must cite, and no other case', async () => {
+    // of the "must" runs: call 0 cites, call 1 does not cite, call 2 is cut
+    const f = fakeClient({ stream: (q, call) => (q !== 'question must' ? CITED : call === 0 ? CITED : call === 1 ? PLAIN : INCOMPLETE) });
+    const r = await runEvals(opts(f, [c('must'), c('free', { mustCite: false })]));
+    expect(r.citationRate).toEqual({ cited: 1, expected: 3 });
+  });
+
+  it('a run that was never made counts as not cited', async () => {
+    const r = await runEvals(opts(fakeClient(), Array.from({ length: 20 }, (_, i) => c(`case-${i}`)), { maxCostUsd: 0.001 }));
+    expect(r.aborted).toBe(true);
+    expect(r.citationRate.expected).toBe(60);
+    expect(r.citationRate.cited).toBeLessThan(60);
+  });
+
+  it('a cut answer does not count, even when it already carried citations', async () => {
+    const r = await runEvals(opts(fakeClient({ stream: () => INCOMPLETE }), [c('a')], { repeats: 1 }));
+    expect(r.citationRate).toEqual({ cited: 0, expected: 1 });
+  });
+});
+
+describe.each(['openai', 'openrouter'] as const)('an eval run on the marker provider %s', (provider) => {
+  const config = configOf(provider, provider);
+  const run = (fake: ReturnType<typeof fakeProviders>, over: Partial<RunEvalsOptions> = {}) =>
+    runEvals({
+      clients: evalClients({ chat: 'k', judge: 'k' }, config, fake.fetch),
+      docs,
+      cases: [c('a')],
+      model: config.chat.model,
+      prices: PRICES,
+      judge: config.judge,
+      repeats: 1,
+      contentHashOrFixture: 'example:abc',
+      today: '2026-11-17',
+      retryDelayMs: 0,
+      ...over,
+    });
+  const judged = (fake: ReturnType<typeof fakeProviders>) => JSON.stringify(fake.seen.filter((s) => s.kind === 'judge').map((s) => s.body));
+
+  it('scores the markers through the citation parts the app uses', async () => {
+    const fake = fakeProviders();
+    const r = await run(fake);
+    expect(r.citationRate).toEqual({ cited: 1, expected: 1 });
+    expect(r.results[0]!.answer).not.toContain('[[');
+    expect(judged(fake)).toContain('⟫⟦1⟧');
+    expect(r.corpusTokensMethod).toBe('estimated'); // no free token count there
+  });
+
+  it('an answer without a valid marker counts as uncited and fails', async () => {
+    // unknown slugs only (the fixtures split some markers across deltas)
+    const stream = citedStream(provider).replaceAll('erience-acme]', 'erience-nope]').replaceAll('[[profile]', '[[nobody]').replaceAll('offer_handoff', 'other_tool');
+    const fake = fakeProviders({ chat: () => eventStream(stream) });
+    const r = await run(fake);
+    expect(r.citationRate).toEqual({ cited: 0, expected: 1 });
+    expect(r.pass).toBe(false);
+    expect(r.results[0]!.failures).toContain('expected at least one citation, got none');
+    expect(judged(fake)).not.toMatch(/⟫⟦/);
+  });
+
+  it('a judge reply of unknown cost is charged at the worst case, and the report fails as cost incomplete', async () => {
+    const noUsage = { ...judgeReply(provider), usage: undefined }; // JSON leaves it out
+    const r = await run(fakeProviders({ judge: () => json(noUsage) }));
+    expect(r.results[0]!.failures).toEqual([]);
+    expect(r).toMatchObject({ pass: false, costComplete: false, unpricedCalls: 1 });
+    expect(r.costUsd).toBeGreaterThan(worstJudgeUsd(PRICES));
+  });
+});
+
+describe('a judge call that threw may have been billed', () => {
+  it('is charged at the worst case to the cost guard, once per attempt', async () => {
+    const f = fakeClient({ judge: () => Object.assign(new Error('api 529'), { status: 529 }) });
+    const r = await runEvals(opts(f, [c('a')], { repeats: 1, retryDelayMs: 0 }));
+    const turn = (47 * 0.1 + 221 * 0.5 + 6072 * 0.125) / 1_000_000;
+    expect(f.create).toHaveBeenCalledTimes(2);
+    expect(r.costUsd).toBeCloseTo(turn + 2 * JUDGE_WORST, 8);
+    expect(r.unpricedCalls).toBe(0);
   });
 });

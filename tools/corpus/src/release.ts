@@ -14,6 +14,10 @@ export type GateReport = {
   pass: boolean;
   model: string;
   judgeModel: string;
+  /** The chat provider of `model`; absent on reports stored before it was recorded, like `citationRate`. */
+  provider?: string;
+  /** `cited` of the `expected` answers (every run of a case that must cite); stored with the report. */
+  citationRate?: { cited: number; expected: number };
   contentHashOrFixture: string;
   today: string;
   corpusTokens: number;

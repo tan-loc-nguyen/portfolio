@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import { worstCaseUsd } from '@portfolio/shared';
 import { GATE_REPEATS as CORPUS_GATE_REPEATS } from '@portfolio/corpus-tools/release';
@@ -18,36 +18,49 @@ function untouchedDb(): CorpusDb {
 
 const args = { command: 'release', draftId: 'abc', model: 'claude-opus-5-5', maxCostUsd: undefined } as const;
 
+// no key of the real environment, and no network, may be reached from here
+const ANY_EVAL_KEY = /[A-Z]+_EVAL_API_KEY \(or [A-Z]+_API_KEY\)/;
+const OTHER_KEYS = { ANTHROPIC_AUTH_TOKEN: 'sk-prod-secret', SUPABASE_SERVICE_ROLE_KEY: 'sk-prod-secret' };
+
 describe('releaseCommand', () => {
-  it('refuses without ANTHROPIC_EVAL_API_KEY before any database call or hook', async () => {
+  it('refuses without a key before any database call or hook', async () => {
     const hook = vi.fn(async () => {});
-    await expect(releaseCommand({ args, target: 'local', db: untouchedDb(), hook, env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+    await expect(releaseCommand({ args, target: 'local', db: untouchedDb(), hook, env: {} })).rejects.toThrow(ANY_EVAL_KEY);
     expect(hook).not.toHaveBeenCalled();
   });
 
-  it('never accepts the production key instead', async () => {
-    await expect(
-      releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }),
-    ).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
-  });
-
-  it('does not echo key values in the refusal', async () => {
-    const error = await releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
+  it('does not echo any value in the refusal', async () => {
+    const error = await releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: OTHER_KEYS }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(ANY_EVAL_KEY);
     expect((error as Error).message).not.toContain('sk-prod-secret');
   });
 });
 
 describe('recheckCommand (pnpm corpus recheck)', () => {
-  it('refuses without ANTHROPIC_EVAL_API_KEY before any database call', async () => {
-    await expect(recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: {} })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  it('refuses without a key before any database call', async () => {
+    await expect(recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: {} })).rejects.toThrow(ANY_EVAL_KEY);
   });
 
-  it('never accepts the production key instead, and does not echo it', async () => {
-    const error = await recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: { ANTHROPIC_API_KEY: 'sk-prod-secret' } }).catch((e: Error) => e);
-    expect((error as Error).message).toMatch(/ANTHROPIC_EVAL_API_KEY/);
+  it('does not echo any value in the refusal', async () => {
+    const error = await recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: OTHER_KEYS }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(ANY_EVAL_KEY);
     expect((error as Error).message).not.toContain('sk-prod-secret');
   });
 });
+
+describe('the keys come only from the env argument (`pnpm corpus` never puts .env.local keys in process.env)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('createGate, release and recheck refuse an empty env, whatever process.env holds', async () => {
+    for (const provider of ['ANTHROPIC', 'OPENAI', 'OPENROUTER']) for (const name of [`${provider}_EVAL_API_KEY`, `${provider}_API_KEY`]) vi.stubEnv(name, 'from-process-env');
+    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: CHAT_CONFIG.model, maxCostUsd: undefined })).rejects.toThrow(ANY_EVAL_KEY);
+    await expect(releaseCommand({ args, target: 'local', db: untouchedDb(), hook: async () => {}, env: {} })).rejects.toThrow(ANY_EVAL_KEY);
+    await expect(recheckCommand({ maxCostUsd: undefined, target: 'local', db: untouchedDb(), env: {} })).rejects.toThrow(ANY_EVAL_KEY);
+  });
+});
+
+/** An eval key for every provider, whichever model.yaml names. */
+const ALL_EVAL_KEYS = { ANTHROPIC_EVAL_API_KEY: 'k-eval', OPENAI_EVAL_API_KEY: 'k-eval', OPENROUTER_EVAL_API_KEY: 'k-eval' };
 
 const SONNET = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
 const OPUS = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
@@ -115,12 +128,12 @@ describe('casesForCategories (--evals pick)', () => {
 });
 
 describe('createGate', () => {
-  it('refuses without the eval key before it loads any case', async () => {
-    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: CHAT_CONFIG.model, maxCostUsd: undefined })).rejects.toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  it('refuses without a key before it loads any case', async () => {
+    await expect(createGate({ env: {}, choice: { mode: 'all' }, model: CHAT_CONFIG.model, maxCostUsd: undefined })).rejects.toThrow(ANY_EVAL_KEY);
   });
 
   it('refuses a model without a price, so a release with it ends before any database call or hook', async () => {
-    const env = { ANTHROPIC_EVAL_API_KEY: 'k-eval' };
+    const env = ALL_EVAL_KEYS;
     await expect(createGate({ env, choice: { mode: 'all' }, model: 'unpriced-model', maxCostUsd: undefined })).rejects.toThrow(/no price for model unpriced-model/);
     const hook = vi.fn(async () => {});
     await expect(releaseCommand({ args: { ...args, model: 'unpriced-model' }, target: 'local', db: untouchedDb(), hook, env })).rejects.toThrow(/no price/);

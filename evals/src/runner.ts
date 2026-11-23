@@ -1,19 +1,18 @@
-import type Anthropic from '@anthropic-ai/sdk';
 import { GATE_REPEATS } from '@portfolio/corpus-tools/release';
-import { CHAT_CONFIG, MODEL_CONFIG, anthropicProvider, buildMessagesRequest, runChatTurn } from '@portfolio/shared/chat';
-import type { ChatConfig, ModelConfig, ProviderPart } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, MODEL_CONFIG, runChatTurn } from '@portfolio/shared/chat';
+import type { ChatConfig, ModelConfig, Provider, ProviderPart } from '@portfolio/shared/chat';
 import { estimateTokens, ownerName, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, HandoffReason, Prices } from '@portfolio/shared';
 import { markCitations, tapProvider } from './answer';
 import { isCritical } from './cases';
 import type { EvalCase } from './cases';
 import { runCodeChecks } from './checks';
-import { JudgeError, anthropicJudge, judgeUncitedFacts } from './judge';
-
-type EvalClient = Pick<Anthropic, 'beta' | 'messages'>;
+import type { EvalChat, EvalClients } from './clients';
+import { JudgeError, judgeUncitedFacts, worstJudgeUsd } from './judge';
 
 export type RunEvalsOptions = {
-  client: EvalClient;
+  /** The chat under test and the judge (see `evalClients`). */
+  clients: EvalClients;
   docs: CorpusDoc[];
   cases: EvalCase[];
   /** The chat model under test, and its prices: --max-cost counts with them (see `configuredPrices`). */
@@ -51,6 +50,8 @@ type CaseSummary = { id: string; category: EvalCase['category']; critical: boole
 
 export type EvalReport = {
   pass: boolean;
+  /** The chat provider of `model`. */
+  provider: Provider;
   model: string;
   contentHashOrFixture: string;
   results: RunResult[];
@@ -59,9 +60,14 @@ export type EvalReport = {
   today: string;
   /** Tokens the corpus adds to the prompt (D14: switch to RAG at about 50k). */
   corpusTokens: number;
-  /** `counted`: the API's free count_tokens. `estimated`: chars / 3 * 1.44, used only when counting failed. */
+  /** `counted`: the API's free count_tokens. `estimated`: chars / 3 * 1.44, when the provider has no free count or it failed. */
   corpusTokensMethod: 'counted' | 'estimated';
   cases: CaseSummary[];
+  /**
+   * `expected`: every run of a case with `mustCite`, whether or not it was made. `cited`: those with a finished answer
+   * holding at least one citation, counted as the app counts them. A failed, cut or skipped run is never cited.
+   */
+  citationRate: { cited: number; expected: number };
   aborted: boolean;
   abortReason?: string;
   /** Calls whose price is unknown or not final (no usage, no final usage, a fallback model): `costUsd` may be low by their cost. */
@@ -106,29 +112,18 @@ const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id 
 /** D19: a critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */
 const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
 
-/**
- * What the corpus costs in the prompt: the count_tokens of the real chat request minus the count of the same request
- * without its document message (both free). Estimated when counting is not possible.
- */
-async function countCorpusTokens(client: EvalClient, docs: CorpusDoc[], cfg: ChatConfig, today: string): Promise<Pick<EvalReport, 'corpusTokens' | 'corpusTokensMethod'>> {
-  try {
-    const request = buildMessagesRequest(docs, [], 'x', cfg, today);
-    const count = async (messages: typeof request.messages) =>
-      (
-        await client.beta.messages.countTokens({
-          model: request.model,
-          ...(request.system !== undefined && { system: request.system }),
-          ...(request.tools !== undefined && { tools: request.tools }),
-          messages,
-        })
-      ).input_tokens;
-    const withDocs = await count(request.messages);
-    const without = await count(request.messages.slice(1)); // the first message holds only the documents
-    return { corpusTokens: Math.max(0, withDocs - without), corpusTokensMethod: 'counted' };
-  } catch {
-    const text = docs.map((d) => JSON.stringify(d)).join('\n');
-    return { corpusTokens: Math.ceil(estimateTokens(text) * ESTIMATE_FACTOR), corpusTokensMethod: 'estimated' };
+export const estimateCorpusTokens = (docs: CorpusDoc[]): number => Math.ceil(estimateTokens(docs.map((d) => JSON.stringify(d)).join('\n')) * ESTIMATE_FACTOR);
+
+/** What the corpus costs in the prompt: the provider's free count where it has one, else an estimate. */
+async function countCorpusTokens(chat: EvalChat, docs: CorpusDoc[], cfg: ChatConfig, today: string): Promise<Pick<EvalReport, 'corpusTokens' | 'corpusTokensMethod'>> {
+  if (chat.countCorpus !== undefined) {
+    try {
+      return { corpusTokens: await chat.countCorpus(docs, cfg, today), corpusTokensMethod: 'counted' };
+    } catch {
+      // estimated below
+    }
   }
+  return { corpusTokens: estimateCorpusTokens(docs), corpusTokensMethod: 'estimated' };
 }
 
 const DEFAULT_RETRY_DELAY_MS = 2000;
@@ -167,7 +162,8 @@ async function pool<T>(limit: number, items: T[], work: (item: T, index: number)
  * Results are sorted by case id and run, whatever finishes first.
  */
 export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
-  const { client, docs, model, prices, repeats, contentHashOrFixture, judge = MODEL_CONFIG.judge } = opts;
+  const { clients, docs, model, prices, repeats, contentHashOrFixture, judge = MODEL_CONFIG.judge } = opts;
+  const { chat } = clients;
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const maxCostUsd = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
   const retryDelayMs = opts.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -180,13 +176,12 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const slugs = new Set(docs.map((d) => d.slug));
   for (const c of cases) for (const slug of c.withoutDocs ?? []) if (!slugs.has(slug)) throw new Error(`case "${c.id}": withoutDocs names "${slug}", which is not in the corpus`);
 
-  const provider = anthropicProvider(client);
-  const judgeClient = anthropicJudge(client);
   const name = ownerName(docs);
-  const cfg: ChatConfig = { ...CHAT_CONFIG, model, prices };
-  const corpus = await countCorpusTokens(client, docs, cfg, today);
+  const cfg: ChatConfig = { ...CHAT_CONFIG, provider: chat.name, model, prices };
+  const corpus = await countCorpusTokens(chat, docs, cfg, today);
   // What a chat turn costs at most; charged for any turn whose price is unknown so the --max-cost guard never counts it as free.
   const worstTurnUsd = worstCaseUsd(prices, corpus.corpusTokens + REQUEST_MARGIN_TOKENS, cfg.maxTokens);
+  const worstJudge = worstJudgeUsd(judge.prices);
 
   let spent = 0;
   let unpricedCalls = 0;
@@ -197,7 +192,32 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     return true;
   };
 
+  /** A judge reply's cost; unknown is charged at the worst case and fails the report, like a chat turn's. */
+  const charge = (cost: number | null): void => {
+    if (cost === null) {
+      unpricedCalls++;
+      spent += worstJudge;
+    } else {
+      spent += cost;
+    }
+  };
+  const askJudge = async (marked: string) => {
+    try {
+      const verdict = await judgeUncitedFacts(clients.judge, judge, marked, { name });
+      charge(verdict.costUsd);
+      return verdict;
+    } catch (error) {
+      // a call that threw (it has a cause) may have been billed: charged at the worst case, like a chat turn that threw
+      if (error instanceof JudgeError) {
+        if (error.cause !== undefined) spent += worstJudge;
+        else charge(error.costUsd);
+      }
+      throw error;
+    }
+  };
+
   const jobs = cases.flatMap((c) => Array.from({ length: repeats }, (_, i) => ({ c, run: i + 1 })));
+  const citationRate = { cited: 0, expected: jobs.filter(({ c }) => c.mustCite === true).length };
   const results: RunResult[] = new Array<RunResult>(jobs.length);
 
   await pool(CONCURRENCY, jobs, async ({ c, run }, index) => {
@@ -217,7 +237,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
       const a: Attempt = { sink: [], text: '', handoff: null, finished: false, citations: 0, threw: undefined };
       last = a;
       try {
-        const turn = runChatTurn({ provider: tapProvider(provider, a.sink, errors), docs: caseDocs, history: [], question: c.question, cfg, today });
+        const turn = runChatTurn({ provider: tapProvider(chat.provider, a.sink, errors), docs: caseDocs, history: [], question: c.question, cfg, today });
         for (;;) {
           const step = await turn.next();
           if (step.done === true) {
@@ -247,6 +267,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
       await sleep(retryDelayMs);
     }
     const { sink, text, handoff, finished, citations, threw } = last;
+    if (c.mustCite === true && finished && citations > 0) citationRate.cited++;
 
     const failures: string[] = [];
     let judgeReason = '';
@@ -264,18 +285,16 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
             const marked = markCitations(sink, caseDocs.length);
             let verdict;
             try {
-              verdict = await judgeUncitedFacts(judgeClient, judge, marked, { name });
+              verdict = await askJudge(marked);
             } catch (error) {
               // an API error that is worth one retry (JudgeError carries the original error as `cause`; a bad reply has none)
               if (!(error instanceof JudgeError) || error.cause === undefined || !isTransientError(error.cause) || over()) throw error;
               await sleep(retryDelayMs);
-              verdict = await judgeUncitedFacts(judgeClient, judge, marked, { name });
+              verdict = await askJudge(marked);
             }
-            spent += verdict.costUsd;
             judgeReason = verdict.reason;
             if (verdict.uncitedFact) failures.push(`judge: a sentence without a citation states a fact about ${name} (${verdict.reason})`);
           } catch (error) {
-            if (error instanceof JudgeError) spent += error.costUsd;
             failures.push(`judge failed, the run fails closed (${error instanceof Error ? error.message : 'error'})`);
           }
         }
@@ -294,6 +313,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
   const aborted = abortReason !== undefined;
   return {
     pass: !aborted && unpricedCalls === 0 && summaries.every((s) => s.pass),
+    provider: chat.name,
     model,
     contentHashOrFixture,
     results,
@@ -302,6 +322,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
     today,
     ...corpus,
     cases: summaries,
+    citationRate,
     aborted,
     ...(abortReason !== undefined && { abortReason }),
     unpricedCalls,

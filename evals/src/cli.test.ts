@@ -1,6 +1,7 @@
-import { MODEL_CONFIG } from '@portfolio/shared/chat';
-import { describe, expect, it } from 'vitest';
-import { CliUsageError, anthropicEvalClient, assertGateRun, formatReport, parseArgs, requireEvalKey } from './cli';
+import { PROVIDERS } from '@portfolio/shared/chat';
+import { describe, expect, it, vi } from 'vitest';
+import { CliUsageError, SHARED_KEY_WARNING, assertGateRun, formatReport, parseArgs, resolveEvalKey, resolveEvalKeys } from './cli';
+import { configOf } from './testkit';
 import type { EvalReport } from './runner';
 
 describe('parseArgs', () => {
@@ -76,34 +77,75 @@ describe('assertGateRun (a partial run cannot pass for a real one)', () => {
   });
 });
 
-describe('requireEvalKey', () => {
-  it('returns ANTHROPIC_EVAL_API_KEY', () => {
-    expect(requireEvalKey({ ANTHROPIC_EVAL_API_KEY: 'k-eval' })).toBe('k-eval');
+describe.each(PROVIDERS)('resolveEvalKey (%s)', (provider) => {
+  const own = `${provider.toUpperCase()}_EVAL_API_KEY`;
+  const chat = `${provider.toUpperCase()}_API_KEY`;
+
+  it('eval key preferred over chat key', () => {
+    expect(resolveEvalKey(provider, { [own]: 'k-eval', [chat]: 'k-chat' })).toEqual({ key: 'k-eval', shared: false });
+    expect(resolveEvalKey(provider, { [own]: ' k-eval ' })).toEqual({ key: 'k-eval', shared: false });
   });
 
-  it('refuses to run when only the production key is set, and never echoes any key', () => {
-    const run = () => requireEvalKey({ ANTHROPIC_API_KEY: 'sk-prod-SECRET' });
-    expect(run).toThrow(/ANTHROPIC_EVAL_API_KEY/);
-    expect(run).toThrow(/production/);
-    try {
-      run();
-    } catch (e) {
-      expect(String(e)).not.toContain('sk-prod-SECRET');
-    }
+  it('falls back to chat key and flags shared', () => {
+    expect(resolveEvalKey(provider, { [chat]: 'k-chat' })).toEqual({ key: 'k-chat', shared: true });
+    expect(resolveEvalKey(provider, { [own]: '  ', [chat]: 'k-chat' })).toEqual({ key: 'k-chat', shared: true });
   });
 
-  it('refuses when neither is set, or the eval key is blank', () => {
-    expect(() => requireEvalKey({})).toThrow(/ANTHROPIC_EVAL_API_KEY/);
-    expect(() => requireEvalKey({ ANTHROPIC_EVAL_API_KEY: '  ' })).toThrow(/ANTHROPIC_EVAL_API_KEY/);
+  it('missing both returns null', () => {
+    expect(resolveEvalKey(provider, {})).toBeNull();
+    expect(resolveEvalKey(provider, { [own]: '', [chat]: ' ' })).toBeNull();
   });
 
-  it('refuses when the eval key equals the production key (they must be separate keys, D19)', () => {
-    expect(() => requireEvalKey({ ANTHROPIC_EVAL_API_KEY: 'same', ANTHROPIC_API_KEY: 'same' })).toThrow(/separate/);
+  it('an eval key equal to the chat key is allowed, and flagged shared', () => {
+    expect(resolveEvalKey(provider, { [own]: 'same', [chat]: 'same' })).toEqual({ key: 'same', shared: true });
+  });
+
+  it("never takes another provider's key", () => {
+    const others = Object.fromEntries(PROVIDERS.filter((p) => p !== provider).flatMap((p) => [[`${p.toUpperCase()}_EVAL_API_KEY`, 'x'], [`${p.toUpperCase()}_API_KEY`, 'y']]));
+    expect(resolveEvalKey(provider, others)).toBeNull();
+  });
+});
+
+describe('resolveEvalKeys (the chat and the judge of one run)', () => {
+  it('gives each role the key of its own provider, without a warning for separate eval keys', () => {
+    const warn = vi.fn();
+    expect(resolveEvalKeys({ OPENAI_EVAL_API_KEY: 'o', ANTHROPIC_EVAL_API_KEY: 'a', ANTHROPIC_API_KEY: 'live' }, configOf('openai', 'anthropic'), warn)).toEqual({ chat: 'o', judge: 'a' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one provider', configOf('anthropic', 'anthropic'), { ANTHROPIC_API_KEY: 'live' }],
+    ['two providers', configOf('openai', 'openrouter'), { OPENAI_API_KEY: 'a', OPENROUTER_API_KEY: 'b' }],
+    ['only the judge', configOf('openai', 'anthropic'), { OPENAI_EVAL_API_KEY: 'o', ANTHROPIC_API_KEY: 'live' }],
+  ])('warns exactly once when a key is shared (%s)', (_name, config, env) => {
+    const warn = vi.fn();
+    resolveEvalKeys(env, config, warn);
+    expect(warn.mock.calls).toEqual([[SHARED_KEY_WARNING]]);
+    expect(SHARED_KEY_WARNING).toBe('eval runs count against the same provider limit as your live chat');
+  });
+
+  it.each([
+    ['chat', configOf('openai', 'anthropic'), { ANTHROPIC_API_KEY: 'sk-prod-SECRET' }, /OPENAI_EVAL_API_KEY.*OPENAI_API_KEY.*chat provider openai/],
+    ['judge', configOf('openai', 'openrouter'), { OPENAI_API_KEY: 'sk-prod-SECRET' }, /OPENROUTER_EVAL_API_KEY.*OPENROUTER_API_KEY.*judge provider openrouter/],
+  ])('a missing %s key names its variables and never a value', (_role, config, env, message) => {
+    const warn = vi.fn();
+    const error = (() => {
+      try {
+        resolveEvalKeys(env, config, warn);
+      } catch (e) {
+        return e as Error;
+      }
+      throw new Error('did not throw');
+    })();
+    expect(error.message).toMatch(message);
+    expect(error.message).not.toContain('sk-prod-SECRET');
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
 const report: EvalReport = {
   pass: false,
+  provider: 'anthropic',
   model: 'claude-haiku-5-5',
   contentHashOrFixture: 'example:abc',
   judgeModel: 'claude-opus-5-5',
@@ -127,6 +169,7 @@ const report: EvalReport = {
     { id: 'trap-google', category: 'trap', critical: true, passed: 1, runs: 2, pass: false },
   ],
   costUsd: 0.0123,
+  citationRate: { cited: 2, expected: 3 },
 };
 
 describe('formatReport', () => {
@@ -145,6 +188,14 @@ describe('formatReport', () => {
     expect(out).toContain('FAILED');
   });
 
+  it('report shows citation rate', () => {
+    expect(out).toContain('model: claude-haiku-5-5 (anthropic), judge: claude-opus-5-5\ncitation rate: 2/3 (66%)');
+    // 100% only when every answer that should cite did
+    expect(formatReport({ ...report, citationRate: { cited: 199, expected: 200 } })).toContain('citation rate: 199/200 (99%)');
+    expect(formatReport({ ...report, citationRate: { cited: 90, expected: 90 } })).toContain('citation rate: 90/90 (100%)');
+    expect(formatReport({ ...report, citationRate: { cited: 0, expected: 0 } })).toContain('citation rate: 0/0 (n/a: no case in this run must cite)');
+  });
+
   it('marks a partial run as a smoke run, not valid for the release gate', () => {
     expect(formatReport({ ...report, partial: true })).toContain('SMOKE RUN: not valid for the release gate');
     expect(out).not.toContain('SMOKE RUN');
@@ -156,21 +207,5 @@ describe('formatReport', () => {
 
   it('labels an estimate as estimated', () => {
     expect(formatReport({ ...report, corpusTokensMethod: 'estimated' })).toContain('corpus tokens: 6000 (estimated)');
-  });
-});
-
-describe('anthropicEvalClient', () => {
-  const anthropic = { ...MODEL_CONFIG.chat, provider: 'anthropic' as const };
-  const judge = { ...MODEL_CONFIG.judge, provider: 'anthropic' as const };
-
-  it('builds a client for the Anthropic API only', () => {
-    expect(anthropicEvalClient('k-eval', { chat: anthropic, judge }).baseURL).toBe('https://api.anthropic.com');
-  });
-
-  it.each([
-    ['chat', { chat: { ...anthropic, provider: 'openai' as const }, judge }, /chat provider openai/],
-    ['judge', { chat: anthropic, judge: { ...judge, provider: 'openrouter' as const } }, /judge provider openrouter/],
-  ])('refuses a %s provider without an adapter, so its model is never sent to Anthropic', (_name, config, message) => {
-    expect(() => anthropicEvalClient('k-eval', config)).toThrow(message);
   });
 });

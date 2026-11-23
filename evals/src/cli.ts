@@ -1,10 +1,12 @@
 import { realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
-import Anthropic from '@anthropic-ai/sdk';
+import { guardEvalProcess } from '@portfolio/corpus-tools/eval-guard';
+import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';
 import { MODEL_CONFIG } from '@portfolio/shared/chat';
-import type { ModelConfig } from '@portfolio/shared/chat';
+import type { ModelConfig, Provider } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
+import { evalClients } from './clients';
 import { GATE_REPEATS, configuredPrices, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { caseDirsFor, loadSource } from './sources';
@@ -13,7 +15,8 @@ import type { SourceSpec } from './sources';
 const USAGE = `usage:
   pnpm eval --source example|personal|active|version:<id> --model <id, one that content/assistant/model.yaml prices>
             [--cases <dir>, replaces the default case directories] [--max-cost <usd, default 3>] [--repeats <n, default 3>] [--json <file>] [--only <id,id,...>] [--smoke]
-  --only and --repeats below 3 make a partial run, which is refused unless --smoke is given; a smoke run is never valid for the release gate.`;
+  --only and --repeats below 3 make a partial run, which is refused unless --smoke is given; a smoke run is never valid for the release gate.
+  Paid calls. The chat and the judge provider of content/assistant/model.yaml each need <PROVIDER>_EVAL_API_KEY, else <PROVIDER>_API_KEY.`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -96,30 +99,35 @@ export function assertGateRun(args: Args, casesRun: number, casesTotal: number):
   if (partial && !args.smoke) throw new CliUsageError('this is a partial run (--only, or --repeats below 3): pass --smoke to run it anyway; the result is never valid for the release gate');
 }
 
-/**
- * The eval key, and only the eval key (D19/D28: evals bill a separate key with its own limit, never the visitors' budget).
- * Error messages name variables, never values.
- */
-export function requireEvalKey(env: NodeJS.ProcessEnv): string {
-  const key = env['ANTHROPIC_EVAL_API_KEY']?.trim();
-  if (key === undefined || key === '') {
-    const prod = (env['ANTHROPIC_API_KEY'] ?? '') !== '' ? ' ANTHROPIC_API_KEY (the production key) is set, but it is never used for evals.' : '';
-    throw new Error(`missing environment variable: ANTHROPIC_EVAL_API_KEY.${prod}`);
-  }
-  if (key === env['ANTHROPIC_API_KEY']?.trim()) throw new Error('ANTHROPIC_EVAL_API_KEY must be a separate key from the production ANTHROPIC_API_KEY');
-  return key;
+/** `shared`: the key is also the provider's chat key, so evals count against the live chat's limit. */
+type EvalKey = { key: string; shared: boolean };
+
+export const SHARED_KEY_WARNING = 'eval runs count against the same provider limit as your live chat';
+
+/** `<PROVIDER>_EVAL_API_KEY`, else `<PROVIDER>_API_KEY` (spec 13); null when both are unset or blank. */
+export function resolveEvalKey(provider: Provider, env: NodeJS.ProcessEnv): EvalKey | null {
+  const names = PROVIDER_KEY_NAMES[provider];
+  const chat = env[names.chat]?.trim() ?? '';
+  const key = env[names.eval]?.trim() || chat;
+  return key === '' ? null : { key, shared: key === chat };
 }
 
 /**
- * The only real eval client: explicit key, no auth token and a fixed base URL, so nothing from the environment (a test base
- * URL, another key) can redirect or replace them. A model of a provider without an adapter is never sent to Anthropic.
+ * The keys of one eval run: the chat's and the judge's, each that of its own provider. Called once per run, so the shared
+ * warning is printed once. Error messages name variables, never values.
  */
-export function anthropicEvalClient(apiKey: string, config: ModelConfig = MODEL_CONFIG): Anthropic {
-  for (const role of ['chat', 'judge'] as const) {
+export function resolveEvalKeys(env: NodeJS.ProcessEnv, config: ModelConfig = MODEL_CONFIG, warn: (line: string) => void = (line) => console.warn(line)): { chat: string; judge: string } {
+  const resolve = (role: 'chat' | 'judge'): EvalKey => {
     const { provider } = config[role];
-    if (provider !== 'anthropic') throw new Error(`evals cannot run the ${role} provider ${provider} of content/assistant/model.yaml yet: only anthropic has an adapter`);
-  }
-  return new Anthropic({ apiKey, authToken: null, baseURL: 'https://api.anthropic.com' });
+    const found = resolveEvalKey(provider, env);
+    if (found !== null) return found;
+    const names = PROVIDER_KEY_NAMES[provider];
+    throw new Error(`missing environment variable: ${names.eval} (or ${names.chat}), the key for the ${role} provider ${provider} of content/assistant/model.yaml`);
+  };
+  const chat = resolve('chat');
+  const judge = resolve('judge');
+  if (chat.shared || judge.shared) warn(SHARED_KEY_WARNING);
+  return { chat: chat.key, judge: judge.key };
 }
 
 const RAG_TODO_TOKENS = 50_000; // D14: switch to retrieval at about this corpus size
@@ -143,6 +151,12 @@ export function formatReport(report: EvalReport): string {
     `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), RAG TODO at ~${RAG_TODO_TOKENS} (D14)`,
     `cost: $${report.costUsd.toFixed(4)} (chat + judge)${report.costComplete ? '' : `, cost incomplete: ${report.unpricedCalls} call(s) had unknown or non-final usage and are charged at their worst case; the report fails`}`,
   );
+  const { cited, expected } = report.citationRate;
+  out.push(
+    `model: ${report.model} (${report.provider}), judge: ${report.judgeModel}`,
+    // rounded down: 100% only when every answer that should cite did
+    `citation rate: ${cited}/${expected} (${expected === 0 ? 'n/a: no case in this run must cite' : `${Math.floor((cited * 100) / expected)}%`})`,
+  );
   if (report.partial) out.push(`SMOKE RUN: not valid for the release gate (${report.casesRun} of ${report.casesTotal} cases, ${report.repeats} run(s) each)`);
   if (report.aborted && report.abortReason !== undefined) out.push(`ABORTED: ${report.abortReason}`);
   out.push(`RESULT: ${report.pass ? 'PASSED' : 'FAILED'}`);
@@ -151,9 +165,9 @@ export function formatReport(report: EvalReport): string {
 
 async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
-  const apiKey = requireEvalKey(process.env);
+  const keys = resolveEvalKeys(process.env);
   const prices = configuredPrices(args.model);
-  const client = anthropicEvalClient(apiKey);
+  const clients = evalClients(keys);
 
   const all = loadCases(args.casesDir ?? caseDirsFor(args.source));
   let cases = all;
@@ -167,7 +181,7 @@ async function main(argv: string[]): Promise<void> {
 
   console.log(`eval: model ${args.model}, ${cases.length} case(s) x ${args.repeats} run(s), corpus ${corpus.contentHashOrFixture}, max cost $${args.maxCostUsd.toFixed(2)}`);
 
-  const report = await runEvals({ client, docs: corpus.docs, cases, model: args.model, prices, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd, casesTotal: all.length });
+  const report = await runEvals({ clients, docs: corpus.docs, cases, model: args.model, prices, repeats: args.repeats, contentHashOrFixture: corpus.contentHashOrFixture, maxCostUsd: args.maxCostUsd, casesTotal: all.length });
   console.log(formatReport(report));
   if (args.jsonFile !== undefined) {
     writeFileSync(args.jsonFile, `${JSON.stringify(report, null, 2)}\n`);
@@ -178,6 +192,7 @@ async function main(argv: string[]): Promise<void> {
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(realpathSync(entry)).href) {
+  guardEvalProcess();
   main(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = error instanceof CliUsageError ? 2 : 1;

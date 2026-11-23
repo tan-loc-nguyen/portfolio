@@ -1,22 +1,21 @@
-import type Anthropic from '@anthropic-ai/sdk';
 import { recheckActive } from '@portfolio/corpus-tools/fingerprint';
 import type { RecheckCommand } from '@portfolio/corpus-tools/fingerprint';
 import { releaseDraft } from '@portfolio/corpus-tools/release';
 import type { EvalChoice, EvalSelection, ReleaseCommand } from '@portfolio/corpus-tools/release';
-import { estimateTokens, worstCaseUsd } from '@portfolio/shared';
+import { worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, Prices } from '@portfolio/shared';
 import { CHAT_CONFIG, MODEL_CONFIG } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
-import { anthropicEvalClient, formatReport, requireEvalKey } from './cli';
-import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, casesForCategories, configuredPrices, runEvals } from './runner';
+import { formatReport, resolveEvalKeys } from './cli';
+import { evalClients } from './clients';
+import type { EvalClients } from './clients';
+import { worstJudgeUsd } from './judge';
+import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, casesForCategories, configuredPrices, estimateCorpusTokens, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { caseDirsFor } from './sources';
 
 const DEFAULT_MAX_COST_USD = 3; // the evals default (`runEvals`); Task 5.4 measures the real cost and pins it
 const CHAT_MAX_TOKENS = 4096; // LIMITS.maxTokens: the most output a chat turn may use
-const JUDGE_INPUT_TOKENS = CHAT_MAX_TOKENS + 2000; // a whole answer plus the judge prompt, rounded up
-const JUDGE_MAX_TOKENS = 2000;
-const TOKEN_ESTIMATE_FACTOR = 1.44; // the runner's estimate when count_tokens is not used
 
 type GateProjection = { turns: number; upperBoundUsd: number; mayExceedMaxCost: boolean };
 
@@ -28,22 +27,22 @@ type GateProjection = { turns: number; upperBoundUsd: number; mayExceedMaxCost: 
 export function projectGateCost(o: { prices: Prices; judgePrices?: Prices; corpusTokens: number; cases: number; maxCostUsd: number }): GateProjection {
   const turns = o.cases * GATE_REPEATS;
   const chat = worstCaseUsd(o.prices, o.corpusTokens + REQUEST_MARGIN_TOKENS, CHAT_MAX_TOKENS);
-  const judge = worstCaseUsd(o.judgePrices ?? MODEL_CONFIG.judge.prices, JUDGE_INPUT_TOKENS, JUDGE_MAX_TOKENS);
+  const judge = worstJudgeUsd(o.judgePrices ?? MODEL_CONFIG.judge.prices);
   const upperBoundUsd = turns * (chat + judge);
   return { turns, upperBoundUsd, mayExceedMaxCost: upperBoundUsd > o.maxCostUsd };
 }
 
 /** The full D19 gate run (same cases, repeats and cost projection) that `release` and `recheck` both use. */
-function gateRunner(o: { client: Anthropic; cases: ReturnType<typeof loadCases>; casesTotal?: number; model: string; prices: Prices; maxCostUsd: number }) {
+function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCases>; casesTotal?: number; model: string; prices: Prices; maxCostUsd: number }) {
   return (docs: CorpusDoc[], contentHash: string) => {
-    const corpusTokens = Math.ceil(estimateTokens(docs.map((d) => JSON.stringify(d)).join('\n')) * TOKEN_ESTIMATE_FACTOR);
+    const corpusTokens = estimateCorpusTokens(docs);
     const projection = projectGateCost({ prices: o.prices, corpusTokens, cases: o.cases.length, maxCostUsd: o.maxCostUsd });
     console.log(
       `corpus about ${corpusTokens} tokens (estimate); projection (upper bound): ${projection.turns} chat turns plus judge calls, at most $${projection.upperBoundUsd.toFixed(2)}` +
         (projection.mayExceedMaxCost ? '; that is above the max cost, so the run may abort (raise it with --max-cost <usd>)' : ''),
     );
     return runEvals({
-      client: o.client,
+      clients: o.clients,
       docs,
       cases: o.cases,
       model: o.model,
@@ -72,20 +71,20 @@ type Gate = {
 };
 
 /**
- * The eval gate of `release` and `publish`: the cases of the chosen mode, run D19 style. The eval key is checked first,
+ * The eval gate of `release` and `publish`: the cases of the chosen mode, run D19 style. The keys are checked first,
  * so a missing key or a model without a price refuses before anything is read or written.
  */
 export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_COST_USD }: GateOptions): Promise<Gate> {
-  const apiKey = requireEvalKey(env);
+  const keys = resolveEvalKeys(env);
   const prices = configuredPrices(model);
-  const client = anthropicEvalClient(apiKey);
+  const clients = evalClients(keys);
   const all = loadCases(caseDirsFor({ kind: 'active' }, { ownOptional: choice.mode === 'pick' }));
   const cases = choice.mode === 'pick' ? casesForCategories(all, choice.categories) : all;
   return {
     selection: choice.mode === 'pick' ? { ...choice, caseIds: cases.map((c) => c.id) } : choice,
     cases: cases.length,
     maxCostUsd,
-    run: gateRunner({ client, cases, casesTotal: all.length, model, prices, maxCostUsd }),
+    run: gateRunner({ clients, cases, casesTotal: all.length, model, prices, maxCostUsd }),
     format: formatReport,
   };
 }
@@ -94,8 +93,7 @@ export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_
  * The real wiring of `pnpm corpus release <draftId>` (D17, D19). It lives here, not in `tools/corpus`, because this
  * package already depends on `@portfolio/corpus-tools`; `tools/corpus/src/cli.ts` loads this file on demand.
  *
- * Only ANTHROPIC_EVAL_API_KEY is used (never the production key), and it is checked before anything else, so a
- * missing key refuses before any database call. The Anthropic client is the one of `cli.ts`.
+ * The keys (see `resolveEvalKeys`) are checked before anything else, so a missing key refuses before any database call.
  */
 export const releaseCommand: ReleaseCommand = async ({ args, target, db, hook, env }) => {
   const gate = await createGate({ env, choice: args.evals ?? { mode: 'all' }, model: args.model, maxCostUsd: args.maxCostUsd });
@@ -126,12 +124,11 @@ export const releaseCommand: ReleaseCommand = async ({ args, target, db, hook, e
 
 /**
  * `pnpm corpus recheck` (D19): the same full eval on the ALREADY ACTIVE corpus, after a prompt, tool, config or model
- * change; on a trustworthy pass the new eval fingerprint is recorded, so `fingerprint-check` passes. Only
- * ANTHROPIC_EVAL_API_KEY is used, and it is checked before any database call.
+ * change; on a trustworthy pass the new eval fingerprint is recorded, so `fingerprint-check` passes. The keys are
+ * checked before any database call.
  */
 export const recheckCommand: RecheckCommand = async ({ maxCostUsd: requested, target, db, env }) => {
-  const apiKey = requireEvalKey(env);
-  const client = anthropicEvalClient(apiKey);
+  const clients = evalClients(resolveEvalKeys(env));
   const cases = loadCases(caseDirsFor({ kind: 'active' }));
   const maxCostUsd = requested ?? DEFAULT_MAX_COST_USD;
 
@@ -139,7 +136,7 @@ export const recheckCommand: RecheckCommand = async ({ maxCostUsd: requested, ta
   const report = await recheckActive({
     db,
     target,
-    runEvals: gateRunner({ client, cases, model: CHAT_CONFIG.model, prices: CHAT_CONFIG.prices, maxCostUsd }),
+    runEvals: gateRunner({ clients, cases, model: CHAT_CONFIG.model, prices: CHAT_CONFIG.prices, maxCostUsd }),
     onReport: (r) => console.log(formatReport(r)),
   });
   if (report.aborted) console.log(`the run hit the cost limit, so nothing was recorded: raise it, e.g. \`pnpm corpus recheck --target ${target} --max-cost ${Math.ceil(maxCostUsd * 2)}\``);

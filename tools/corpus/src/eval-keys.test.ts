@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadEvalKeys } from './cli';
+import { evalKeyEnv, loadEvalKeys } from './cli';
 
 const roots: string[] = [];
 const rootWith = (envLocal?: string) => {
@@ -23,22 +23,55 @@ const FILE = [
   'SUPABASE_SERVICE_ROLE_KEY=hosted-key',
   'ANTHROPIC_EVAL_API_KEY="eval-from-file"',
   "ANTHROPIC_API_KEY='prod-from-file'",
+  'OPENAI_EVAL_API_KEY=openai-eval-from-file',
+  'OPENAI_API_KEY=openai-from-file',
+  'OPENROUTER_EVAL_API_KEY=openrouter-eval-from-file',
+  'OPENROUTER_API_KEY=openrouter-from-file',
   'IP_HASH_SALT=salt',
   'VERCEL_TOKEN=token',
   '',
 ].join('\n');
 
+describe('evalKeyEnv (what `pnpm corpus` hands the evals)', () => {
+  const NAMES = ['ANTHROPIC_EVAL_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_EVAL_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_EVAL_API_KEY', 'OPENROUTER_API_KEY'];
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('loads into a copy: process.env is not changed, so gh, supabase, vercel and git never inherit a key from the file', () => {
+    for (const name of NAMES) vi.stubEnv(name, undefined);
+    vi.stubEnv('SHELL_OWN_NAME', 'kept');
+    // names only, here and below: a failure must not print the real environment
+    const before = Object.keys(process.env).sort();
+    const env = evalKeyEnv(rootWith(FILE));
+    expect(NAMES.map((name) => env[name])).toEqual(['eval-from-file', 'prod-from-file', 'openai-eval-from-file', 'openai-from-file', 'openrouter-eval-from-file', 'openrouter-from-file']);
+    expect(env['SHELL_OWN_NAME']).toBe('kept');
+    expect(env).not.toBe(process.env);
+    expect(Object.keys(process.env).sort()).toEqual(before);
+    for (const name of NAMES) expect(process.env[name]).toBeUndefined();
+  });
+});
+
 describe('loadEvalKeys', () => {
-  it('loads the two eval key names and nothing else, so no database comes from the file', () => {
+  it("loads each provider's eval and chat key names and nothing else, so no database comes from the file", () => {
     const env: NodeJS.ProcessEnv = { PATH: '/bin' };
     loadEvalKeys(rootWith(FILE), env);
-    expect(env).toEqual({ PATH: '/bin', ANTHROPIC_EVAL_API_KEY: 'eval-from-file', ANTHROPIC_API_KEY: 'prod-from-file' });
+    expect(env).toEqual({
+      PATH: '/bin',
+      ANTHROPIC_EVAL_API_KEY: 'eval-from-file',
+      ANTHROPIC_API_KEY: 'prod-from-file',
+      OPENAI_EVAL_API_KEY: 'openai-eval-from-file',
+      OPENAI_API_KEY: 'openai-from-file',
+      OPENROUTER_EVAL_API_KEY: 'openrouter-eval-from-file',
+      OPENROUTER_API_KEY: 'openrouter-from-file',
+    });
+    expect(env).not.toHaveProperty('SUPABASE_URL');
+    expect(env).not.toHaveProperty('SUPABASE_SERVICE_ROLE_KEY');
   });
 
   it('never overrides a name the process already has, even an empty one', () => {
-    const env: NodeJS.ProcessEnv = { ANTHROPIC_EVAL_API_KEY: 'mine', ANTHROPIC_API_KEY: '' };
+    const mine = { ANTHROPIC_EVAL_API_KEY: 'mine', ANTHROPIC_API_KEY: '' };
+    const env: NodeJS.ProcessEnv = { ...mine };
     loadEvalKeys(rootWith(FILE), env);
-    expect(env).toEqual({ ANTHROPIC_EVAL_API_KEY: 'mine', ANTHROPIC_API_KEY: '' });
+    expect(env).toMatchObject(mine);
   });
 
   it('adds nothing for names the file lacks, and does nothing without the file', () => {

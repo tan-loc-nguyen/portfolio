@@ -23,7 +23,7 @@ export type Wire = {
 };
 
 // the Responses API stores what it is sent unless told not to
-const PROVIDER_OPTIONS: Record<MarkerProviderName, SharedV4ProviderOptions> = { openai: { openai: { store: false } }, openrouter: {} };
+export const PROVIDER_OPTIONS: Record<MarkerProviderName, SharedV4ProviderOptions> = { openai: { openai: { store: false } }, openrouter: {} };
 
 /** Body fields the OpenAI client cannot send, added on the way out; the fingerprint hashes them too. */
 export const WIRE_BODY: Record<MarkerProviderName, Record<string, unknown>> = {
@@ -33,7 +33,7 @@ export const WIRE_BODY: Record<MarkerProviderName, Record<string, unknown>> = {
 };
 
 /** `init` with `fields` in its JSON body; a body that cannot take them throws, so nothing is sent without them. */
-function withBody(init: RequestInit | undefined, fields: Record<string, unknown>): RequestInit | undefined {
+export function withBody(init: RequestInit | undefined, fields: Record<string, unknown>): RequestInit | undefined {
   if (Object.keys(fields).length === 0) return init;
   if (typeof init?.body !== 'string') throw new Error('request body is not JSON text');
   return { ...init, body: JSON.stringify({ ...(JSON.parse(init.body) as Record<string, unknown>), ...fields }) };

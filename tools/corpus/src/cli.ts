@@ -15,6 +15,8 @@ import { createVercel, type Vercel } from '@portfolio/platform-tools/vercel';
 import { activateVersion } from './activate';
 import { createSupabaseCorpusDb, type CorpusDb } from './db';
 import { DEPLOY_HOOK_NAME, DeployHookError, triggerDeployHook } from './deployHook';
+import { guardEvalProcess } from './evalGuard';
+import { PROVIDER_KEY_NAMES } from './evalKeys';
 import { exportCorpus } from './export';
 import { checkFingerprint } from './fingerprint';
 import { assessMaintenance, runMaintenance } from './maintenance';
@@ -38,7 +40,8 @@ const USAGE = `usage:
   pnpm corpus fingerprint-check --target local|prod   (free: exits 1 unless the active version has a full eval for today's prompt, config and model)
   pnpm corpus maintenance      (CI cron, reads SUPABASE_URL: purge old chats, settle stale reservations; fails when no version is active)
   pnpm corpus active-version   (CI, reads SUPABASE_URL: prints the active version id, exit 3 when there is none)
-  Evals are paid and need ANTHROPIC_EVAL_API_KEY. Categories: ${CATEGORIES.join(', ')}.`;
+  Evals are paid. The chat and the judge provider of content/assistant/model.yaml each need <PROVIDER>_EVAL_API_KEY, else <PROVIDER>_API_KEY.
+  Categories: ${CATEGORIES.join(', ')}.`;
 
 export class CliUsageError extends Error {
   constructor(problem: string) {
@@ -384,8 +387,8 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
   }
 }
 
-// ANTHROPIC_API_KEY only so the eval key can be checked against it
-const EVAL_KEY_NAMES = ['ANTHROPIC_EVAL_API_KEY', 'ANTHROPIC_API_KEY'];
+// every name the evals may read: each provider's eval key, else its chat key
+const EVAL_KEY_NAMES = Object.values(PROVIDER_KEY_NAMES).flatMap((names) => [names.eval, names.chat]);
 
 /** All that `.env.local` may give this CLI: never a database, and never over a value the process already has. */
 export function loadEvalKeys(root: string, env: NodeJS.ProcessEnv): void {
@@ -395,12 +398,25 @@ export function loadEvalKeys(root: string, env: NodeJS.ProcessEnv): void {
   for (const name of EVAL_KEY_NAMES) if (env[name] === undefined && values[name] !== undefined) env[name] = values[name];
 }
 
+/** What the evals get: a copy with those keys, so gh, supabase, vercel and git never inherit one from the file. */
+export function evalKeyEnv(root: string, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = { ...from };
+  loadEvalKeys(root, env);
+  return env;
+}
+
+/** The evals, loaded on demand; from then on an unhandled error prints only its class name. */
+export async function loadEvalsEntry(guard: () => void = guardEvalProcess): Promise<EvalsEntry> {
+  guard();
+  return (await import(RELEASE_COMMAND_URL.href)) as EvalsEntry;
+}
+
 async function main(argv: string[]): Promise<void> {
   const args = parseArgs(argv);
-  loadEvalKeys(workspaceRoot(), process.env);
+  const env = evalKeyEnv(workspaceRoot());
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   process.exitCode = await runCorpus(args, {
-    env: process.env,
+    env,
     log: (message) => console.log(message),
     interactive,
     ask: async (question) => {
@@ -418,7 +434,7 @@ async function main(argv: string[]): Promise<void> {
     github: createGithub(),
     makeDb: createSupabaseCorpusDb,
     triggerHook: (url) => triggerDeployHook(url),
-    loadEvals: async () => (await import(RELEASE_COMMAND_URL.href)) as EvalsEntry,
+    loadEvals: () => loadEvalsEntry(),
   });
 }
 

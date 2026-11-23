@@ -299,3 +299,19 @@ describe('the eval commands are told the target (their hints name it)', () => {
     expect(recheckCommand).toHaveBeenCalledWith(expect.objectContaining({ target }));
   });
 });
+
+describe('the evals get their keys from deps.env, which is not process.env', () => {
+  it('release, recheck and publish each pass it on', async () => {
+    const env: NodeJS.ProcessEnv = { OPENAI_EVAL_API_KEY: 'k' };
+    const releaseCommand = vi.fn(async () => ({ pass: true }));
+    const recheckCommand = vi.fn(async () => ({ pass: true }));
+    const createGate = vi.fn(async () => {
+      throw new Error('stop at the gate');
+    });
+    const loadEvals = async () => ({ releaseCommand, recheckCommand, createGate }) as unknown as Awaited<ReturnType<RunDeps['loadEvals']>>;
+    await run(['release', await readyDraft(), '--target', 'local', '--yes'], { env, loadEvals });
+    await run(['recheck', '--target', 'local', '--yes'], { env, loadEvals });
+    await expect(run(['publish', '--evals', 'all', '--target', 'local', '--yes'], { env, loadEvals })).rejects.toThrow('stop at the gate');
+    for (const command of [releaseCommand, recheckCommand, createGate]) expect((command.mock.calls[0] as unknown as [{ env: NodeJS.ProcessEnv }])[0].env).toBe(env);
+  });
+});

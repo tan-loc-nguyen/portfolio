@@ -7,7 +7,7 @@ import { canSymlink, fakeRepo } from './testkit.ts';
 
 const GOOD_LOCAL = [
   'ANTHROPIC_API_KEY=sk-FUNCTION-SECRET', 'IP_HASH_SALT=salt-value-0123456789', 'ALLOWED_ORIGINS=http://localhost:5173',
-  'SUPABASE_URL=http://127.0.0.1:54321', 'SUPABASE_SERVICE_ROLE_KEY=sk-SERVICE-SECRET', 'ANTHROPIC_EVAL_API_KEY=sk-OPS-SECRET', 'SITE_URL=https://web.example', 'UNKNOWN=zzz',
+  'SUPABASE_URL=http://127.0.0.1:54321', 'SUPABASE_SERVICE_ROLE_KEY=sk-SERVICE-SECRET', 'ANTHROPIC_EVAL_API_KEY=sk-OPS-SECRET', 'OPENAI_EVAL_API_KEY=sk-OPS-SECRET', 'OPENROUTER_EVAL_API_KEY=sk-OPS-SECRET', 'SITE_URL=https://web.example', 'UNKNOWN=zzz',
 ].join('\n');
 const repo = (local: string | null = GOOD_LOCAL) => fakeRepo(local !== null ? { '.env.local': local } : { 'README.md': '' });
 const read = (root: string) => readFileSync(join(root, FUNCTION_ENV_PATH), 'utf8');

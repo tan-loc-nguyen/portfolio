@@ -10,11 +10,11 @@ vi.mock('@portfolio/corpus-tools/fingerprint', () => ({ recheckActive: aborted }
 vi.mock('./cases', () => ({ loadCases: () => [{ id: 'a', category: 'attack' }, { id: 'b', category: 'off_topic' }] }));
 vi.mock('./sources', () => ({ caseDirsFor: () => [] }));
 // no client is used, and these hints must not depend on the providers of model.yaml
-vi.mock('./cli', async (original) => ({ ...(await original<object>()), anthropicEvalClient: () => ({}) }));
+vi.mock('./clients', () => ({ evalClients: () => ({}) }));
 
 afterEach(() => vi.restoreAllMocks());
 
-const env = { ANTHROPIC_EVAL_API_KEY: 'sk-eval-fake' };
+const env = { ANTHROPIC_EVAL_API_KEY: 'sk-eval-fake', OPENAI_EVAL_API_KEY: 'sk-eval-fake', OPENROUTER_EVAL_API_KEY: 'sk-eval-fake' };
 const db = {} as CorpusDb;
 
 describe.each(['local', 'prod'] as const)('cost-limit retry hints on the %s target', (target) => {

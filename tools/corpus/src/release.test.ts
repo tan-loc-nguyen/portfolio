@@ -294,6 +294,12 @@ describe('trimReport', () => {
     expect(JSON.stringify(trimmed)).not.toContain('xxxx');
   });
 
+  it('keeps the provider and the citation rate, which a later reader of the stored report needs', () => {
+    const trimmed = trimReport({ ...big(), provider: 'openai', citationRate: { cited: 87, expected: 90 } });
+    expect(trimmed).toMatchObject({ provider: 'openai', citationRate: { cited: 87, expected: 90 } });
+    expect(JSON.stringify(trimmed).length).toBeLessThan(10_000);
+  });
+
   it('keeps failing-run info: clipped failures, truncated answer, judge; and stays small', () => {
     const r = big();
     r.pass = false;

@@ -15,7 +15,7 @@ describe('the committed .env.example', () => {
 
   it('is the flat list of standard names', () => {
     expect(parsed.vars.map((v) => v.name)).toEqual([
-      'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_EVAL_API_KEY', 'SITE_URL',
+      'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'IP_HASH_SALT', 'ALLOWED_ORIGINS', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_EVAL_API_KEY', 'OPENAI_EVAL_API_KEY', 'OPENROUTER_EVAL_API_KEY', 'SITE_URL',
     ]);
   });
 

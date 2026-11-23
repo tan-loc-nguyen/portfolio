@@ -4,7 +4,7 @@ import { count, isRecord, markerProvider, usageFromTotals } from './markerAdapte
 import type { ModelFactory, Wire } from './markerAdapter.ts';
 
 /** What the turn cost in USD, or undefined when that is not certain: then the configured prices apply. Never too low. */
-function reportedCostUsd(usage: Record<string, unknown>): number | undefined {
+export function openrouterCostUsd(usage: Record<string, unknown>): number | undefined {
   const cost = count(usage.cost);
   if (cost === undefined) return undefined;
   // zero is also what an unfilled field looks like; a free model's configured prices give zero anyway
@@ -38,7 +38,7 @@ function openrouterWire(): Wire {
       if (usage === null) return parts;
       // the whole bill comes with or after the finish reason
       const final = finish !== null && !failed;
-      const cost = final ? reportedCostUsd(raw) : undefined;
+      const cost = final ? openrouterCostUsd(raw) : undefined;
       return [...parts, { type: 'usage', usage, final, ...(cost !== undefined && { reportedCostUsd: cost }) }];
     },
     end: () => (finish === null || failed ? null : { finished: finish === 'stop' || finish === 'tool_calls' }),
