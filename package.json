@@ -8,6 +8,8 @@
     "node": ">=26"
   },
   "scripts": {
+    "setup": "npx --yes --allow-scripts=pnpm pnpm@12.16.1 install && npx --yes --allow-scripts=pnpm pnpm@12.16.1 portfolio",
+    "portfolio": "node --import tsx tools/cli/src/index.ts",
     "pretest": "node --import tsx tools/content/src/cli.ts build",
     "test": "pnpm env:check --template-only && pnpm content:check --example && pnpm icons:check && pnpm -r --if-present test",
     "icons": "pnpm --filter @portfolio/web icons",

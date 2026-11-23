@@ -59,7 +59,9 @@ describe('ci.yml', () => {
 
   it('runs pnpm test on Windows, with the same setup as the other jobs', () => {
     expect(jobs['windows']?.['runs-on']).toBe('windows-latest');
-    expect(commands(jobs['windows'])).toEqual(['pnpm test']);
+    // plus the npx call a forker's `npm run setup` starts with, kept in step with package.json
+    const { scripts } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')) as { scripts: Record<string, string> };
+    expect(commands(jobs['windows'])).toEqual([`${scripts['setup']?.split(' install && ')[0]} --version`, 'pnpm test']);
     expect(jobs['windows']?.steps.map((s) => s.uses)).toContain('./.github/actions/setup');
     expect(jobs['windows']?.env).toEqual(jobs['checks']?.env);
   });

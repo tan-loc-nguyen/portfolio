@@ -41,6 +41,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # how a forker's `npm run setup` fetches pnpm; npm runs package scripts in cmd
+      - run: npx --yes --allow-scripts=pnpm pnpm@12.16.1 --version
+        shell: cmd
       - run: pnpm test
 
   e2e:

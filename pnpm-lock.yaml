@@ -317,6 +317,12 @@ importers:
         specifier: 26.6.6
         version: 26.6.6
 
+  tools/cli:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+
   tools/content:
     dependencies:
       '@portfolio/shared':
