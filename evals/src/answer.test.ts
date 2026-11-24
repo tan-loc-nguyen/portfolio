@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { parseMarkdownDoc } from '@portfolio/shared';
-import { anthropicMapper, anthropicProvider, buildMessagesRequest, CHAT_CONFIG } from '@portfolio/shared/chat';
+import { anthropicMapper, CHAT_CONFIG } from '@portfolio/shared/chat';
 import type { ProviderPart, TurnInput } from '@portfolio/shared/chat';
 import { markCitations, tapProvider } from './answer';
 
@@ -119,26 +119,22 @@ describe('tapProvider', () => {
   const docs = [parseMarkdownDoc('profile.md', readFileSync(join(import.meta.dirname, '../../data/example/corpus/profile.md'), 'utf8'))];
   const input: TurnInput = { docs, history: [], question: 'q', today: '2026-11-17', config: CHAT_CONFIG };
 
-  it('records every part of the stream while passing them through unchanged, and forwards abort and the call arguments', async () => {
-    const events = [{ type: 'a' }, { type: 'message_stop' }];
-    const abort = vi.fn();
-    const stream = vi.fn<(body: unknown, opts: unknown) => unknown>(() => ({
-      abort,
-      async *[Symbol.asyncIterator]() {
-        yield* events;
-      },
-    }));
+  it('records every part of the stream while passing them through unchanged, and forwards the input, the signal and requestText', async () => {
+    const parts: ProviderPart[] = [{ type: 'activity' }, { type: 'end', finished: false }];
+    const stream = vi.fn(async function* () {
+      yield* parts;
+    });
+    const inner = { requestText: vi.fn(() => 'the request'), stream };
     const sink: ProviderPart[] = [];
-    const tapped = tapProvider(anthropicProvider({ beta: { messages: { stream } } } as never), sink);
+    const tapped = tapProvider(inner, sink);
     const controller = new AbortController();
     const seen: ProviderPart[] = [];
     for await (const part of tapped.stream(input, controller.signal)) seen.push(part);
-    controller.abort();
-    expect(seen).toEqual([{ type: 'activity' }, { type: 'end', finished: false }]);
+    expect(seen).toEqual(parts);
     expect(sink).toEqual(seen);
-    expect(stream).toHaveBeenCalledWith(buildMessagesRequest(docs, [], 'q', CHAT_CONFIG, '2026-11-17'), { signal: controller.signal });
-    expect(abort).toHaveBeenCalledOnce();
-    expect(tapped.requestText(input)).toBe(JSON.stringify(buildMessagesRequest(docs, [], 'q', CHAT_CONFIG, '2026-11-17')));
+    expect(stream).toHaveBeenCalledWith(input, controller.signal);
+    expect(tapped.requestText(input)).toBe('the request');
+    expect(inner.requestText).toHaveBeenCalledWith(input);
   });
 
   it('keeps the provider errors the turn swallows, and rethrows them', async () => {

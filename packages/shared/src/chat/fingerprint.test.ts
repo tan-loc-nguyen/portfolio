@@ -5,6 +5,8 @@ import { LIMITS } from '../limits';
 import { CHAT_CONFIG } from './config';
 import type { ChatConfig } from './config';
 import { evalFingerprint, fingerprintInput } from './fingerprint';
+import type { ClaudeRequest } from './prompt';
+import { claudeCallOptions } from './providers/anthropic';
 
 const HASH = 'a'.repeat(64);
 
@@ -52,9 +54,14 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
     expect(await evalFingerprint(HASH, dearer)).toBe(await evalFingerprint(HASH));
   });
 
-  it('an anthropic config hashes exactly the request, as before providers (a recorded eval stays current)', () => {
+  it('an anthropic config hashes the request and what now shapes the wire: the call options, the version header and the library', () => {
     const cfg: ChatConfig = { ...CHAT_CONFIG, provider: 'anthropic' };
-    expect(fingerprintInput(cfg).startsWith(`{"model":${JSON.stringify(cfg.model)},`)).toBe(true);
+    const hashed = JSON.parse(fingerprintInput(cfg)) as Record<string, unknown>;
+    expect(Object.keys(hashed)).toEqual(['request', 'call', 'library', 'headers']);
+    const request = hashed['request'] as ClaudeRequest;
+    expect(request).toMatchObject({ model: cfg.model, max_tokens: cfg.maxTokens });
+    expect(hashed['call']).toEqual(JSON.parse(JSON.stringify(claudeCallOptions(request))));
+    expect(hashed).toMatchObject({ library: '@ai-sdk/anthropic', headers: { 'anthropic-version': '2026-10-21' } });
   });
 
   it('changes when max tokens change', async () => {

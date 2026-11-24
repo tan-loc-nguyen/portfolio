@@ -203,7 +203,11 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     const next = await chat({ sessionId: session, ip, message: 'Let me try again' });
     expect(doneOf(next.events)).toMatchObject({ complete: true });
     expect(h.fake.requests).toHaveLength(2);
-    expect((h.fake.requests[1]?.json?.['messages'] as unknown[]).length).toBe(2); // documents + the new question, no history
+    // documents + date line + the new question, no history: on the wire, neighbouring messages of one role are one message
+    const messages = h.fake.requests[1]?.json?.['messages'] as Array<{ role: string; content: Array<{ type: string; text?: string }> }>;
+    expect(messages.map((m) => m.role)).toEqual(['user']);
+    const texts = messages[0]!.content.filter((b) => b.type === 'text').map((b) => b.text);
+    expect(texts).toEqual([expect.stringContaining("Today's date:"), 'Let me try again']);
   });
 
   it('HTTP 529 before any event: reservation released (nothing charged), unavailable, retryable', async () => {
@@ -231,29 +235,32 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     expect(h.fake.requests).toHaveLength(2);
 
     const [one, two] = h.fake.requests.map((r) => r.json as { system: unknown; tools: unknown; messages: Array<{ role: string; content: Array<Record<string, unknown>> }> });
-    expect(one?.messages).toHaveLength(2);
-    expect(two?.messages).toHaveLength(4);
+    // neighbouring messages of one role are one message: without history the documents, date and question are one
+    expect(one?.messages.map((m) => m.role)).toEqual(['user']);
+    expect(two?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(JSON.stringify(two?.system)).toBe(JSON.stringify(one?.system));
     expect(JSON.stringify(two?.tools)).toBe(JSON.stringify(one?.tools));
-    expect(JSON.stringify(two?.messages[0])).toBe(JSON.stringify(one?.messages[0]));
+    const docs = (one?.messages[0]?.content ?? []).filter((b) => b['type'] === 'document');
+    expect(docs.length).toBeGreaterThan(1);
+    for (const request of [one, two]) expect(JSON.stringify(request?.messages[0]?.content.slice(0, docs.length))).toBe(JSON.stringify(docs));
 
-    // Bytes on the wire: everything up to the end of the documents turn is the same text.
-    const prefixOf = (body: string, documents: unknown): string => {
-      const text = JSON.stringify(documents);
+    // Bytes on the wire: everything up to the end of the last document (the cached prefix) is the same text.
+    const prefixOf = (body: string): string => {
+      const text = JSON.stringify(docs.at(-1));
       const at = body.indexOf(text);
       expect(at).toBeGreaterThan(0);
       return body.slice(0, at + text.length);
     };
-    expect(prefixOf(h.fake.requests[1]?.body as string, two?.messages[0])).toBe(prefixOf(h.fake.requests[0]?.body as string, one?.messages[0]));
+    expect(prefixOf(h.fake.requests[1]?.body as string)).toBe(prefixOf(h.fake.requests[0]?.body as string));
 
     // Cache markers: one on the last document, one on the last block of the stored history, none on the new question.
-    const docs = one?.messages[0]?.content ?? [];
-    expect(docs.length).toBeGreaterThan(1);
     expect(docs.map((b) => b['cache_control'])).toEqual([...Array<undefined>(docs.length - 1).fill(undefined), { type: 'ephemeral' }]);
-    const lastHistory = two?.messages[2]?.content.at(-1);
+    expect(one?.messages[0]?.content.slice(docs.length).some((b) => 'cache_control' in b)).toBe(false);
+    expect(two?.messages[0]?.content.slice(docs.length).some((b) => 'cache_control' in b)).toBe(false); // the stored question
+    const lastHistory = two?.messages[1]?.content.at(-1);
     expect(lastHistory?.['cache_control']).toEqual({ type: 'ephemeral' });
-    expect(two?.messages[3]?.content.some((b) => 'cache_control' in b)).toBe(false);
-    expect(two?.messages[3]?.content.at(-1)).toEqual({ type: 'text', text: 'And what about Globex?' });
+    expect(two?.messages[2]?.content.some((b) => 'cache_control' in b)).toBe(false);
+    expect(two?.messages[2]?.content.at(-1)).toEqual({ type: 'text', text: 'And what about Globex?' });
   });
 
   it('the 21st request from one IP in an hour is rate_limited; another IP is unaffected', async () => {

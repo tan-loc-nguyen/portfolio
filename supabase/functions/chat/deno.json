@@ -1,8 +1,8 @@
 {
   "imports": {
+    "@ai-sdk/anthropic": "npm:@ai-sdk/anthropic@4.0.108",
     "@ai-sdk/openai": "npm:@ai-sdk/openai@4.0.123",
     "@ai-sdk/provider": "npm:@ai-sdk/provider@4.0.39",
-    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.8.0",
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.0",
     "zod": "npm:zod@4.6.7",
     "@portfolio/shared/chat": "../../../packages/shared/src/chat/index.ts"

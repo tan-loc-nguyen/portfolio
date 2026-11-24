@@ -1,10 +1,10 @@
-// Runtime-neutral (Node and Deno): no `node:` imports, SDK is a type-only import.
-import type Anthropic from '@anthropic-ai/sdk';
+// Runtime-neutral (Node and Deno): no `node:` imports.
 import { anchorOf } from '../corpus/schema.ts';
 import { CITATION_MARKERS_TEMPLATE, PROMPT_TEMPLATE } from '../generated/prompt.ts';
 import { ownerName } from '../owner.ts';
 import { fillTemplate } from '../template.ts';
 import type { CorpusDoc } from '../corpus/schema.ts';
+import type { Effort } from '../model.ts';
 import type { ChatConfig } from './config.ts';
 import { HANDOFF_REASONS } from './types.ts';
 import type { StoredTurn } from './types.ts';
@@ -15,7 +15,22 @@ export const systemPrompt = (name: string): string => fillTemplate(PROMPT_TEMPLA
 /** For providers without native citations: the same prompt, then how to cite with `[[slug]]` markers. */
 const markerSystemPrompt = (name: string): string => `${systemPrompt(name)}\n\n${fillTemplate(CITATION_MARKERS_TEMPLATE, { name })}`;
 
-export const handoffTool = (name: string): Anthropic.Tool => ({
+// Claude's request, in the Messages API's own field names; the adapter turns it into AI SDK call options
+type CacheControl = { type: 'ephemeral' };
+export type ClaudeTextBlock = { type: 'text'; text: string; cache_control?: CacheControl };
+export type ClaudeDocumentBlock = {
+  type: 'document';
+  source: { type: 'text'; media_type: 'text/plain'; data: string };
+  title: string;
+  context: string;
+  citations: { enabled: boolean };
+  cache_control?: CacheControl;
+};
+export type ClaudeMessage = { role: 'user' | 'assistant'; content: (ClaudeTextBlock | ClaudeDocumentBlock)[] };
+
+export type HandoffTool = { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, unknown>; required: string[]; additionalProperties: false } };
+
+export const handoffTool = (name: string): HandoffTool => ({
   name: 'offer_handoff',
   description: `Shows the visitor a card to contact ${name} directly. Call it once, at the end of your reply, after the reply text: with reason 'not_in_corpus' when the documents do not cover the question, 'judgement' after answering a fit or judgement question with evidence, 'contact_request' when the visitor wants to reach ${name}.`,
   input_schema: {
@@ -33,7 +48,17 @@ export const handoffTool = (name: string): Anthropic.Tool => ({
   // no `strict`: schema checked in code, and documents must keep working with Citations
 });
 
-type ChatRequest = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
+export type ClaudeRequest = {
+  model: string;
+  max_tokens: number;
+  stream: true;
+  system: string;
+  tools: HandoffTool[];
+  output_config?: { effort: Effort };
+  messages: ClaudeMessage[];
+  betas?: string[];
+  fallbacks?: 'default';
+};
 
 const CACHE = { type: 'ephemeral' } as const;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -97,7 +122,7 @@ function documentText(doc: CorpusDoc): string {
 
 const plainDocument = (doc: CorpusDoc): string => `<document slug="${doc.slug}" type="${doc.type}">\n${documentText(doc)}\n</document>`;
 
-function documentBlock(doc: CorpusDoc): Anthropic.Beta.BetaRequestDocumentBlock {
+function documentBlock(doc: CorpusDoc): ClaudeDocumentBlock {
   return {
     type: 'document',
     source: { type: 'text', media_type: 'text/plain', data: documentText(doc) },
@@ -119,8 +144,10 @@ function plainText(content: unknown): string {
     .join('');
 }
 
-function historyMessages(history: StoredTurn[]): Anthropic.Beta.BetaMessageParam[] {
-  const out: Anthropic.Beta.BetaMessageParam[] = [];
+type PastMessage = { role: 'user' | 'assistant'; content: ClaudeTextBlock[] };
+
+function historyMessages(history: StoredTurn[]): PastMessage[] {
+  const out: PastMessage[] = [];
   for (const turn of history as unknown[]) {
     // stored data is untrusted: only user/assistant turns with text
     const t = turn as { role?: unknown; content?: unknown } | null;
@@ -144,7 +171,7 @@ function assertIsoDate(today: string): void {
 }
 
 /** One request; date line and question follow the last cache marker so `today` never changes the cached prefix. */
-export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], question: string, cfg: ChatConfig, today: string): ChatRequest {
+export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], question: string, cfg: ChatConfig, today: string): ClaudeRequest {
   assertIsoDate(today);
   const documents = orderDocs(docs).map(documentBlock);
   const last = documents.at(-1);
@@ -152,13 +179,13 @@ export function buildMessagesRequest(docs: CorpusDoc[], history: StoredTurn[], q
 
   const past = historyMessages(history);
   const lastPast = past.at(-1);
-  if (lastPast !== undefined && Array.isArray(lastPast.content)) {
+  if (lastPast !== undefined) {
     const lastBlock = lastPast.content.at(-1);
-    if (lastBlock?.type === 'text') lastBlock.cache_control = CACHE;
+    if (lastBlock !== undefined) lastBlock.cache_control = CACHE;
   }
 
   const name = ownerName(docs);
-  const req: ChatRequest = {
+  const req: ClaudeRequest = {
     model: cfg.model,
     max_tokens: cfg.maxTokens,
     stream: true,
@@ -189,7 +216,7 @@ export type MarkerPrompt = { system: string; messages: { role: 'user' | 'assista
 /** The same turn for a provider that cites with markers: the documents as slugged plain text, in `orderDocs` order. */
 export function buildMarkerPrompt(docs: CorpusDoc[], history: StoredTurn[], question: string, today: string): MarkerPrompt {
   assertIsoDate(today);
-  const past = historyMessages(history).map((m) => ({ role: m.role as 'user' | 'assistant', texts: [plainText(m.content)] }));
+  const past = historyMessages(history).map((m) => ({ role: m.role, texts: [plainText(m.content)] }));
   return {
     system: markerSystemPrompt(ownerName(docs)),
     messages: [{ role: 'user', texts: [orderDocs(docs).map(plainDocument).join('\n\n')] }, ...past, { role: 'user', texts: [dateLine(today), question] }],

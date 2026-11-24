@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkdownDoc } from '../corpus/parse';
 import type { CorpusDoc } from '../corpus/schema';
@@ -8,15 +7,16 @@ import { LIMITS } from '../limits';
 import { costUsd } from '../pricing';
 import { CHAT_CONFIG } from './config';
 import { buildMessagesRequest } from './prompt';
-import { anthropicParts, anthropicProvider } from './providers/anthropic';
+import { anthropicMapper, anthropicParts } from './providers/anthropic';
+import { claude, claudeEvents } from './providers/testkit';
 import { runChatTurn } from './run';
 import type { ChatProvider, ProviderPart } from './providers/types';
 import type { TurnResult } from './run';
 import { translateStream } from './stream';
 import type { StoredTurn } from './types';
 
-type Raw = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
-type Client = Pick<Anthropic, 'beta'>;
+type Raw = Record<string, unknown>;
+type Client = ChatProvider;
 type Args = Parameters<typeof runChatTurn>[0];
 
 const FIXTURES = join(import.meta.dirname, '../../../../data/example/corpus');
@@ -34,64 +34,56 @@ const QUESTION = 'What was the role at Acme?';
 // the Claude cases, whatever model.yaml picks
 const CLAUDE = { ...CHAT_CONFIG, provider: 'anthropic' as const };
 
-// --- a fake SDK stream: events, an optional delay before each, abort() that mirrors the SDK (rejects the pending read) ---
-type FakeStream = AsyncIterable<Raw> & { abort: ReturnType<typeof vi.fn> };
+// --- a fake API: events, an optional delay before each; aborting the request's signal fails the body, as with a real fetch ---
 type Opts = { signal?: AbortSignal | null | undefined };
+type Reply = Response | Promise<Response>;
 
-function scripted(events: unknown[], opts: Opts, delayMs = 0, throwAfter?: unknown): FakeStream {
-  const abortErr = Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' });
-  const stream: FakeStream = {
-    abort: vi.fn(),
-    async *[Symbol.asyncIterator]() {
+async function* paced(events: unknown[], opts: Opts, delayMs: number, throwAfter: unknown): AsyncGenerator<unknown> {
+  for (const e of events) {
+    if (delayMs > 0) {
       let pending: ReturnType<typeof setTimeout> | undefined;
-      const gone = new Promise<never>((_, reject) => {
-        if (opts.signal?.aborted === true) reject(abortErr);
-        opts.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(pending); // like the real SDK, an abort ends the pending wait for good
-            reject(abortErr);
-          },
-          { once: true },
-        );
+      await new Promise<void>((resolve) => {
+        pending = setTimeout(resolve, delayMs);
+        opts.signal?.addEventListener('abort', () => (clearTimeout(pending), resolve()), { once: true });
       });
-      gone.catch(() => undefined);
-      for (const e of events) {
-        if (delayMs > 0) await Promise.race([new Promise<void>((resolve) => (pending = setTimeout(resolve, delayMs))), gone]);
-        if (opts.signal?.aborted === true) throw abortErr;
-        yield e as Raw;
-      }
-      if (throwAfter !== undefined) throw throwAfter;
-    },
-  };
-  return stream;
+    }
+    if (opts.signal?.aborted === true) return;
+    yield e;
+  }
+  if (throwAfter !== undefined) throw throwAfter;
 }
 
-/** A connection that never delivers anything and ignores abort(): runChatTurn must not rely on the SDK to end it. */
-function stalled(): FakeStream {
-  return { abort: vi.fn(), [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<Raw>>(() => undefined) }) };
+function scripted(events: unknown[], opts: Opts, delayMs = 0, throwAfter?: unknown): Response {
+  return claudeEvents(paced(events, opts, delayMs, throwAfter), opts.signal);
 }
 
-type Call = { request: unknown; options: Opts | undefined };
-function fakeClient(make: (opts: Opts) => FakeStream): { client: Client; calls: Call[]; streams: FakeStream[] } {
+/** A connection that never delivers anything and ignores abort: runChatTurn must not rely on the transport to end it. */
+const stalled = (): Reply => new Promise<Response>(() => undefined);
+
+const refused = (status: number, message = 'x'): Response => new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message } }), { status });
+
+type Call = { request: Record<string, unknown>; options: Opts };
+/** The real Claude adapter over a fake `fetch`. */
+function fakeClient(make: (opts: Opts) => Reply): { client: Client; calls: Call[] } {
   const calls: Call[] = [];
-  const streams: FakeStream[] = [];
-  const client = {
-    beta: {
-      messages: {
-        stream: (request: unknown, options?: Opts) => {
-          calls.push({ request, options });
-          const s = make(options ?? {});
-          streams.push(s);
-          return s;
-        },
-      },
-    },
-  } as unknown as Client;
-  return { client, calls, streams };
+  const client = claude(async (_url, init) => {
+    const options = { signal: init?.signal };
+    calls.push({ request: JSON.parse(String(init?.body)) as Record<string, unknown>, options });
+    return make(options);
+  });
+  return { client, calls };
 }
 
-const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ provider: anthropicProvider(client), docs, history, question: QUESTION, cfg: CLAUDE, today: TODAY, ...extra });
+/** A provider that yields `parts`, then throws: for what `runChatTurn` does with an error a real adapter never builds. */
+const providerThat = (parts: ProviderPart[], error: unknown): ChatProvider => ({
+  requestText: () => '',
+  async *stream() {
+    yield* parts;
+    throw error;
+  },
+});
+
+const baseArgs = (client: Client, extra: Partial<Args> = {}): Args => ({ provider: client, docs, history, question: QUESTION, cfg: CLAUDE, today: TODAY, ...extra });
 
 async function drain(gen: AsyncGenerator<unknown, TurnResult>): Promise<{ events: unknown[]; result: TurnResult }> {
   const events: unknown[] = [];
@@ -184,12 +176,15 @@ describe('runChatTurn: pass-through', () => {
     expect(result.complete).toBe(false);
   });
 
-  it('calls client.beta.messages.stream with exactly buildMessagesRequest(...) and an AbortSignal', async () => {
+  it('sends the request buildMessagesRequest(...) builds, once, with an AbortSignal', async () => {
     const { client, calls } = fakeClient((o) => scripted(recorded('cited-answer'), o));
     await drain(runChatTurn(baseArgs(client)));
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.request).toEqual(buildMessagesRequest(docs, history, QUESTION, CLAUDE, TODAY));
-    expect(calls[0]!.options?.signal).toBeInstanceOf(AbortSignal);
+    const expected = buildMessagesRequest(docs, history, QUESTION, CLAUDE, TODAY);
+    const blocks = (messages: unknown) => (messages as { role: string; content: object[] }[]).flatMap((m) => m.content.map((c) => ({ role: m.role, ...c })));
+    expect(blocks(calls[0]!.request['messages'])).toEqual(blocks(expected.messages));
+    expect(calls[0]!.request).toMatchObject({ model: expected.model, max_tokens: expected.max_tokens, stream: true, tools: expected.tools, output_config: expected.output_config });
+    expect(calls[0]!.options.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('does not emit a done event', async () => {
@@ -201,7 +196,7 @@ describe('runChatTurn: pass-through', () => {
 
 describe('runChatTurn: timeouts (D32)', () => {
   it('aborts a model that sends nothing for the idle timeout', async () => {
-    const { client, streams, calls } = fakeClient(() => stalled());
+    const { client, calls } = fakeClient(() => stalled());
     let settled = false;
     const p = drain(runChatTurn(baseArgs(client))).finally(() => {
       settled = true;
@@ -211,27 +206,26 @@ describe('runChatTurn: timeouts (D32)', () => {
     await vi.advanceTimersByTimeAsync(1);
     const { result } = await p;
     expect(result.complete).toBe(false);
-    expect(streams[0]!.abort).toHaveBeenCalled();
-    expect(calls[0]!.options?.signal?.aborted).toBe(true);
+    expect(calls[0]!.options.signal?.aborted).toBe(true);
     expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'timeout', kind: 'idle' }]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not abort a long answer that keeps streaming (one event every 10 s for 60 s)', async () => {
     const events = [start, textStart, piece('a'), ...finish]; // 6 events, 10 s before each: the idle gap is 10 s, the turn takes 60 s
-    const { client, streams } = fakeClient((o) => scripted(events, o, 10_000));
+    const { client, calls } = fakeClient((o) => scripted(events, o, 10_000));
     const p = drain(runChatTurn(baseArgs(client)));
     await vi.advanceTimersByTimeAsync(60_000);
     const { result } = await p;
     expect(result.complete).toBe(true);
-    expect(streams[0]!.abort).not.toHaveBeenCalled();
+    expect(calls[0]!.options.signal?.aborted).toBe(false);
     expect(logs).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('aborts a turn that is still streaming past the total timeout, keeping the partial text', async () => {
     const events = [start, textStart, ...Array.from({ length: 100 }, (_, i) => piece(`p${i} `))];
-    const { client, streams } = fakeClient((o) => scripted(events, o, 10_000));
+    const { client, calls } = fakeClient((o) => scripted(events, o, 10_000));
     let settled = false;
     const p = drain(runChatTurn(baseArgs(client))).finally(() => {
       settled = true;
@@ -241,7 +235,7 @@ describe('runChatTurn: timeouts (D32)', () => {
     await vi.advanceTimersByTimeAsync(1);
     const { result } = await p;
     expect(result.complete).toBe(false);
-    expect(streams[0]!.abort).toHaveBeenCalled();
+    expect(calls[0]!.options.signal?.aborted).toBe(true);
     const text = (result.assistantContent[0] as { text: string }).text;
     expect(text.startsWith('p0 p1 ')).toBe(true);
     expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'timeout', kind: 'total' }]);
@@ -264,19 +258,18 @@ describe('runChatTurn: caller abort and failures', () => {
   it('aborts the model call promptly when the caller signal aborts mid-stream', async () => {
     const events = [start, textStart, piece('a'), piece('b'), piece('c'), ...finish];
     const ac = new AbortController();
-    const { client, streams, calls } = fakeClient((o) => scripted(events, o, 1_000));
+    const { client, calls } = fakeClient((o) => scripted(events, o, 1_000));
     const p = drain(runChatTurn(baseArgs(client, { signal: ac.signal })));
     await vi.advanceTimersByTimeAsync(2_500);
     ac.abort();
     const { result } = await p;
     expect(result.complete).toBe(false);
-    expect(streams[0]!.abort).toHaveBeenCalled();
-    expect(calls[0]!.options?.signal?.aborted).toBe(true);
+    expect(calls[0]!.options.signal?.aborted).toBe(true);
     expect(logs).toEqual([]); // the handler logs chat.client_abort, not this function
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('aborts even if the SDK ignores abort (a stalled read)', async () => {
+  it('aborts even if the transport ignores abort (a stalled read)', async () => {
     const ac = new AbortController();
     const { client } = fakeClient(() => stalled());
     const p = drain(runChatTurn(baseArgs(client, { signal: ac.signal })));
@@ -297,18 +290,8 @@ describe('runChatTurn: caller abort and failures', () => {
     expect(result.usage).toBeNull();
   });
 
-  it('turns an immediate SDK error (HTTP 529) into complete:false and logs only allowlisted fields', async () => {
-    const secret = 'sk-ant-SECRET and the visitor asked: ' + QUESTION;
-    const err = Object.assign(new Error(secret), { status: 529, name: 'InternalServerError' });
-    const client = {
-      beta: {
-        messages: {
-          stream: () => {
-            throw err;
-          },
-        },
-      },
-    } as unknown as Client;
+  it('turns an immediate API error (HTTP 529) into complete:false and logs only allowlisted fields', async () => {
+    const { client } = fakeClient(() => refused(529, 'sk-ant-SECRET and the visitor asked: ' + QUESTION));
     const { events, result } = await drain(runChatTurn(baseArgs(client)));
     expect(events).toEqual([]);
     expect(result.complete).toBe(false);
@@ -330,7 +313,7 @@ describe('runChatTurn: caller abort and failures', () => {
   });
 
   it('falls back to kind "unknown" when the error carries nothing that passes the identifier rule', async () => {
-    const { client } = fakeClient((o) => scripted([start], o, 0, { name: 'has spaces and a visitor message' }));
+    const client = providerThat([{ type: 'activity' }], { name: 'has spaces and a visitor message' });
     const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result.complete).toBe(false);
     expect(logs.map((l) => JSON.parse(l))).toEqual([{ event: 'chat.model_error', step: 'stream', kind: 'unknown' }]);
@@ -338,38 +321,41 @@ describe('runChatTurn: caller abort and failures', () => {
 });
 
 describe('runChatTurn: rejectedBeforeStream (the request was refused before any billing)', () => {
-  const failing = (make: () => unknown): Client => ({ beta: { messages: { stream: () => { throw make(); } } } }) as unknown as Client;
+  const replying = (status: number) => fakeClient(() => refused(status)).client;
   const withStatus = (status: number) => Object.assign(new Error('api error'), { status });
 
   it.each([400, 401, 403, 404, 413, 422, 429, 503, 529])('HTTP %i before any event -> rejectedBeforeStream true', async (status) => {
-    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    const { result } = await drain(runChatTurn(baseArgs(replying(status))));
     expect(result.complete).toBe(false);
     expect(result.rejectedBeforeStream).toBe(true);
   });
 
   it.each([408, 409, 500, 502, 504])('HTTP %i (it might have been billed) -> false', async (status) => {
-    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    const { result } = await drain(runChatTurn(baseArgs(replying(status))));
     expect(result.rejectedBeforeStream).toBe(false);
   });
 
   it('a status-less error (connection error, timeout) -> false', async () => {
-    const { result } = await drain(runChatTurn(baseArgs(failing(() => Object.assign(new Error('reset'), { name: 'APIConnectionError' })))));
+    const { client } = fakeClient(() => {
+      throw Object.assign(new Error('reset'), { name: 'APIConnectionError' });
+    });
+    const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result.rejectedBeforeStream).toBe(false);
   });
 
   it.each([0, 1.5, -1, 99, 600, Number.NaN])('a non-HTTP or non-integer status (%s) -> false', async (status) => {
-    const { result } = await drain(runChatTurn(baseArgs(failing(() => withStatus(status)))));
+    const { result } = await drain(runChatTurn(baseArgs(providerThat([], withStatus(status)))));
     expect(result.rejectedBeforeStream).toBe(false);
   });
 
-  it('the status arrives on the first read (the stream object exists, the first next() rejects) -> true', async () => {
-    const { client } = fakeClient((o) => scripted([], o, 0, withStatus(529)));
+  it('a status thrown on the first read (the stream object exists, the first next() rejects) -> true', async () => {
+    const client = providerThat([], withStatus(529));
     const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result.rejectedBeforeStream).toBe(true);
   });
 
   it('an error AFTER an event was seen is never "before the stream", whatever its status', async () => {
-    const { client } = fakeClient((o) => scripted([start, textStart, piece('Part')], o, 0, withStatus(529)));
+    const client = providerThat([{ type: 'activity' }, { type: 'text', text: 'Part' }], withStatus(529));
     const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result.complete).toBe(false);
     expect(result.rejectedBeforeStream).toBe(false);
@@ -415,9 +401,10 @@ describe('runChatTurn: how a broken stream ends (the usage the ledger settles on
     expect(result).toMatchObject({ usageFinal: false, usage: { input_tokens: 10, output_tokens: 3 }, rejectedBeforeStream: false });
   });
 
-  it('an in-band error event does not end reading: later text and the final usage still count, the answer is incomplete', async () => {
+  it('an in-band error part does not end reading: later text and the final usage still count, the answer is incomplete', async () => {
     const events = [start, textStart, piece('a'), { type: 'error', error: { type: 'overloaded_error' } }, piece('b'), ...finish];
-    const { client } = fakeClient((o) => scripted(events, o));
+    // the Claude adapter itself throws on an error event: this is the translator's rule, on the parts of the mapper
+    const client: ChatProvider = { requestText: () => '', stream: () => anthropicParts(paced(events, {}, 0, undefined)) };
     const { result } = await drain(runChatTurn(baseArgs(client)));
     expect(result).toMatchObject({ complete: false, usageFinal: true, usage: final, assistantContent: [{ type: 'text', text: 'ab' }] });
   });
@@ -434,7 +421,7 @@ describe('runChatTurn: how a broken stream ends (the usage the ledger settles on
     ['an event of an unknown type', { type: 'brand_new_event' }],
     ['an in-band error event', { type: 'error' }],
   ])('%s alone proves the stream started: a later 529 is not "before the stream"', async (_name, event) => {
-    const { client } = fakeClient((o) => scripted([event], o, 0, Object.assign(new Error('x'), { status: 529 })));
+    const client = providerThat(anthropicMapper()(event), Object.assign(new Error('x'), { status: 529 }));
     const { events, result } = await drain(runChatTurn(baseArgs(client)));
     expect(events).toEqual([]);
     expect(result.rejectedBeforeStream).toBe(false);
@@ -451,39 +438,33 @@ describe('runChatTurn: the idle timer counts every event, not only the ones the 
     ['unreadable events', null],
   ])('%s keep a silent answer alive', async (_name, quiet) => {
     const thinking = { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } };
-    const stream = (): FakeStream => ({
-      abort: vi.fn(),
-      async *[Symbol.asyncIterator]() {
-        yield start as unknown as Raw;
-        yield thinking as unknown as Raw;
-        for (let i = 0; i < 3; i++) {
-          await new Promise((resolve) => setTimeout(resolve, gap)); // 75 s with nothing to show, under the total timeout
-          yield quiet as unknown as Raw;
-        }
-        for (const e of [{ type: 'content_block_stop', index: 0 }, textStart, piece('a'), ...finish]) yield e as unknown as Raw;
-      },
-    });
-    const { client, streams } = fakeClient(stream);
+    async function* stream() {
+      yield start;
+      yield thinking;
+      for (let i = 0; i < 3; i++) {
+        await new Promise((resolve) => setTimeout(resolve, gap)); // 75 s with nothing to show, under the total timeout
+        yield quiet;
+      }
+      yield* [{ type: 'content_block_stop', index: 0 }, textStart, piece('a'), ...finish];
+    }
+    const { client, calls } = fakeClient((o) => claudeEvents(stream(), o.signal));
     const p = drain(runChatTurn(baseArgs(client)));
     await vi.advanceTimersByTimeAsync(gap * 3);
     const { result } = await p;
     expect(result.complete).toBe(true);
-    expect(streams[0]!.abort).not.toHaveBeenCalled();
+    expect(calls[0]!.options.signal?.aborted).toBe(false);
     expect(logs).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('the idle clock restarts at each event and fires one idle timeout after the last one', async () => {
-    const forever = (o: Opts): FakeStream => ({
-      abort: vi.fn(),
-      async *[Symbol.asyncIterator]() {
-        yield start as unknown as Raw;
-        await new Promise((resolve) => setTimeout(resolve, gap));
-        yield think as unknown as Raw;
-        await new Promise<never>((_, reject) => o.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
-      },
-    });
-    const { client } = fakeClient(forever);
+    async function* forever() {
+      yield start;
+      await new Promise((resolve) => setTimeout(resolve, gap));
+      yield think;
+      await new Promise<never>(() => undefined);
+    }
+    const { client } = fakeClient((o) => claudeEvents(forever(), o.signal));
     let settled = false;
     const p = drain(runChatTurn(baseArgs(client))).finally(() => {
       settled = true;
@@ -549,15 +530,14 @@ describe('runChatTurn: idle time before the first text', () => {
 
 describe('runChatTurn: cleanup', () => {
   it('aborts the stream and clears the timers when the consumer stops iterating early', async () => {
-    const { client, streams, calls } = fakeClient((o) => scripted(recorded('cited-answer'), o));
+    const { client, calls } = fakeClient((o) => scripted(recorded('cited-answer'), o));
     const gen = runChatTurn(baseArgs(client));
     const first = await gen.next();
     expect(first.done).toBe(false);
     expect(vi.getTimerCount()).toBeGreaterThan(0); // the total timer is armed while the turn is live
     const ended = await gen.return({} as TurnResult);
     expect(ended.done).toBe(true);
-    expect(streams[0]!.abort).toHaveBeenCalled();
-    expect(calls[0]!.options?.signal?.aborted).toBe(true);
+    expect(calls[0]!.options.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 

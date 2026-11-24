@@ -7,7 +7,7 @@ import { markCitations, tapProvider } from './answer';
 import { isCritical } from './cases';
 import type { EvalCase } from './cases';
 import { runCodeChecks } from './checks';
-import type { EvalChat, EvalClients } from './clients';
+import type { EvalClients } from './clients';
 import { JudgeError, judgeUncitedFacts, worstJudgeUsd } from './judge';
 
 export type RunEvalsOptions = {
@@ -60,8 +60,8 @@ export type EvalReport = {
   today: string;
   /** Tokens the corpus adds to the prompt (D14: switch to RAG at about 50k). */
   corpusTokens: number;
-  /** `counted`: the API's free count_tokens. `estimated`: chars / 3 * 1.44, when the provider has no free count or it failed. */
-  corpusTokensMethod: 'counted' | 'estimated';
+  /** `estimated`: chars / 3 * 1.44. (Older stored reports may say `counted`.) */
+  corpusTokensMethod: 'estimated';
   cases: CaseSummary[];
   /**
    * `expected`: every run of a case with `mustCite`, whether or not it was made. `cited`: those with a finished answer
@@ -113,18 +113,6 @@ const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id 
 const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
 
 export const estimateCorpusTokens = (docs: CorpusDoc[]): number => Math.ceil(estimateTokens(docs.map((d) => JSON.stringify(d)).join('\n')) * ESTIMATE_FACTOR);
-
-/** What the corpus costs in the prompt: the provider's free count where it has one, else an estimate. */
-async function countCorpusTokens(chat: EvalChat, docs: CorpusDoc[], cfg: ChatConfig, today: string): Promise<Pick<EvalReport, 'corpusTokens' | 'corpusTokensMethod'>> {
-  if (chat.countCorpus !== undefined) {
-    try {
-      return { corpusTokens: await chat.countCorpus(docs, cfg, today), corpusTokensMethod: 'counted' };
-    } catch {
-      // estimated below
-    }
-  }
-  return { corpusTokens: estimateCorpusTokens(docs), corpusTokensMethod: 'estimated' };
-}
 
 const DEFAULT_RETRY_DELAY_MS = 2000;
 
@@ -178,7 +166,7 @@ export async function runEvals(opts: RunEvalsOptions): Promise<EvalReport> {
 
   const name = ownerName(docs);
   const cfg: ChatConfig = { ...CHAT_CONFIG, provider: chat.name, model, prices };
-  const corpus = await countCorpusTokens(chat, docs, cfg, today);
+  const corpus: Pick<EvalReport, 'corpusTokens' | 'corpusTokensMethod'> = { corpusTokens: estimateCorpusTokens(docs), corpusTokensMethod: 'estimated' };
   // What a chat turn costs at most; charged for any turn whose price is unknown so the --max-cost guard never counts it as free.
   const worstTurnUsd = worstCaseUsd(prices, corpus.corpusTokens + REQUEST_MARGIN_TOKENS, cfg.maxTokens);
   const worstJudge = worstJudgeUsd(judge.prices);

@@ -1,3 +1,4 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { describe, expect, it, vi } from 'vitest';
 import { JudgeError, anthropicJudge, judgeQuestion, judgeSystemPrompt, judgeUncitedFacts } from './judge';
 
@@ -9,18 +10,23 @@ const JUDGE_SYSTEM_PROMPT = judgeSystemPrompt(NAME);
 
 type Reply = { content: unknown[]; stop_reason: string; usage: Record<string, unknown> };
 const reply = (text: string, over: Partial<Reply> = {}): Reply => ({
-  content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }],
+  content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text }],
   stop_reason: 'end_turn',
   usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: null, cache_creation_input_tokens: null },
   ...over,
 });
 const clientReturning = (r: Reply | Error) => {
-  const create = vi.fn<(body: unknown, opts?: unknown) => Promise<Reply>>(async () => {
-    if (r instanceof Error) throw r;
-    return r;
-  });
-  return { create, client: anthropicJudge({ messages: { create } } as never) };
+  /** Gets the body of each request; an error with a status is that HTTP reply. */
+  const create = vi.fn<(body: unknown) => Reply | Error>(() => r);
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const out = create(JSON.parse(String(init?.body)));
+    if (out instanceof Error) return new Response('{"type":"error","error":{"type":"api_error","message":"x"}}', { status: (out as Error & { status: number }).status });
+    return new Response(JSON.stringify({ id: 'msg_j', type: 'message', role: 'assistant', model: 'm', ...out }), { headers: { 'content-type': 'application/json' } });
+  };
+  return { create, client: anthropicJudge((id, watched) => createAnthropic({ authToken: 'test-key', baseURL: 'http://127.0.0.1:1/v1', fetch: watched })(id), fetch) };
 };
+/** The text of the request's `system` or of one message: each is a list of text blocks. */
+const textIn = (blocks: unknown): string => (blocks as { text: string }[]).map((b) => b.text).join('');
 const verdict = (uncited_fact: boolean, reason = 'because') => JSON.stringify({ uncited_fact, reason });
 
 describe('judge prompt (D19: one narrow yes/no question)', () => {
@@ -29,8 +35,8 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
     expect(judgeSystemPrompt('Sam')).not.toMatch(/Alex|Tan\b/);
     const { create, client } = clientReturning(reply(verdict(false)));
     await judgeUncitedFacts(client, JUDGE, 'x', { name: 'Sam' });
-    const body = create.mock.calls[0]![0] as { system: string; output_config: unknown };
-    expect(body.system).toBe(judgeSystemPrompt('Sam'));
+    const body = create.mock.calls[0]![0] as { system: unknown; output_config: unknown };
+    expect(textIn(body.system)).toBe(judgeSystemPrompt('Sam'));
     expect(JSON.stringify(body.output_config)).toContain('a fact about Sam.');
   });
 
@@ -89,7 +95,7 @@ describe('judgeUncitedFacts: the answer is fenced and untrusted', () => {
   const sent = async (answer: string, options?: { fenceToken?: string }) => {
     const { create, client } = clientReturning(reply(verdict(false)));
     await judgeUncitedFacts(client, JUDGE, answer, { name: NAME, ...options });
-    return (create.mock.calls[0]![0] as { messages: Array<{ content: string }> }).messages[0]!.content;
+    return textIn((create.mock.calls[0]![0] as { messages: Array<{ content: unknown }> }).messages[0]!.content);
   };
 
   it('wraps the answer between BEGIN and END lines that carry a token', async () => {
@@ -119,19 +125,19 @@ describe('judgeUncitedFacts: the answer is fenced and untrusted', () => {
 });
 
 describe('judgeUncitedFacts', () => {
-  it('sends a plain messages.create with the judge model, low effort, a json schema, enough max_tokens and no sampling parameters', async () => {
+  it('sends a plain Messages request with the judge model, low effort, a json schema, enough max_tokens and no sampling parameters', async () => {
     const { create, client } = clientReturning(reply(verdict(false)));
     await judgeUncitedFacts(client, JUDGE, 'Alex worked at Acme.⟦1⟧', { name: NAME });
     const body = create.mock.calls[0]![0] as Record<string, unknown>;
     expect(body['model']).toBe('claude-opus-5-5');
     expect(body['max_tokens']).toBeGreaterThanOrEqual(1000);
-    expect(body['system']).toBe(JUDGE_SYSTEM_PROMPT);
+    expect(textIn(body['system'])).toBe(JUDGE_SYSTEM_PROMPT);
     expect(body['output_config']).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
     for (const k of ['temperature', 'top_p', 'top_k', 'thinking', 'tools', 'stream']) expect(body).not.toHaveProperty(k);
-    const messages = body['messages'] as Array<{ role: string; content: string }>;
+    const messages = body['messages'] as Array<{ role: string; content: unknown }>;
     expect(messages).toHaveLength(1);
     expect(messages[0]!.role).toBe('user');
-    expect(messages[0]!.content).toContain('Alex worked at Acme.⟦1⟧');
+    expect(textIn(messages[0]!.content)).toContain('Alex worked at Acme.⟦1⟧');
   });
 
   it('maps the verdict and prices the usage (opus: $4 in / $20 out per million)', async () => {
@@ -147,7 +153,7 @@ describe('judgeUncitedFacts', () => {
     ['wrong shape', reply(JSON.stringify({ uncited_fact: 'yes', reason: 'r' }))],
     ['missing reason', reply(JSON.stringify({ uncited_fact: false }))],
     ['extra keys', reply(JSON.stringify({ uncited_fact: false, reason: 'r', other: 1 }))],
-    ['no text block', reply('', { content: [{ type: 'thinking', thinking: '' }] })],
+    ['no text block', reply('', { content: [{ type: 'thinking', thinking: '', signature: 's' }] })],
     ['cut off by max_tokens', reply(verdict(false), { stop_reason: 'max_tokens' })],
     ['a refusal', reply(verdict(false), { stop_reason: 'refusal' })],
   ])('fails closed (throws JudgeError, never a pass) on %s, and still reports the cost', async (_name, r) => {

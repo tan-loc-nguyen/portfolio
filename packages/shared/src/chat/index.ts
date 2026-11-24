@@ -9,12 +9,14 @@ export { buildMessagesRequest, handoffTool, orderDocs, systemPrompt } from './pr
 export { evalFingerprint, fingerprintInput } from './fingerprint.ts';
 export { isDocIndex, translateStream } from './stream.ts';
 export type { StreamResult } from './stream.ts';
-export { anthropicMapper, anthropicProvider } from './providers/anthropic.ts';
+export { ANTHROPIC_WIRE, anthropicMapper, anthropicProvider } from './providers/anthropic.ts';
 export { openaiProvider } from './providers/openai.ts';
 export { openrouterCostUsd, openrouterProvider } from './providers/openrouter.ts';
 // the eval judge calls these providers too: same privacy fields, same reading of usage
 export { PROVIDER_OPTIONS, WIRE_BODY, usageFromTotals, withBody } from './providers/markerAdapter.ts';
-export type { MarkerProviderName, ModelFactory } from './providers/markerAdapter.ts';
+export type { MarkerProviderName } from './providers/markerAdapter.ts';
+export { watchedFetch } from './providers/modelCall.ts';
+export type { ModelFactory } from './providers/modelCall.ts';
 export type { ChatProvider, ProviderPart, TurnInput } from './providers/types.ts';
 export { runChatTurn } from './run.ts';
 export type { RunChatTurnArgs, TurnResult } from './run.ts';

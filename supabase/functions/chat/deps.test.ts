@@ -5,9 +5,7 @@ import type { CorpusDoc } from '@portfolio/shared/chat';
 import {
   ChatDbError,
   DB_TIMEOUT_MS,
-  MODEL_REQUEST_TIMEOUT_MS,
   buildDeps,
-  createAnthropicClient,
   createChatProvider,
   createChatDb,
   createServiceClient,
@@ -329,24 +327,6 @@ describe('createServiceClient', () => {
 });
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-describe('createAnthropicClient', () => {
-  it('disables SDK retries and sets a connection timeout within the turn limit; no baseURL', () => {
-    const create = vi.fn(() => ({ beta: {} }) as never);
-    createAnthropicClient('sk-ant-x', create as never);
-    expect(create).toHaveBeenCalledWith({ apiKey: 'sk-ant-x', maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
-    expect(MODEL_REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(LIMITS.modelTotalTimeoutMs);
-    expect(Object.keys((create.mock.calls[0] as unknown[])[0] as object)).not.toContain('baseURL');
-  });
-  it('the real constructor accepts these options and honours ANTHROPIC_BASE_URL by itself', () => {
-    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://127.0.0.1:1');
-    const client = createAnthropicClient('sk-ant-x') as unknown as { baseURL: string; maxRetries: number; timeout: number };
-    expect(client.maxRetries).toBe(0);
-    expect(client.timeout).toBe(MODEL_REQUEST_TIMEOUT_MS);
-    expect(client.baseURL).toBe('http://127.0.0.1:1');
-    vi.unstubAllEnvs();
-  });
-});
-
 describe('createChatProvider', () => {
   const DOCS: CorpusDoc[] = [
     {
@@ -362,13 +342,12 @@ describe('createChatProvider', () => {
   it.each([
     ['openai', 'https://api.openai.com/v1/responses', { store: false }],
     ['openrouter', 'https://openrouter.ai/api/v1/chat/completions', { max_tokens: 4096, stream_options: { include_usage: true }, provider: { data_collection: 'deny' } }],
-  ] as const)('%s: one request to its own API with its own key, whatever a base-URL variable says, and no Anthropic client', async (provider, url, body) => {
+  ] as const)('%s: one request to its own API with its own key, whatever a base-URL variable says', async (provider, url, body) => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     for (const name of ['OPENAI_BASE_URL', 'OPENROUTER_BASE_URL', 'ANTHROPIC_BASE_URL']) vi.stubEnv(name, 'http://127.0.0.1:1');
     for (const name of ['OPENAI_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'k-from-the-environment');
     const sent: { url: string; auth: string | null; body: unknown }[] = [];
-    const create = vi.fn();
-    const chat = createChatProvider({ provider, providerKey: 'k-given' }, create, async (target, init) => {
+    const chat = createChatProvider({ provider, providerKey: 'k-given' }, async (target, init) => {
       sent.push({ url: String(target), auth: new Headers(init?.headers).get('authorization'), body: JSON.parse(String(init?.body)) });
       return new Response('{"error":{"message":"x"}}', { status: 401 });
     });
@@ -377,14 +356,35 @@ describe('createChatProvider', () => {
       for await (const part of chat.stream({ docs: DOCS, history: [], question: 'q', today: '2026-11-17', config }, new AbortController().signal)) void part;
     }).rejects.toMatchObject({ status: 401, message: 'model call failed' });
     expect(sent).toEqual([{ url, auth: 'Bearer k-given', body: expect.objectContaining({ model: 'some-model', ...body }) }]);
-    expect(create).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
   });
 
-  it('anthropic builds the Anthropic client with the provider key', () => {
-    const create = vi.fn(() => ({ beta: {} }) as never);
-    createChatProvider({ provider: 'anthropic', providerKey: 'sk-ant-x' }, create);
-    expect(create).toHaveBeenCalledWith('sk-ant-x');
+  async function claudeRequest(env: Omit<Parameters<typeof createChatProvider>[0], 'provider' | 'providerKey'> = {}) {
+    // nothing in the environment may redirect the paid key, replace it or add headers
+    for (const [name, value] of Object.entries({ ANTHROPIC_BASE_URL: 'http://evil.example', ANTHROPIC_API_KEY: 'k-from-the-environment', ANTHROPIC_AUTH_TOKEN: 'k-from-the-environment', ANTHROPIC_CUSTOM_HEADERS: 'x-extra: from-the-environment' })) vi.stubEnv(name, value);
+    const sent: { url: string; headers: Record<string, string> }[] = [];
+    const chat = createChatProvider({ provider: 'anthropic', providerKey: 'sk-ant-x', ...env }, async (target, init) => {
+      sent.push({ url: String(target), headers: Object.fromEntries(new Headers(init?.headers)) });
+      return new Response('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', { status: 529 });
+    });
+    const config = { ...CHAT_CONFIG, provider: 'anthropic' as const, model: 'claude-sonnet-5-5' };
+    await expect(async () => {
+      for await (const part of chat.stream({ docs: DOCS, history: [], question: 'q', today: '2026-11-17', config }, new AbortController().signal)) void part;
+    }).rejects.toMatchObject({ status: 529, message: 'model call failed' });
+    vi.unstubAllEnvs();
+    return sent;
+  }
+
+  it('anthropic: one request (no retry) to its own API, with the key as a bearer token and the pinned API version', async () => {
+    const sent = await claudeRequest();
+    expect(sent.map((s) => s.url)).toEqual(['https://api.anthropic.com/v1/messages']);
+    expect(sent[0]!.headers).toMatchObject({ authorization: 'Bearer sk-ant-x', 'anthropic-version': '2026-10-21' });
+    expect(Object.keys(sent[0]!.headers)).not.toContain('x-api-key');
+    expect(JSON.stringify(sent[0]!.headers)).not.toContain('from-the-environment');
+  });
+
+  it.each(['http://127.0.0.1:4010', 'http://127.0.0.1:4010/'])('anthropic: the checked override %s is the only way to another base URL', async (anthropicBaseUrl) => {
+    expect((await claudeRequest({ anthropicBaseUrl })).map((s) => s.url)).toEqual(['http://127.0.0.1:4010/v1/messages']);
   });
 });
 

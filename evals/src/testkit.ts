@@ -21,7 +21,7 @@ export const configOf = (chat: Provider, judge: Provider): ModelConfig => ({
 
 export const HOSTS: Record<Provider, string> = { anthropic: 'api.anthropic.com', openai: 'api.openai.com', openrouter: 'openrouter.ai' };
 
-type Seen = { url: URL; headers: Record<string, string>; body: Record<string, unknown>; kind: 'chat' | 'judge' | 'count' };
+type Seen = { url: URL; headers: Record<string, string>; body: Record<string, unknown>; kind: 'chat' | 'judge' };
 
 const anthropicStream = (): string =>
   (JSON.parse(readFileSync(join(fixtures, 'cited-answer.json'), 'utf8')) as Array<{ type: string }>).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
@@ -54,6 +54,21 @@ type FakeOptions = {
   judge?: (provider: Provider) => Response;
 };
 
+/** Claude events as they are produced, as a 200 event stream. */
+export function claudeEventStream(events: Iterable<unknown> | AsyncIterable<unknown>): Response {
+  const source = (async function* () {
+    yield* events;
+  })();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const step = await source.next();
+      if (step.done === true) controller.close();
+      else controller.enqueue(new TextEncoder().encode(`event: ${(step.value as { type: string }).type}\ndata: ${JSON.stringify(step.value)}\n\n`));
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
 export const eventStream = (text: string): Response => new Response(text, { status: 200, headers: { 'content-type': 'text/event-stream' } });
 export const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -64,9 +79,9 @@ export function fakeProviders(options: FakeOptions = {}): { fetch: typeof global
     const provider = (Object.keys(HOSTS) as Provider[]).find((p) => HOSTS[p] === url.host);
     if (provider === undefined) throw new Error(`a request to an unknown host: ${url.host}`);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    const kind = url.pathname.endsWith('/count_tokens') ? 'count' : body['stream'] === true ? 'chat' : 'judge';
+    if (!/\/(messages|responses|chat\/completions)$/.test(url.pathname)) throw new Error(`a request to an unknown path: ${url.pathname}`);
+    const kind = body['stream'] === true ? 'chat' : 'judge';
     seen.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()), body, kind });
-    if (kind === 'count') return json({ input_tokens: 'messages' in body ? 100 * (body['messages'] as unknown[]).length : 0 });
     if (kind === 'chat') return options.chat?.(provider) ?? eventStream(citedStream(provider));
     return options.judge?.(provider) ?? json(judgeReply(provider));
   };

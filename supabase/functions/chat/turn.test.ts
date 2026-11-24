@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { CHAT_CONFIG, LIMITS, anthropicProvider, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
-import type { ChatEvent, StoredTurn } from '@portfolio/shared/chat';
+import { CHAT_CONFIG, LIMITS, buildMessagesRequest, costUsd, estimateTokens, systemPrompt, worstCaseUsd } from '@portfolio/shared/chat';
+import type { ChatEvent, ChatProvider, StoredTurn } from '@portfolio/shared/chat';
 import { createHandler } from './handler.ts';
 import type { BeginTurnResult, Deps } from './handler.ts';
 import { ADMITTED, SESSION, TEST_ENV, VERSION, chatRequest, fakeModel, makeFakeDb, parseSse, rawAnswer, readEvents, testDocs } from './testkit.ts';
@@ -84,7 +84,14 @@ describe('a successful turn', () => {
     const { handler, model } = setup({ begin: { ...ADMIT, history } });
     await (await handler(chatRequest({ sessionId: SESSION, message: ' Hello there ' }))).text();
     expect(model.calls).toHaveLength(1);
-    expect(model.calls[0]?.request).toEqual(buildMessagesRequest(testDocs(), history, 'Hello there', CHAT_CONFIG, TODAY));
+    // the wire form of that request: `system` is one block, and neighbouring messages of one role are one message
+    const expected = buildMessagesRequest(testDocs(), history, 'Hello there', CHAT_CONFIG, TODAY);
+    const blocks = (messages: unknown) => (messages as { role: string; content: object[] }[]).flatMap((m) => m.content.map((c) => ({ role: m.role, ...c })));
+    const sent = model.calls[0]!.request;
+    expect(blocks(sent['messages'])).toEqual(blocks(expected.messages));
+    expect(sent['system']).toEqual([{ type: 'text', text: expected.system }]);
+    expect(sent['tools']).toEqual(expected.tools);
+    expect(sent['output_config']).toEqual(expected.output_config);
     expect(model.calls[0]?.request).toMatchObject({ model: CHAT_CONFIG.model, max_tokens: LIMITS.maxTokens });
     expect(model.calls[0]?.signal).toBeInstanceOf(AbortSignal);
   });
@@ -465,11 +472,11 @@ describe('a request refused before any billing releases the reservation (rejecte
     expect(settleArgs(db)).toEqual([['reservation-1', reservedAmount(db)]]);
   });
 
-  it('client.beta.messages.stream throwing synchronously: a status-less error settles at reserved, a 401 releases; both once, with unavailable + done', async () => {
+  it('a provider that fails at once on its first read: a status-less error settles at reserved, a 401 releases; both once, with unavailable + done', async () => {
     for (const [status, ledger] of [[undefined, 'settle'], [401, 'release']] as const) {
       const db = makeFakeDb({}, ADMITTED);
-      const client = { beta: { messages: { stream: () => { throw apiError(status); } } } } as unknown as Parameters<typeof anthropicProvider>[0];
-      const handler = createHandler({ db, provider: anthropicProvider(client), now: () => NOW, env: TEST_ENV });
+      const provider: ChatProvider = { requestText: () => 'x', async *stream() { yield* []; throw apiError(status); } };
+      const handler = createHandler({ db, provider, now: () => NOW, env: TEST_ENV });
       const { events } = await readEvents(await handler(chatRequest()));
       expect(shape(events)).toEqual(['notice:unavailable', 'done']);
       expect(db.count(ledger)).toBe(1);
@@ -804,6 +811,6 @@ describe('portability and storage rules', () => {
     expect(src).not.toMatch(/from ['"]node:/);
     expect(src).not.toMatch(/\bconsole\./);
     expect(src).not.toMatch(/\.select\(/); // chat_messages is insert-only for the service role: never read an insert back
-    expect(src).not.toMatch(/^import (?!type)[^;]*@anthropic-ai\/sdk/m);
+    expect(src).not.toMatch(/^import (?!type)[^;]*@ai-sdk\//m);
   });
 });

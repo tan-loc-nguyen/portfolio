@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it } from 'vitest';
 import { parseMarkdownDoc } from '../corpus/parse';
 import type { CorpusDoc } from '../corpus/schema';
@@ -10,7 +9,7 @@ import { translateStream } from './stream';
 import { ChatEventSchema } from './types';
 import type { ChatEvent } from './types';
 
-type Raw = Anthropic.Beta.Messages.BetaRawMessageStreamEvent;
+type Raw = Record<string, unknown>;
 type Result = Awaited<ReturnType<typeof run>>['result'];
 
 const FIXTURES = join(import.meta.dirname, '../../../../data/example/corpus');

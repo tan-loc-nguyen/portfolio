@@ -20,6 +20,8 @@ export type ChatEnv = {
   provider: Provider;
   /** The key of `provider`, for that provider only. Never log. */
   providerKey: string;
+  /** Local tests only: the checked loopback `ANTHROPIC_BASE_URL`. */
+  anthropicBaseUrl?: string;
   ipHashSalt: string;
   allowedOrigins: string[];
 };
@@ -96,8 +98,8 @@ export function readChatEnv(getEnv: GetEnv, provider: Provider = MODEL_CONFIG.ch
   const supabaseUrl = nonEmpty(getEnv, 'SUPABASE_URL');
   if (!/^https?:\/\/[^\s]+$/.test(supabaseUrl)) throw new EnvError('SUPABASE_URL', 'must be an http(s) URL');
   // ANTHROPIC_BASE_URL would redirect the paid key: loopback http only, never on the hosted platform (SB_REGION)
-  const baseUrl = getEnv('ANTHROPIC_BASE_URL');
-  if (provider === 'anthropic' && baseUrl !== undefined && baseUrl !== '' && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
+  const baseUrl = provider === 'anthropic' ? getEnv('ANTHROPIC_BASE_URL') || undefined : undefined;
+  if (baseUrl !== undefined && (!LOOPBACK_BASE_URL.test(baseUrl) || getEnv('SB_REGION') !== undefined)) {
     throw new EnvError('ANTHROPIC_BASE_URL', 'must be unset (it is only for local tests, with a loopback http URL, and never on the hosted platform)');
   }
   return {
@@ -105,6 +107,7 @@ export function readChatEnv(getEnv: GetEnv, provider: Provider = MODEL_CONFIG.ch
     serviceKey: resolveServiceKey(getEnv),
     provider,
     providerKey: nonEmpty(getEnv, PROVIDER_KEYS[provider]),
+    ...(baseUrl !== undefined && { anthropicBaseUrl: baseUrl }),
     ipHashSalt: parseSalt(getEnv('IP_HASH_SALT')),
     allowedOrigins: parseAllowedOrigins(getEnv('ALLOWED_ORIGINS')),
   };

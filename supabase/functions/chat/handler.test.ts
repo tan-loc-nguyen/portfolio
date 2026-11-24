@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { LIMITS, anthropicProvider } from '@portfolio/shared/chat';
+import { LIMITS } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
+import { createChatProvider } from './deps.ts';
 import { createHandler, runAdmittedTurn, withDocsCache } from './handler.ts';
 import type { AdmittedTurn, Deps } from './handler.ts';
 import { hashIp } from './request.ts';
@@ -13,8 +14,11 @@ const NOW = new Date('2026-11-17T23:59:30.000Z');
 function setup(opts: { db?: ReturnType<typeof makeFakeDb>; runner?: (ctx: AdmittedTurn) => Promise<void> } = {}) {
   const db = opts.db ?? makeFakeDb();
   const modelCalls: unknown[] = [];
-  const client = { beta: { messages: { stream: (...a: unknown[]) => { modelCalls.push(a); throw new Error('no model call expected'); } } } } as unknown as Parameters<typeof anthropicProvider>[0];
-  const deps: Deps = { db, provider: anthropicProvider(client), now: () => NOW, env: TEST_ENV };
+  const provider = createChatProvider({ provider: 'anthropic', providerKey: 'test-key' }, async (...a) => {
+    modelCalls.push(a);
+    throw new Error('no model call expected');
+  });
+  const deps: Deps = { db, provider, now: () => NOW, env: TEST_ENV };
   const handler = createHandler(deps, opts.runner ?? runAdmittedTurn);
   return { db, handler, modelCalls, deps };
 }
@@ -484,6 +488,6 @@ describe('portability', () => {
     expect(src).not.toMatch(/from ['"]node:/);
     expect(src).not.toMatch(/\bconsole\./);
     expect(src).not.toMatch(/\bprocess\./);
-    expect(src).not.toMatch(/^import (?!type)[^;]*@anthropic-ai\/sdk/m); // the SDK is a type-only import
+    expect(src).not.toMatch(/^import (?!type)[^;]*@ai-sdk\//m); // only deps.ts builds a model
   });
 });

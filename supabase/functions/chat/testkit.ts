@@ -1,6 +1,7 @@
 // Test helpers shared by handler.test.ts (and the Task 6.2 tests). No vitest import, so it stays plain TypeScript.
-import { ChatEventSchema, anthropicProvider } from '@portfolio/shared/chat';
+import { ChatEventSchema } from '@portfolio/shared/chat';
 import type { ChatEvent, CorpusDoc } from '@portfolio/shared/chat';
+import { createChatProvider } from './deps.ts';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
 export const ORIGIN = 'https://tan.dev';
@@ -97,52 +98,53 @@ const isWait = (s: Step): s is { wait: Promise<void> } => 'wait' in s;
 const isThrow = (s: Step): s is { throw: unknown } => 'throw' in s;
 
 type FakeModel = {
-  /** The real Claude adapter over the fake SDK client. */
+  /** The production Claude provider over the fake `fetch`. */
   provider: Deps['provider'];
-  /** Every `stream(request, options)` call. */
+  /** Every request the fake received: its JSON body and signal. */
   calls: { request: Record<string, unknown>; signal: AbortSignal | undefined }[];
-  /** Number of times the SDK stream's `abort()` was called. */
-  aborts(): number;
 };
 
+const frame = (event: Raw): string => `event: ${String(event['type'])}\ndata: ${JSON.stringify(event)}\n\n`;
+
 /**
- * A fake `client.beta.messages.stream`: replays `steps` (raw API events, a `{ wait }` stall, or a `{ throw }` failure). Like the
- * real SDK, aborting the passed signal rejects a pending wait.
+ * A fake Messages API: replays `steps` (raw API events, a `{ wait }` stall, or a `{ throw }` failure). A `{ throw }` before
+ * any event is the HTTP request itself failing: an error with a `status` is that HTTP reply, any other one is no reply at
+ * all. After an event it breaks the body. Like a real `fetch`, aborting the signal fails whatever is pending.
  */
 export function fakeModel(steps: Step[] | ((n: number) => Step[])): FakeModel {
   const calls: FakeModel['calls'] = [];
-  let aborts = 0;
-  const client = {
-    beta: {
-      messages: {
-        stream: (request: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
-          const signal = options?.signal;
-          const mine = typeof steps === 'function' ? steps(calls.length) : steps;
-          calls.push({ request, signal });
-          const abortErr = Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' });
-          return {
-            abort: () => {
-              aborts++;
-            },
-            async *[Symbol.asyncIterator]() {
-              const gone = new Promise<never>((_, reject) => {
-                if (signal?.aborted) reject(abortErr);
-                signal?.addEventListener('abort', () => reject(abortErr), { once: true });
-              });
-              gone.catch(() => undefined);
-              for (const step of mine) {
-                if (signal?.aborted) throw abortErr;
-                if (isWait(step)) await Promise.race([step.wait, gone]);
-                else if (isThrow(step)) throw step.throw;
-                else yield step;
-              }
-            },
-          };
-        },
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const signal = init?.signal ?? undefined;
+    const queue = [...(typeof steps === 'function' ? steps(calls.length) : steps)];
+    calls.push({ request: JSON.parse(String(init?.body)) as Record<string, unknown>, signal });
+    const gone = new Promise<never>((_, reject) => {
+      const abort = () => reject(new DOMException('This operation was aborted', 'AbortError'));
+      if (signal?.aborted) abort();
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+    gone.catch(() => undefined);
+    const first = queue[0];
+    if (first !== undefined && isThrow(first)) {
+      const status = (first.throw as { status?: unknown }).status;
+      if (typeof status !== 'number') throw first.throw;
+      return new Response('{"type":"error","error":{"type":"api_error","message":"secret api text"}}', { status });
+    }
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        let step = queue.shift();
+        while (step !== undefined && isWait(step)) {
+          await Promise.race([step.wait, gone]);
+          step = queue.shift();
+        }
+        if (signal?.aborted) await gone;
+        if (step === undefined) controller.close();
+        else if (isThrow(step)) controller.error(step.throw);
+        else controller.enqueue(new TextEncoder().encode(frame(step)));
       },
-    },
-  } as unknown as Parameters<typeof anthropicProvider>[0];
-  return { provider: anthropicProvider(client), calls, aborts: () => aborts };
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  return { provider: createChatProvider({ provider: 'anthropic', providerKey: 'test-key' }, fetch), calls };
 }
 
 type AnswerOpts = {

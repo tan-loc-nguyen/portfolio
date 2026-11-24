@@ -1,7 +1,8 @@
 // OpenRouter's Chat Completions through the OpenAI client, citing with markers; its reported cost settles the turn (spec 7.7). Runtime-neutral.
 import type { ChatProvider, ProviderPart } from './types.ts';
 import { count, isRecord, markerProvider, usageFromTotals } from './markerAdapter.ts';
-import type { ModelFactory, Wire } from './markerAdapter.ts';
+import type { Wire } from './markerAdapter.ts';
+import type { ModelFactory } from './modelCall.ts';
 
 /** What the turn cost in USD, or undefined when that is not certain: then the configured prices apply. Never too low. */
 export function openrouterCostUsd(usage: Record<string, unknown>): number | undefined {

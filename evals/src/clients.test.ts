@@ -14,7 +14,7 @@ beforeEach(() => {
   // nothing in the environment may redirect a key or replace it
   for (const name of ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL']) vi.stubEnv(name, 'http://evil.example');
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'key-from-the-environment');
-  // the Anthropic SDK reads this whatever it is given, and lets it replace the auth header
+  // the direct Anthropic SDK read this and let it replace the auth header: nothing may do so now
   vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'Authorization: Bearer key-from-the-environment\nx-extra-header: from-the-environment');
 });
 afterEach(() => {
@@ -23,7 +23,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** The keys in a request's auth headers (the Anthropic SDK chooses between the two headers). */
+/** The keys in a request's auth headers (each SDK chooses between the two headers). */
 const authKeys = (headers: Record<string, string>): string[] =>
   [headers['authorization']?.replace(/^Bearer /, ''), headers['x-api-key']].filter((key) => key !== undefined);
 
@@ -51,7 +51,7 @@ describe('a key is only ever sent to its own provider', () => {
     });
     expect(report.results[0]!.failures).toEqual([]);
     expect(report).toMatchObject({ pass: true, provider: chat, model: `${chat}-chat-model`, judgeModel: `${judge}-judge-model`, citationRate: { cited: 1, expected: 1 } });
-    expect(new Set(fake.seen.map((s) => s.kind))).toEqual(new Set(chat === 'anthropic' ? ['count', 'chat', 'judge'] : ['chat', 'judge']));
+    expect(new Set(fake.seen.map((s) => s.kind))).toEqual(new Set(['chat', 'judge']));
     for (const sent of fake.seen) {
       const provider = sent.kind === 'judge' ? judge : chat;
       expect(sent.url.protocol).toBe('https:');

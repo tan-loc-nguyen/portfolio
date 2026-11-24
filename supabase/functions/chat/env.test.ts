@@ -169,6 +169,12 @@ describe('readChatEnv', () => {
   it('refuses even a loopback ANTHROPIC_BASE_URL on the hosted platform (SB_REGION present)', () => {
     expect(() => read(getter({ ...goodEnv, SB_REGION: 'eu-west-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9999' }))).toThrow(/ANTHROPIC_BASE_URL/);
   });
+  it('hands on the checked override, and nothing when it is unset or the provider is not anthropic', () => {
+    const url = 'http://127.0.0.1:18999';
+    expect(read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: url })).anthropicBaseUrl).toBe(url);
+    for (const unset of [undefined, '']) expect(read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: unset }))).not.toHaveProperty('anthropicBaseUrl');
+    expect(read(getter({ ...goodEnv, OPENAI_API_KEY: 'k-openai', ANTHROPIC_BASE_URL: url }), 'openai')).not.toHaveProperty('anthropicBaseUrl');
+  });
   it('never echoes the base url value', () => {
     expect(messageOf(() => read(getter({ ...goodEnv, ANTHROPIC_BASE_URL: 'http://evil-marker.example' })))).not.toContain('evil-marker');
   });

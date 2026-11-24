@@ -1,18 +1,16 @@
 // Real handler dependencies: `ChatDb` over supabase-js (service role, PostgREST) and the chat provider.
 // Runtime-neutral apart from npm imports, so Vitest tests it with fakes.
 // One timeout per DB call; errors carry the step name only (never a message, payload, IP or hash).
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
-import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
-import { LIMITS, anthropicProvider, isDocType, openaiProvider, openrouterProvider } from '@portfolio/shared/chat';
+import { ANTHROPIC_WIRE, LIMITS, anthropicProvider, isDocType, openaiProvider, openrouterProvider } from '@portfolio/shared/chat';
 import type { ChatProvider, CorpusDoc, ModelFactory, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import type { ChatEnv } from './env.ts';
 import type { BeginTurnResult, ChatDb, Deps } from './handler.ts';
 
 /** One DB round trip; a turn makes about ten. */
 export const DB_TIMEOUT_MS = 8000;
-/** Connect/headers guard only; the turn deadline lives in `runChatTurn`. */
-export const MODEL_REQUEST_TIMEOUT_MS = LIMITS.modelTotalTimeoutMs;
 
 /** Coarse enough to log: db error result, client timeout, transport failure, unexpected shape. */
 type ChatDbErrorKind = 'error' | 'timeout' | 'transport' | 'shape';
@@ -70,12 +68,12 @@ export function createServiceClient(
   }) as unknown as DbClient;
 }
 
-/** `maxRetries: 0` is load-bearing: one `stream()` must be one possibly-billed attempt. No baseURL: tests set ANTHROPIC_BASE_URL. */
-export function createAnthropicClient(apiKey: string, create: (opts: ConstructorParameters<typeof Anthropic>[0]) => Pick<Anthropic, 'beta'> = (o) => new Anthropic(o)): Pick<Anthropic, 'beta'> {
-  return create({ apiKey, maxRetries: 0, timeout: MODEL_REQUEST_TIMEOUT_MS, logLevel: 'off' });
-}
+// `baseURL` is always given: without it each SDK takes ANTHROPIC_BASE_URL or OPENAI_BASE_URL, sending the paid key elsewhere
+const anthropicModel =
+  (apiKey: string, baseURL: string): ModelFactory =>
+  (model, fetch) =>
+    createAnthropic({ authToken: apiKey, baseURL, headers: ANTHROPIC_WIRE.headers, fetch })(model);
 
-// `baseURL` is always given: without it the SDK takes OPENAI_BASE_URL, which would send the paid key elsewhere
 const openaiModel =
   (apiKey: string): ModelFactory =>
   (model, fetch) =>
@@ -87,15 +85,14 @@ const openrouterModel =
   (model, fetch) =>
     createOpenAI({ apiKey, baseURL: 'https://openrouter.ai/api/v1', fetch }).chat(model);
 
-/** Each provider gets only its own key. `fetchFn` is for tests, and only the AI SDK adapters use it. */
-export function createChatProvider(
-  env: Pick<ChatEnv, 'provider' | 'providerKey'>,
-  anthropic: (apiKey: string) => Pick<Anthropic, 'beta'> = createAnthropicClient,
-  fetchFn?: typeof globalThis.fetch,
-): ChatProvider {
+/** Each provider gets only its own key. The turn deadline is `runChatTurn`'s. `fetchFn` is for tests. */
+export function createChatProvider(env: Pick<ChatEnv, 'provider' | 'providerKey' | 'anthropicBaseUrl'>, fetchFn?: typeof globalThis.fetch): ChatProvider {
   switch (env.provider) {
-    case 'anthropic':
-      return anthropicProvider(anthropic(env.providerKey));
+    case 'anthropic': {
+      // the override is the local test fake, already checked by env.ts
+      const base = env.anthropicBaseUrl?.replace(/\/$/, '') ?? 'https://api.anthropic.com';
+      return anthropicProvider(anthropicModel(env.providerKey, `${base}/v1`), fetchFn);
+    }
     case 'openai':
       return openaiProvider(openaiModel(env.providerKey), fetchFn);
     case 'openrouter':

@@ -1,19 +1,16 @@
-// What the OpenAI and OpenRouter adapters share (spec 7.7): the call, the markers, the hand-off and the errors.
-// Runtime-neutral: the AI SDK is a type-only import, and `doStream` is called directly (it neither retries nor logs).
-import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Message, LanguageModelV4StreamPart, SharedV4ProviderOptions } from '@ai-sdk/provider';
+// What the OpenAI and OpenRouter adapters share (spec 7.7): the request, the markers and the hand-off. Runtime-neutral.
+import type { LanguageModelV4CallOptions, LanguageModelV4Message, SharedV4ProviderOptions } from '@ai-sdk/provider';
 import type { Usage } from '../../pricing.ts';
 import { ownerName } from '../../owner.ts';
 import { buildMarkerPrompt, handoffTool, orderDocs } from '../prompt.ts';
 import type { CorpusDoc } from '../../corpus/schema.ts';
 import { HANDOFF_TOOL_NAME, handoffReason } from './handoff.ts';
 import { createMarkerParser } from './markers.ts';
+import { callModel } from './modelCall.ts';
+import type { FetchFn, ModelFactory } from './modelCall.ts';
 import type { ChatProvider, ProviderPart, TurnInput } from './types.ts';
 
 export type MarkerProviderName = 'openai' | 'openrouter';
-type FetchFn = typeof globalThis.fetch;
-/** The provider's model, built around the given fetch: only there does the adapter see the real HTTP status. */
-export type ModelFactory = (modelId: string, fetch: FetchFn) => Pick<LanguageModelV4, 'doStream'>;
-
 /** How one provider reports the end and the usage on the wire; one per stream. */
 export type Wire = {
   /** The usage in one raw event, if any. */
@@ -157,76 +154,41 @@ function markedText(docs: CorpusDoc[]) {
   };
 }
 
-/** A failed call, rebuilt: the SDK's errors hold the request (corpus, history, question), so nothing of theirs is kept. */
-class ModelCallError extends Error {
-  /** Set only when the HTTP request itself was refused: the SDK invents statuses for errors inside a 200 stream. */
-  readonly status: number | undefined;
-  constructor(cause: unknown, httpStatus: number | undefined) {
-    super('model call failed');
-    const name = isRecord(cause) || cause instanceof Error ? (cause as { name?: unknown }).name : undefined;
-    this.name = typeof name === 'string' && /^[\w.:-]{1,64}$/.test(name) ? name : 'ModelCallError';
-    this.status = httpStatus;
-  }
-}
-
 export function markerProvider(name: MarkerProviderName, newWire: () => Wire, createModel: ModelFactory, baseFetch: FetchFn): ChatProvider {
   return {
     requestText: (input) => JSON.stringify({ ...markerCallOptions(name, input), body: WIRE_BODY[name] }),
     stream(input, signal) {
       const options = markerCallOptions(name, input);
-      return (async function* () {
-        let requests = 0;
-        let refusedStatus: number | undefined;
-        const watched: FetchFn = async (url, init) => {
-          // one possibly-billed attempt per turn
-          if (++requests > 1) throw new Error('second request');
-          const response = await baseFetch(url, withBody(init, WIRE_BODY[name]));
-          if (!response.ok) refusedStatus = response.status;
-          return response;
-        };
-        let reader: ReadableStreamDefaultReader<LanguageModelV4StreamPart> | undefined;
-        const cancel = (): void => {
-          void reader?.cancel().catch(() => undefined);
-        };
-        signal.addEventListener('abort', cancel, { once: true });
-        try {
-          const wire = newWire();
-          const marked = markedText(input.docs);
-          let reason: string | undefined;
-          let started = false;
-          reader = (await createModel(input.config.model, watched).doStream({ ...options, abortSignal: signal, includeRawChunks: true })).stream.getReader();
-          for (;;) {
-            const { done, value: part } = await reader.read();
-            if (done) break;
-            if (part.type === 'raw') {
-              // one per wire event, whatever it is
-              started = true;
-              const parts = wire.read(part.rawValue);
-              if (parts.length > 0) yield* parts;
-              else yield { type: 'activity' };
-            } else if (part.type === 'text-delta') {
-              yield* marked.push(part.delta);
-            } else if (part.type === 'text-end') {
-              marked.itemEnd();
-            } else if (part.type === 'tool-call') {
-              const handoff = part.toolName === HANDOFF_TOOL_NAME ? handoffReason(part.input) : null;
-              if (handoff !== null) yield { type: 'handoff', reason: handoff };
-            } else if (part.type === 'error') {
-              yield { type: 'error' };
-            } else if (part.type === 'finish' && started) {
-              reason = part.finishReason.unified;
-            }
+      const send: FetchFn = (url, init) => baseFetch(url, withBody(init, WIRE_BODY[name]));
+      return callModel({ modelId: input.config.model, createModel, options, send, signal }, async function* (stream) {
+        const wire = newWire();
+        const marked = markedText(input.docs);
+        let reason: string | undefined;
+        let started = false;
+        for await (const part of stream) {
+          if (part.type === 'raw') {
+            // one per wire event, whatever it is
+            started = true;
+            const parts = wire.read(part.rawValue);
+            if (parts.length > 0) yield* parts;
+            else yield { type: 'activity' };
+          } else if (part.type === 'text-delta') {
+            yield* marked.push(part.delta);
+          } else if (part.type === 'text-end') {
+            marked.itemEnd();
+          } else if (part.type === 'tool-call') {
+            const handoff = part.toolName === HANDOFF_TOOL_NAME ? handoffReason(part.input) : null;
+            if (handoff !== null) yield { type: 'handoff', reason: handoff };
+          } else if (part.type === 'error') {
+            yield { type: 'error' };
+          } else if (part.type === 'finish' && started) {
+            reason = part.finishReason.unified;
           }
-          yield* marked.end();
-          const ended = wire.end(reason);
-          if (ended !== null) yield { type: 'end', finished: ended.finished };
-        } catch (error) {
-          throw new ModelCallError(error, refusedStatus);
-        } finally {
-          signal.removeEventListener('abort', cancel);
-          cancel();
         }
-      })();
+        yield* marked.end();
+        const ended = wire.end(reason);
+        if (ended !== null) yield { type: 'end', finished: ended.finished };
+      });
     },
   };
 }

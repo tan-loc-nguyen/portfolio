@@ -13,11 +13,11 @@
       "@portfolio/shared/chat": [
         "../../packages/shared/src/chat/index.ts"
       ],
+      "@ai-sdk/anthropic": [
+        "./node_modules/@ai-sdk/anthropic"
+      ],
       "@ai-sdk/openai": [
         "./node_modules/@ai-sdk/openai"
-      ],
-      "@anthropic-ai/sdk": [
-        "./node_modules/@anthropic-ai/sdk"
       ],
       "@supabase/supabase-js": [
         "./node_modules/@supabase/supabase-js"

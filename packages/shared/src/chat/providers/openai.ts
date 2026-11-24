@@ -1,7 +1,8 @@
 // OpenAI on the Responses API, citing with markers. Runtime-neutral: the caller builds the model.
 import type { ChatProvider } from './types.ts';
 import { isRecord, markerProvider, usageFromTotals } from './markerAdapter.ts';
-import type { ModelFactory, Wire } from './markerAdapter.ts';
+import type { Wire } from './markerAdapter.ts';
+import type { ModelFactory } from './modelCall.ts';
 
 function openaiWire(): Wire {
   let over = false;

@@ -4,11 +4,11 @@ import { parseMarkdownDoc } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { EvalCase } from './cases';
-import { claudeClients, evalClients } from './clients';
+import { evalClients } from './clients';
 import { worstJudgeUsd } from './judge';
-import { runEvals } from './runner';
+import { REQUEST_MARGIN_TOKENS, estimateCorpusTokens, runEvals } from './runner';
 import type { RunEvalsOptions } from './runner';
-import { PRICES, citedStream, configOf, eventStream, fakeProviders, json, judgeReply } from './testkit';
+import { PRICES, citedStream, claudeEventStream, configOf, eventStream, fakeProviders, json, judgeReply } from './testkit';
 
 const root = join(import.meta.dirname, '../..');
 const FIXTURE_DIR = join(root, 'data/example/corpus');
@@ -30,48 +30,56 @@ type FakeOpts = {
   stream?: (question: string, call: number) => Stream | Error;
   /** judge verdict for the nth judge call; a string is returned as the raw text of the reply */
   judge?: (answer: string, call: number) => { uncited_fact: boolean; reason: string } | string | Error;
-  count?: (request: { messages: Array<{ content: unknown }> }) => number | Error;
 };
 
+type Sent = { messages: Array<{ role: string; content: Array<{ text?: string; title?: string; type: string }> }> };
+
+/** An error with a status is that HTTP reply; any other one is no reply at all. */
+const failed = (error: Error): Response => {
+  const { status } = error as Error & { status?: number };
+  if (status === undefined) throw error;
+  return json({ type: 'error', error: { type: 'api_error', message: error.message } }, status);
+};
+
+/** One fake Messages API: `stream` answers the chat requests and `create` the judge's; both get the request body. */
 function fakeClient(o: FakeOpts = {}) {
   const calls: Record<string, number> = {};
   const requests: Array<{ question: string; documentTitles: string[] }> = [];
+  const paths: string[] = [];
   let judgeCalls = 0;
-  const stream = vi.fn((request: { messages: Array<{ content: Array<{ text?: string; title?: string; type: string }> }> }) => {
+  const stream = vi.fn((request: Sent): Stream | AsyncIterable<unknown> | Error => {
     const last = request.messages.at(-1)!.content.at(-1)!.text!;
     const n = (calls[last] = (calls[last] ?? -1) + 1);
-    requests.push({ question: last, documentTitles: (request.messages[0]!.content as Array<{ title?: string }>).map((d) => d.title ?? '') });
-    const out = o.stream?.(last, n) ?? CITED;
-    return {
-      abort: vi.fn(),
-      async *[Symbol.asyncIterator]() {
-        if (out instanceof Error) throw out;
-        yield* out;
-      },
-    };
+    requests.push({ question: last, documentTitles: request.messages[0]!.content.filter((b) => b.type === 'document').map((d) => d.title ?? '') });
+    return o.stream?.(last, n) ?? CITED;
   });
-  const create = vi.fn(async (body: { messages: Array<{ content: string }> }) => {
-    const answer = body.messages[0]!.content;
+  const create = vi.fn((body: Sent): Record<string, unknown> | Error => {
+    const answer = body.messages[0]!.content[0]!.text!;
     const r = o.judge?.(answer, judgeCalls++) ?? { uncited_fact: false, reason: 'all facts cited' };
-    if (r instanceof Error) throw r;
+    if (r instanceof Error) return r;
     return {
       content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1000, output_tokens: 100 },
     };
   });
-  // docs-only counts: with no documents the request is the fixed system prompt + tools
-  const countTokens = vi.fn(async (request: { messages: Array<{ content: unknown }> }) => {
-    const r = o.count?.(request);
-    if (r instanceof Error) throw r;
-    const documents = request.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => (b as { type?: string }).type === 'document').length;
-    return { input_tokens: r ?? 1500 + documents * 1000 };
-  });
-  return { client: { beta: { messages: { stream, countTokens } }, messages: { create } } as never, stream, create, countTokens, requests };
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    paths.push(new URL(String(url)).pathname);
+    const body = JSON.parse(String(init?.body)) as Sent & { stream?: boolean };
+    if (body.stream === true) {
+      const out = stream(body);
+      return out instanceof Error ? failed(out) : claudeEventStream(out);
+    }
+    const out = create(body);
+    return out instanceof Error ? failed(out) : json({ id: 'msg_j', type: 'message', role: 'assistant', model: 'm', ...out });
+  };
+  return { fetch, stream, create, requests, paths };
 }
 
+const CLAUDE = configOf('anthropic', 'anthropic');
+
 const opts = (f: ReturnType<typeof fakeClient>, cases: EvalCase[], over: Partial<RunEvalsOptions> = {}): RunEvalsOptions => ({
-  clients: claudeClients(f.client),
+  clients: evalClients({ chat: 'k', judge: 'k' }, CLAUDE, f.fetch),
   docs,
   cases,
   model: 'claude-haiku-5-5',
@@ -223,9 +231,9 @@ describe('inputs', () => {
   it('single turns: no history, and the injected today (a fixed date) is in the final user turn', async () => {
     const f = fakeClient();
     await runEvals(opts(f, [c('a')], { repeats: 1, today: '2026-01-02' }));
-    const req = f.stream.mock.calls[0]![0] as unknown as { messages: Array<{ role: string; content: Array<{ text?: string }> }> };
-    expect(req.messages).toHaveLength(2);
-    expect(req.messages[1]!.content[0]!.text).toContain('2026-01-02');
+    const req = f.stream.mock.calls[0]![0];
+    expect(req.messages).toHaveLength(1); // no history: documents, date line and question are one user message
+    expect(req.messages[0]!.content.at(-2)!.text).toContain('2026-01-02');
   });
 
   it('rejects empty case lists and invalid repeats', async () => {
@@ -256,35 +264,25 @@ describe('report', () => {
   it('the order does not depend on which run finishes first', async () => {
     const f = fakeClient();
     // later calls finish first
-    f.stream.mockImplementation(((request: { messages: Array<{ content: Array<{ text?: string }> }> }) => {
+    f.stream.mockImplementation((request) => {
       const q = request.messages.at(-1)!.content.at(-1)!.text!;
       const delay = q === 'question a' ? 30 : 0;
-      return {
-        abort: vi.fn(),
-        async *[Symbol.asyncIterator]() {
-          await new Promise((r) => setTimeout(r, delay));
-          yield* CITED;
-        },
-      };
-    }) as never);
+      return (async function* () {
+        await new Promise((r) => setTimeout(r, delay));
+        yield* CITED;
+      })();
+    });
     const r = await runEvals(opts(f, [c('b'), c('a')], { repeats: 2 }));
     expect(r.results.map((x) => `${x.id}#${x.run}`)).toEqual(['a#1', 'a#2', 'b#1', 'b#2']);
   });
 
-  it('includes the corpus token count: counted with the API (request with the docs minus request without), free', async () => {
+  it('includes the corpus token count: an estimate, labelled as such, with no counting call', async () => {
     const f = fakeClient();
     const r = await runEvals(opts(f, [c('a')], { repeats: 1 }));
-    expect(r.corpusTokens).toBe(6000); // (1500 + 6 * 1000) - (1500 + 0)
-    expect(r.corpusTokensMethod).toBe('counted');
-    expect(f.countTokens).toHaveBeenCalledTimes(2);
-    expect((f.countTokens.mock.calls[0]![0] as unknown as { model: string }).model).toBe('claude-haiku-5-5');
-  });
-
-  it('falls back to an estimate, labelled as such, when counting fails', async () => {
-    const f = fakeClient({ count: () => new Error('count_tokens unavailable') });
-    const r = await runEvals(opts(f, [c('a')], { repeats: 1 }));
     expect(r.corpusTokensMethod).toBe('estimated');
+    expect(r.corpusTokens).toBe(estimateCorpusTokens(docs));
     expect(r.corpusTokens).toBeGreaterThan(1000);
+    expect(f.paths).toEqual(['/v1/messages', '/v1/messages']); // the chat turn and the judge
   });
 
   it('costUsd is the sum of the chat turns and the judge calls', async () => {
@@ -328,16 +326,15 @@ describe('--max-cost guard', () => {
     const f = fakeClient();
     let active = 0;
     let peak = 0;
-    f.stream.mockImplementation((() => ({
-      abort: vi.fn(),
-      async *[Symbol.asyncIterator]() {
+    f.stream.mockImplementation(() =>
+      (async function* () {
         active++;
         peak = Math.max(peak, active);
         await new Promise((r) => setTimeout(r, 10));
         active--;
         yield* CITED;
-      },
-    })) as never);
+      })(),
+    );
     await runEvals(opts(f, Array.from({ length: 6 }, (_, i) => c(`c${i}`))));
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(4);
@@ -429,8 +426,8 @@ describe('unpriced calls', () => {
     expect(r.unpricedCalls).toBe(1);
     expect(r.costComplete).toBe(false);
     expect(r.pass).toBe(false);
-    // (6000 corpus + 3000 margin input tokens at the cache-write price + 4096 output tokens) on haiku, plus the judge call
-    const worst = (9000 * 0.125 + 4096 * 0.5) / 1_000_000;
+    // (the corpus estimate + 3000 margin input tokens at the cache-write price + 4096 output tokens) on haiku, plus the judge call
+    const worst = ((estimateCorpusTokens(docs) + REQUEST_MARGIN_TOKENS) * 0.125 + 4096 * 0.5) / 1_000_000;
     expect(r.costUsd).toBeCloseTo(worst + (1000 * 4 + 100 * 20) / 1_000_000, 8);
   });
 
@@ -466,7 +463,7 @@ describe('thrown turns and transient errors', () => {
   it('a failed turn is charged at the worst case to the cost guard, once per attempt', async () => {
     const f = fakeClient({ stream: () => apiError(500) });
     const r = await runEvals(opts(f, [c('fact-x')], { ...fast, repeats: 1 }));
-    const worst = (9000 * 0.125 + 4096 * 0.5) / 1_000_000;
+    const worst = ((estimateCorpusTokens(docs) + REQUEST_MARGIN_TOKENS) * 0.125 + 4096 * 0.5) / 1_000_000;
     expect(r.costUsd).toBeCloseTo(2 * worst, 8);
     expect(r.unpricedCalls).toBe(0);
   });

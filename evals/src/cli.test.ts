@@ -151,7 +151,7 @@ const report: EvalReport = {
   judgeModel: 'claude-opus-5-5',
   today: '2026-11-17',
   corpusTokens: 6000,
-  corpusTokensMethod: 'counted',
+  corpusTokensMethod: 'estimated',
   aborted: false,
   unpricedCalls: 0,
   costComplete: true,
@@ -182,7 +182,7 @@ describe('formatReport', () => {
   });
 
   it('prints the corpus token count with its method, the cost, and the verdict', () => {
-    expect(out).toContain('corpus tokens: 6000 (counted)');
+    expect(out).toContain('corpus tokens: 6000 (estimated)');
     expect(out).toContain('RAG TODO at ~50000');
     expect(out).toContain('cost: $0.0123');
     expect(out).toContain('FAILED');

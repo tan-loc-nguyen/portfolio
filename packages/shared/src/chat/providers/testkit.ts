@@ -1,4 +1,5 @@
 // Test-only: the real AI SDK provider models over a fake `fetch`. Nothing here can reach the network.
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { readFileSync } from 'node:fs';
 import type { CorpusDoc } from '../../corpus/schema';
@@ -7,6 +8,8 @@ import type { ChatConfig } from '../config';
 import { runChatTurn } from '../run';
 import type { TurnResult } from '../run';
 import type { ChatEvent } from '../types';
+import { ANTHROPIC_WIRE, anthropicProvider } from './anthropic';
+import type { ModelFactory } from './modelCall';
 import { openaiProvider } from './openai';
 import { openrouterProvider } from './openrouter';
 import type { ChatProvider, ProviderPart, TurnInput } from './types';
@@ -95,6 +98,33 @@ export async function runTurn(provider: ChatProvider, turn: TurnInput): Promise<
     step = await gen.next();
   }
   return { events, result: step.value };
+}
+
+/** The production Claude model factory, but for the key and the host. */
+export const claudeModel: ModelFactory = (model, fetch) => createAnthropic({ authToken: 'test-key', baseURL: 'http://127.0.0.1:1/v1', headers: ANTHROPIC_WIRE.headers, fetch })(model);
+
+export const claude = (fetch: typeof globalThis.fetch): ChatProvider => anthropicProvider(claudeModel, fetch);
+
+/** A 200 event stream of Claude events: it closes when they end, breaks when they throw, and fails like a real body on abort. */
+export function claudeEvents(events: AsyncIterable<unknown>, signal?: AbortSignal | null): Response {
+  const source = events[Symbol.asyncIterator]();
+  const gone = new Promise<never>((_, reject) => {
+    const abort = () => reject(new DOMException('This operation was aborted', 'AbortError'));
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+  gone.catch(() => undefined);
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = source.next();
+      next.catch(() => undefined); // an abort may win the race
+      const step = await Promise.race([next, gone]);
+      if (step.done === true) return controller.close();
+      const type = (step.value as { type?: unknown } | null)?.type;
+      controller.enqueue(new TextEncoder().encode(`event: ${typeof type === 'string' ? type : 'message'}\ndata: ${JSON.stringify(step.value)}\n\n`));
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
 export const textOf = (items: readonly { type: string; text?: string }[]): string => items.map((i) => (i.type === 'text' ? i.text : '')).join('');

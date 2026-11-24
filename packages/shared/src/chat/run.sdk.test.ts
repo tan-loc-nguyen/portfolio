@@ -1,9 +1,8 @@
 // What the chat relies on from the REAL SDK over a fake `fetch`: which failures prove nothing was billed, and one request per turn.
-import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CorpusDoc } from '../corpus/schema';
 import { CHAT_CONFIG } from './config';
-import { anthropicProvider } from './providers/anthropic';
+import { claude } from './providers/testkit';
 import { runChatTurn } from './run';
 import type { TurnResult } from './run';
 
@@ -40,17 +39,11 @@ function sse(frames: string[], cut = false): Response {
 
 async function turn(respond: () => Response): Promise<{ result: TurnResult; requests: number }> {
   let requests = 0;
-  const client = new Anthropic({
-    apiKey: 'test-key',
-    maxRetries: 0,
-    logLevel: 'off',
-    baseURL: 'http://127.0.0.1:1',
-    fetch: async () => {
-      requests++;
-      return respond();
-    },
+  const provider = claude(async () => {
+    requests++;
+    return respond();
   });
-  const gen = runChatTurn({ provider: anthropicProvider(client), docs, history: [], question: 'q', cfg: CHAT_CONFIG, today: '2026-11-17' });
+  const gen = runChatTurn({ provider, docs, history: [], question: 'q', cfg: CHAT_CONFIG, today: '2026-11-17' });
   let step = await gen.next();
   while (!step.done) step = await gen.next();
   return { result: step.value, requests };
@@ -61,7 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe('the real Anthropic SDK', () => {
+describe('the real AI SDK Anthropic provider', () => {
   it.each([529, 429, 401])('HTTP %i: refused before the stream, one request (no retry)', async (status) => {
     const { result, requests } = await turn(() => new Response(JSON.stringify({ type: 'error', error: { type: 'x', message: 'x' } }), { status }));
     expect(result).toMatchObject({ complete: false, rejectedBeforeStream: true, usage: null });

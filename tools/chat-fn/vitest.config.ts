@@ -15,8 +15,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@portfolio/shared/chat': chatEntry,
+      '@ai-sdk/anthropic': require.resolve('@ai-sdk/anthropic'),
       '@ai-sdk/openai': require.resolve('@ai-sdk/openai'),
-      '@anthropic-ai/sdk': require.resolve('@anthropic-ai/sdk'),
       '@supabase/supabase-js': require.resolve('@supabase/supabase-js'),
     },
   },

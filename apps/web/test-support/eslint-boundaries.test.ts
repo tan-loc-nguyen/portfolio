@@ -17,8 +17,9 @@ const CLIENT = 'apps/web/app/content/x.ts';
 
 describe('apps/web import boundaries', () => {
   it.each([
-    ['@anthropic-ai/sdk'],
-    ['@anthropic-ai/sdk/resources'],
+    ['@ai-sdk/anthropic'],
+    ['@ai-sdk/anthropic/internal'],
+    ['@ai-sdk/openai'],
     ['@portfolio/shared/chat'],
     ['@portfolio/shared/chat/prompt'],
     ['@supabase/supabase-js'],
@@ -32,5 +33,18 @@ describe('apps/web import boundaries', () => {
     const code = `import x from '${name}'; export default x;\n`;
     expect(await banned(CLIENT, code)).toBe(true);
     expect(await banned(SERVER, code)).toBe(false);
+  });
+});
+
+describe('shared import boundaries: no provider SDK in the browser bundle', () => {
+  const SHARED = 'packages/shared/src/chat/x.ts';
+  const refused = async (source: string) => {
+    const [result] = await eslint.lintText(source, { filePath: `${ROOT}${SHARED}` });
+    return (result?.messages ?? []).some((m) => m.ruleId === '@typescript-eslint/no-restricted-imports');
+  };
+
+  it.each(['@ai-sdk/anthropic', '@ai-sdk/openai', '@ai-sdk/provider'])('%s may only be imported as a type', async (name) => {
+    expect(await refused(`import x from '${name}'; export default x;\n`)).toBe(true);
+    expect(await refused(`import type { X } from '${name}'; export type Y = X;\n`)).toBe(false);
   });
 });

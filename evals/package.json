@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.108",
     "@ai-sdk/openai": "4.0.123",
-    "@anthropic-ai/sdk": "1.8.0",
     "@portfolio/content-tools": "workspace:*",
     "@portfolio/corpus-tools": "workspace:*",
     "@portfolio/shared": "workspace:*",

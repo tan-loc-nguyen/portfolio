@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { LanguageModelV4 } from '@ai-sdk/provider';
-import type Anthropic from '@anthropic-ai/sdk';
+import type { LanguageModelV4, LanguageModelV4GenerateResult, SharedV4ProviderOptions } from '@ai-sdk/provider';
 import { LIMITS, costUsd, worstCaseUsd } from '@portfolio/shared';
 import type { Prices, Usage } from '@portfolio/shared';
-import { PROVIDER_OPTIONS, WIRE_BODY, openrouterCostUsd, usageFromTotals, withBody } from '@portfolio/shared/chat';
+import { PROVIDER_OPTIONS, WIRE_BODY, openrouterCostUsd, usageFromTotals, watchedFetch, withBody } from '@portfolio/shared/chat';
 import type { MarkerProviderName, ModelConfig } from '@portfolio/shared/chat';
 import { z } from 'zod';
 
@@ -67,38 +66,6 @@ type JudgeRequest = { model: string; system: string; prompt: string; schema: Rec
 type JudgeReply = { text: string; stopReason: string; finished: boolean; usage: Usage | null; /** the provider's own price of the call */ reportedCostUsd?: number };
 export type JudgeClient = { ask(request: JudgeRequest): Promise<JudgeReply> };
 
-const usageOf = (raw: Anthropic.Message['usage']): Usage => ({
-  input_tokens: raw.input_tokens,
-  output_tokens: raw.output_tokens,
-  ...(raw.cache_read_input_tokens != null && { cache_read_input_tokens: raw.cache_read_input_tokens }),
-  ...(raw.cache_creation_input_tokens != null && { cache_creation_input_tokens: raw.cache_creation_input_tokens }),
-});
-
-/** Claude as the judge, with Anthropic's structured output (the judge uses no Citations, so it is allowed here). */
-export function anthropicJudge(client: Pick<Anthropic, 'messages'>): JudgeClient {
-  return {
-    async ask({ model, system, prompt, schema, maxTokens, timeoutMs }) {
-      const response = await client.messages.create(
-        {
-          model,
-          max_tokens: maxTokens,
-          // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
-          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-          system,
-          messages: [{ role: 'user', content: prompt }],
-        },
-        { timeout: timeoutMs },
-      );
-      return {
-        text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
-        stopReason: String(response.stop_reason),
-        finished: response.stop_reason === 'end_turn',
-        usage: usageOf(response.usage),
-      };
-    },
-  };
-}
-
 /** A failed call, rebuilt: the SDK's errors hold the request (the answer quotes the corpus), so nothing of theirs is kept. */
 function callError(cause: unknown, httpStatus: number | undefined): Error {
   const name = cause instanceof Error && /^[\w.:-]{1,64}$/.test(cause.name) ? cause.name : 'JudgeCallError';
@@ -107,50 +74,74 @@ function callError(cause: unknown, httpStatus: number | undefined): Error {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/**
- * OpenAI or OpenRouter as the judge, with structured output: one `doGenerate`, which does not retry. `createModel` must
- * use the fetch it is given: only there are the privacy fields added and the real HTTP status seen.
- */
-export function markerJudge(
-  provider: MarkerProviderName,
-  createModel: (modelId: string, fetch: typeof globalThis.fetch) => Pick<LanguageModelV4, 'doGenerate'>,
-  baseFetch: typeof globalThis.fetch = (url, init) => fetch(url, init),
-): JudgeClient {
+type FetchFn = typeof globalThis.fetch;
+/** The provider's model, built around the given fetch: only there is the real HTTP status seen. */
+type JudgeModelFactory = (modelId: string, fetch: FetchFn) => Pick<LanguageModelV4, 'doGenerate'>;
+
+/** One structured-output `doGenerate`, which does not retry. `read` is what each provider reports its own way. */
+function generateJudge(createModel: JudgeModelFactory, send: FetchFn, providerOptions: SharedV4ProviderOptions, read: (result: LanguageModelV4GenerateResult) => Omit<JudgeReply, 'text'>): JudgeClient {
   return {
     async ask({ model, system, prompt, schema, maxTokens, timeoutMs }) {
-      let refusedStatus: number | undefined;
-      const watched: typeof globalThis.fetch = async (url, init) => {
-        const response = await baseFetch(url, withBody(init, WIRE_BODY[provider]));
-        if (!response.ok) refusedStatus = response.status;
-        return response;
-      };
+      const watched = watchedFetch(send);
       try {
-        const result = await createModel(model, watched).doGenerate({
+        const result = await createModel(model, watched.fetch).doGenerate({
           prompt: [
             { role: 'system', content: system },
             { role: 'user', content: [{ type: 'text', text: prompt }] },
           ],
           responseFormat: { type: 'json', name: 'verdict', schema },
           maxOutputTokens: maxTokens,
-          providerOptions: PROVIDER_OPTIONS[provider],
+          providerOptions,
           abortSignal: AbortSignal.timeout(timeoutMs),
         });
-        const { inputTokens, outputTokens } = result.usage;
-        // OpenRouter's price fields are read from the raw reply: the client keeps only the token counts
-        const body: unknown = result.response?.body;
-        const reported = provider === 'openrouter' && isRecord(body) && isRecord(body.usage) ? openrouterCostUsd(body.usage) : undefined;
-        return {
-          text: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
-          stopReason: String(result.finishReason.raw ?? result.finishReason.unified),
-          finished: result.finishReason.unified === 'stop',
-          usage: usageFromTotals(inputTokens.total, outputTokens.total, inputTokens.cacheRead, inputTokens.cacheWrite),
-          ...(reported !== undefined && { reportedCostUsd: reported }),
-        };
+        return { text: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''), ...read(result) };
       } catch (error) {
-        throw callError(error, refusedStatus);
+        throw callError(error, watched.refusedStatus());
       }
     },
   };
+}
+
+type ClaudeUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+
+// read from the raw reply: the SDK's totals add the cache tokens, and any `iterations`, into one figure
+const claudeUsage = (raw: ClaudeUsage): Usage => ({
+  input_tokens: raw.input_tokens,
+  output_tokens: raw.output_tokens,
+  ...(raw.cache_read_input_tokens != null && { cache_read_input_tokens: raw.cache_read_input_tokens }),
+  ...(raw.cache_creation_input_tokens != null && { cache_creation_input_tokens: raw.cache_creation_input_tokens }),
+});
+
+/** Claude as the judge, with Anthropic's structured output (the judge uses no Citations, so it is allowed here). */
+export function anthropicJudge(createModel: JudgeModelFactory, baseFetch: FetchFn = (url, init) => fetch(url, init)): JudgeClient {
+  // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
+  // `outputFormat`: for a model it does not know, the SDK would otherwise force a `json` tool instead.
+  return generateJudge(createModel, baseFetch, { anthropic: { effort: 'low', structuredOutputMode: 'outputFormat' } }, (result) => ({
+    stopReason: String(result.finishReason.raw ?? null),
+    // the raw word: the SDK also calls other stops a finished one
+    finished: result.finishReason.raw === 'end_turn',
+    usage: claudeUsage((result.response!.body as { usage: ClaudeUsage }).usage),
+  }));
+}
+
+/**
+ * OpenAI or OpenRouter as the judge. `createModel` must use the fetch it is given: only there are the privacy fields
+ * added and the real HTTP status seen.
+ */
+export function markerJudge(provider: MarkerProviderName, createModel: JudgeModelFactory, baseFetch: FetchFn = (url, init) => fetch(url, init)): JudgeClient {
+  const send: FetchFn = (url, init) => baseFetch(url, withBody(init, WIRE_BODY[provider]));
+  return generateJudge(createModel, send, PROVIDER_OPTIONS[provider], (result) => {
+    const { inputTokens, outputTokens } = result.usage;
+    // OpenRouter's price fields are read from the raw reply: the client keeps only the token counts
+    const body: unknown = result.response?.body;
+    const reported = provider === 'openrouter' && isRecord(body) && isRecord(body.usage) ? openrouterCostUsd(body.usage) : undefined;
+    return {
+      stopReason: String(result.finishReason.raw ?? result.finishReason.unified),
+      finished: result.finishReason.unified === 'stop',
+      usage: usageFromTotals(inputTokens.total, outputTokens.total, inputTokens.cacheRead, inputTokens.cacheWrite),
+      ...(reported !== undefined && { reportedCostUsd: reported }),
+    };
+  });
 }
 
 /**

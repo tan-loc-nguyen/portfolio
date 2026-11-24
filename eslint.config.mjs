@@ -45,7 +45,6 @@ export default defineConfig(
         {
           patterns: [
             { group: ['node:*', ...NODE_BUILTINS], message: 'Node-only import: keep it in a node-only file (src/node.ts, parse-dir.ts).' },
-            { group: ['@anthropic-ai/sdk', '@anthropic-ai/sdk/*'], allowTypeImports: true, message: 'Import the Anthropic SDK as a type only (`import type`): the client is injected, and a value import would bundle the SDK.' },
             { group: ['@ai-sdk/*'], allowTypeImports: true, message: 'Import the AI SDK as a type only (`import type`): the model is injected, and a value import would bundle the SDK.' },
           ],
         },
@@ -62,19 +61,21 @@ export default defineConfig(
         {
           paths: [
             { name: '@portfolio/shared/chat', message: 'Server-side chat code (D28): never import it into apps/web. Use the main entry.' },
-            { name: '@anthropic-ai/sdk', message: 'The Anthropic SDK and its key stay in the Edge Function (D28).' },
             { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only (D28).' },
             { name: 'postgres', message: 'Database access is build-time only: allowed in *.server.ts files (Task 7.2).' },
             { name: '@portfolio/shared/node', message: 'Node-only entry: allowed in *.server.ts files (Task 7.2).' },
           ],
-          patterns: [{ group: ['@anthropic-ai/sdk/*', '@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' }],
+          patterns: [
+            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function (D28).' },
+            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' },
+          ],
         },
       ],
     },
   },
   {
     // Build-time loaders: React Router drops *.server files from the client bundle, so these two (and only these)
-    // may be used there. The chat entry, the Anthropic SDK and supabase-js stay forbidden everywhere in apps/web.
+    // may be used there. The chat entry, the model SDKs and supabase-js stay forbidden everywhere in apps/web.
     files: ['apps/web/**/*.server.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
@@ -82,11 +83,13 @@ export default defineConfig(
         {
           paths: [
             { name: '@portfolio/shared/chat', message: 'Server-side chat code (D28): never import it into apps/web.' },
-            { name: '@anthropic-ai/sdk', message: 'The Anthropic SDK and its key stay in the Edge Function (D28).' },
             { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only (D28).' },
           ],
           // A flat-config override replaces the rule's options, so the patterns of the block above are repeated here.
-          patterns: [{ group: ['@anthropic-ai/sdk/*', '@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' }],
+          patterns: [
+            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function (D28).' },
+            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' },
+          ],
         },
       ],
     },

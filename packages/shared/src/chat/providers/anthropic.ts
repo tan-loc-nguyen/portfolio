@@ -1,9 +1,13 @@
-// Claude on the direct Anthropic SDK (native citations). Runtime-neutral (Node and Deno): the SDK is a type-only import.
-import type Anthropic from '@anthropic-ai/sdk';
+// Claude with native citations, through the AI SDK's request and transport. Only the raw wire events are read: the SDK's
+// parsed parts are ignored. Runtime-neutral (Node and Deno): the AI SDK is a type-only import, the caller builds the model.
+import type { LanguageModelV4CallOptions, LanguageModelV4FilePart, LanguageModelV4Message, LanguageModelV4TextPart } from '@ai-sdk/provider';
 import type { Usage } from '../../pricing.ts';
 import { buildMessagesRequest } from '../prompt.ts';
+import type { ClaudeDocumentBlock, ClaudeMessage, ClaudeRequest, ClaudeTextBlock } from '../prompt.ts';
 import { isDocIndex } from '../stream.ts';
 import { HANDOFF_TOOL_NAME, MAX_TOOL_JSON, handoffReason } from './handoff.ts';
+import { callModel } from './modelCall.ts';
+import type { FetchFn, ModelFactory } from './modelCall.ts';
 import type { ChatProvider, ProviderPart, TurnInput } from './types.ts';
 
 const FINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'tool_use', 'stop_sequence']);
@@ -143,24 +147,114 @@ export async function* anthropicParts(events: AsyncIterable<unknown>): AsyncGene
   for await (const event of events) yield* map(event);
 }
 
-/** `beta`: the request carries beta-only `fallbacks`/`betas`. The client must not retry (`maxRetries: 0` in the function). */
-export function anthropicProvider(client: Pick<Anthropic, 'beta'>): ChatProvider {
+/** What shapes Claude's wire request besides the call options; the fingerprint covers both. */
+export const ANTHROPIC_WIRE = { library: '@ai-sdk/anthropic', headers: { 'anthropic-version': '2026-10-21' } } as const;
+
+const cacheControl = (block: ClaudeTextBlock | ClaudeDocumentBlock) => block.cache_control && { cacheControl: { ...block.cache_control } };
+
+const userPart = (block: ClaudeTextBlock | ClaudeDocumentBlock): LanguageModelV4TextPart | LanguageModelV4FilePart =>
+  block.type === 'document'
+    ? {
+        type: 'file',
+        mediaType: block.source.media_type,
+        filename: block.title,
+        data: { type: 'text', text: block.source.data },
+        providerOptions: { anthropic: { title: block.title, context: block.context, citations: block.citations, ...cacheControl(block) } },
+      }
+    : { type: 'text', text: block.text, ...(block.cache_control && { providerOptions: { anthropic: { ...cacheControl(block) } } }) };
+
+const message = ({ role, content }: ClaudeMessage): LanguageModelV4Message =>
+  role === 'user' ? { role, content: content.map(userPart) } : { role, content: content.map((block) => userPart(block) as LanguageModelV4TextPart) };
+
+/** `prompt.ts` stays the source of truth: its request as AI SDK call options. */
+export function claudeCallOptions(request: ClaudeRequest): LanguageModelV4CallOptions {
+  return {
+    prompt: [{ role: 'system', content: request.system }, ...request.messages.map(message)],
+    tools: request.tools.map((tool) => ({ type: 'function', name: tool.name, description: tool.description, inputSchema: tool.input_schema as Record<string, unknown> })),
+    maxOutputTokens: request.max_tokens,
+    providerOptions: {
+      anthropic: {
+        // else the SDK adds `eager_input_streaming` to the tool, which is part of the cached prefix
+        toolStreaming: false,
+        ...(request.output_config && { effort: request.output_config.effort }),
+        ...(request.betas && { anthropicBeta: request.betas }),
+        ...(request.fallbacks && { fallbacks: request.fallbacks }),
+      },
+    },
+  };
+}
+
+/** A broken body ends cleanly and `onCut` is told: a break behind unread data makes the SDK drop it all (text, usage). */
+function holdCut(response: Response, onCut: (cause: unknown) => void): Response {
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        } catch (error) {
+          onCut(error);
+          controller.close();
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+  return new Response(body, { status: response.status, headers: response.headers });
+}
+
+// a label for the log, never a message: a wire event could echo the request
+const wireError = (name: string): Error => Object.assign(new Error(name), { name });
+
+/** `createModel` must give an Anthropic Messages model that uses the fetch it is given (`doStream` has no retries). */
+export function anthropicProvider(createModel: ModelFactory, baseFetch: FetchFn = (url, init) => fetch(url, init)): ChatProvider {
   const build = (i: TurnInput) => buildMessagesRequest(i.docs, i.history, i.question, i.config, i.today);
   return {
     requestText: (input) => JSON.stringify(build(input)),
     stream(input, signal) {
       const request = build(input);
+      const options = claudeCallOptions(request);
       return (async function* () {
-        const sdk = client.beta.messages.stream(request, { signal });
-        const abort = (): void => {
-          try {
-            sdk.abort?.();
-          } catch {
-            // best effort
-          }
+        let cut: { cause: unknown } | undefined;
+        const send: FetchFn = async (url, init) => {
+          const response = await baseFetch(url, init);
+          return response.ok ? holdCut(response, (cause) => (cut = { cause })) : response;
         };
-        signal.addEventListener('abort', abort, { once: true });
-        yield* anthropicParts(sdk);
+        yield* callModel({ modelId: request.model, createModel, options, send, signal }, async function* (stream) {
+          const map = anthropicMapper();
+          // after `message_stop` the answer is whole: nothing later, event, break or error, changes it
+          let stopped = false;
+          let started = false;
+          try {
+            for await (const part of stream) {
+              // every wire event arrives raw, before the SDK checks it against its schema
+              if (part.type !== 'raw') continue;
+              const event = part.rawValue;
+              if (event === undefined) throw wireError('UnreadableFrame');
+              if (isRecord(event)) {
+                // a ping is not activity: it must not restart the idle timer or count as the stream starting
+                if (event.type === 'ping') continue;
+                // the SDK reads on past an error event
+                if (event.type === 'error') throw wireError('StreamErrorEvent');
+                // the SDK passes both on: a later `message_start` would replace the final usage with its placeholder
+                if (stopped || (started && event.type === 'message_start')) {
+                  yield { type: 'activity' };
+                  continue;
+                }
+                if (event.type === 'message_start') started = true;
+                if (event.type === 'message_stop') stopped = true;
+              }
+              yield* map(event);
+            }
+            if (cut !== undefined && !stopped) throw cut.cause;
+          } catch (error) {
+            if (!stopped) throw error;
+          }
+        });
       })();
     },
   };

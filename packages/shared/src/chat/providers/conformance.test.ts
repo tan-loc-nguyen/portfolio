@@ -1,18 +1,15 @@
 // What every adapter must do alike: the translator, the judge marking, the spend ledger and the logs rely on it.
-import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHAT_CONFIG } from '../config';
 import { runChatTurn } from '../run';
 import { translateStream } from '../stream';
-import { anthropicProvider } from './anthropic';
-import { DOCS, adapters, fakeFetch, fixture, frames, input, partsOf, runTurn, sse } from './testkit';
+import { DOCS, adapters, claude, fakeFetch, fixture, frames, input, partsOf, runTurn, sse } from './testkit';
 import type { ChatProvider, ProviderPart, TurnInput } from './types';
 
 type Name = 'anthropic' | 'openai' | 'openrouter';
 const NAMES: Name[] = ['anthropic', 'openai', 'openrouter'];
 const MARKER = ['openai', 'openrouter'] as const;
 
-const claude = (fetch: typeof globalThis.fetch): ChatProvider => anthropicProvider(new Anthropic({ apiKey: 'test-key', baseURL: 'http://127.0.0.1:1', maxRetries: 0, logLevel: 'off', fetch }));
 const make = (name: Name, fetch: typeof globalThis.fetch): ChatProvider => (name === 'anthropic' ? claude(fetch) : adapters[name](fetch));
 const turnOf = (name: Name): TurnInput => (name === 'anthropic' ? { ...input('openai'), config: { ...CHAT_CONFIG, provider: 'anthropic' } } : input(name));
 
