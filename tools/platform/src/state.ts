@@ -5,11 +5,15 @@ import { portfolioCommand } from './commands';
 
 export type StepId = 'tools' | 'github' | 'accounts' | 'login' | 'supabase' | 'vercel' | 'provider' | 'secrets' | 'data' | 'release' | 'deploy';
 
+/** A project a creation was started for; it stays until a project is picked, so a half-finished run is found again. */
+export type PendingProject = { orgId: string; name: string };
+
 export type State = {
   github?: { repo: string };
   supabase?: { ref: string; name: string; orgId: string };
   vercel?: { projectId: string; orgId: string; name: string };
   siteUrl?: string;
+  creating?: { supabase?: PendingProject; vercel?: PendingProject };
   steps: Partial<Record<StepId, 'done'>>;
 };
 

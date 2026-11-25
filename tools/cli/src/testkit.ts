@@ -37,6 +37,10 @@ export function fakePrompts(answers: Array<boolean | string> = []) {
       asked.push({ kind: 'text', message });
       return (next('text', message) as string) || fallback;
     },
+    async password(message) {
+      asked.push({ kind: 'password', message });
+      return next('password', message) as string;
+    },
   };
   return { ui, asked };
 }
@@ -96,6 +100,8 @@ export function fakeContext(options: FakeOptions = {}) {
     git: git.git,
     probe: () => 'v26.13.0',
     has: () => true,
+    handoff: {},
+    sleep: async () => {},
     install: async (command) => {
       throw new Error(`unexpected install: ${command}`);
     },

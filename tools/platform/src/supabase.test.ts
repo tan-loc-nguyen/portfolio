@@ -17,6 +17,17 @@ describe('supabase', () => {
     }
   });
 
+  // an empty name would never match the same-name check, so a second project could be created
+  it.each(['[{"ref":"abc","title":"site"}]', '[{"slug":"abc","name":"site"}]'])('refuses a project list it cannot read (%s)', async (stdout) => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'list', ...json], stdout }]);
+    await expect(createSupabase({ run }).listProjects()).rejects.toThrow(/unexpected projects list/);
+  });
+
+  it('keeps the project status when the CLI reports one', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'list', ...json], stdout: '[{"ref":"abc","name":"site","organization_id":"o1","region":"r","status":"COMING_UP"}]' }]);
+    expect((await createSupabase({ run }).listProjects())[0]?.status).toBe('COMING_UP');
+  });
+
   it('creates a project and redacts the database password', async () => {
     const args = ['projects', 'create', 'site', '--org-id', 'o1', '--region', 'ap-southeast-2', '--db-password', 'pw-SECRET-1', '--yes', ...json];
     const run = fakeRunner([{ tool: 'supabase', args, stdout: '{"id":"abc","name":"site","organization_id":"o1"}' }]);

@@ -26,6 +26,14 @@ export type Prompts = {
   select<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T>;
   /** An empty answer is `fallback`. */
   text(message: string, fallback: string): Promise<string>;
+  /** Hidden input. */
+  password(message: string): Promise<string>;
+};
+
+/** Secrets one step passes to a later one in the same run: memory only, never written to disk or state. */
+export type Handoff = {
+  /** The password of the Supabase project this run created; use it only when `ref` is the saved project. */
+  dbPassword?: { ref: string; value: string };
 };
 
 export type Context = {
@@ -35,6 +43,8 @@ export type Context = {
   interactive: boolean;
   ui: Prompts;
   log(line: string): void;
+  handoff: Handoff;
+  sleep(ms: number): Promise<void>;
   github: Github;
   supabase: Supabase;
   vercel: Vercel;

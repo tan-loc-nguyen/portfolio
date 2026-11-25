@@ -1,10 +1,16 @@
 // The Vercel side: the CLI for changes, and `vercel api` (the same login) for reads, whose JSON is the documented REST shape.
-import { LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, type Runner } from './run';
 
 export type VercelProject = { projectId: string; orgId: string; name: string };
 export type DeployHook = { id: string; name: string; ref: string; url: string };
+/** The repo a project builds from; `repo` is `owner/name` on GitHub, else only what kind it is. */
+export type GitLink = { type: string; repo: string; productionBranch: string | null };
+/** Where the CLI creates and lists projects; `orgId` is null for a personal account without a team. */
+export type VercelScope = { orgId: string | null; label: string };
 
-type RawProject = { id: string; name: string; accountId: string; link?: { deployHooks?: DeployHook[] } };
+type RawLink = { type?: string; org?: string; repo?: string; productionBranch?: string; deployHooks?: DeployHook[] };
+type RawProject = { id: string; name: string; accountId: string; link?: RawLink };
+type ApiError = { code?: string; message?: string };
 type RawDomain = { name: string; verified?: boolean; redirect?: string | null; gitBranch?: string | null };
 
 /** Commands act on this project without writing a .vercel link file. */
@@ -16,7 +22,21 @@ function withScope(path: string, orgId: string, extra: Record<string, string> = 
   return query === '' ? path : `${path}${path.includes('?') ? '&' : '?'}${query}`;
 }
 
-const toProject = (raw: RawProject): VercelProject => ({ projectId: raw.id, orgId: raw.accountId, name: raw.name });
+const unexpected = (what: string) => new CliError(`unexpected ${what} reply from the Vercel CLI`);
+
+function toProject(raw: RawProject): VercelProject {
+  if (typeof raw?.id !== 'string' || typeof raw.accountId !== 'string' || typeof raw.name !== 'string') throw unexpected('project');
+  return { projectId: raw.id, orgId: raw.accountId, name: raw.name };
+}
+
+const HOOK_URL = /https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/[^\s"'\\]+/g;
+
+// a hook URL is a secret that is only known after the call, so the runner cannot redact it
+const hideHookUrls = (text: string) => text.replace(HOOK_URL, '***');
+
+// one segment of an API path or a CLI argument: nothing that adds to the path or reads as a flag
+const PROJECT_ID_OR_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._-]+$/;
 
 function assertDomain(domain: string): void {
   if (!/^([a-z0-9-]+\.)+[a-z0-9-]+$/i.test(domain)) throw new Error(`'${domain}' is not a domain name`);
@@ -24,21 +44,78 @@ function assertDomain(domain: string): void {
 
 export function createVercel(deps: { run?: Runner } = {}) {
   const run = deps.run ?? runCli;
-  const get = <T>(path: string) => runJson<T>(run, 'vercel', ['api', path, '--raw']);
+
+  /** The reply of `vercel api`. It prints an error reply on stdout and can exit 0, so the body is checked too. */
+  async function call(path: string): Promise<{ body: unknown; error: ApiError | undefined }> {
+    const result = await run('vercel', ['api', path, '--raw']);
+    let body: unknown;
+    try {
+      body = JSON.parse(result.stdout) as unknown;
+    } catch {
+      body = undefined;
+    }
+    const error = (body as { error?: ApiError } | null | undefined)?.error;
+    if (error) return { body, error };
+    // stdout is never quoted: a project's reply holds its hook URLs
+    if (result.code !== 0) throw new CliError(`vercel api failed (exit ${result.code}): ${hideHookUrls(result.stderr.trim()).slice(-2000)}`);
+    if (typeof body !== 'object' || body === null) throw new CliError('vercel api did not return JSON');
+    return { body, error: undefined };
+  }
+
+  const refused = (error: ApiError) => new CliError(`vercel api failed: ${hideHookUrls(error.message ?? error.code ?? 'unknown error')}`);
+
+  async function get<T>(path: string): Promise<T> {
+    const { body, error } = await call(path);
+    if (error) throw refused(error);
+    return body as T;
+  }
+
   const raw = (project: VercelProject) => get<RawProject>(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}`, project.orgId));
 
   async function findHook(project: VercelProject, name: string, ref: string): Promise<DeployHook | undefined> {
-    return (await raw(project)).link?.deployHooks?.find((h) => h.name === name && h.ref === ref);
+    const { link } = await raw(project);
+    // "none listed" would add one more hook on every run
+    if (link && !Array.isArray(link.deployHooks)) throw unexpected('deploy hook');
+    return link?.deployHooks?.find((h) => h.name === name && h.ref === ref);
   }
 
   return {
-    async listProjects(): Promise<VercelProject[]> {
-      return (await get<{ projects: RawProject[] }>('/v9/projects?limit=100')).projects.map(toProject);
+    /** At most 100: `findProject` reaches any other. */
+    async listProjects(orgId = ''): Promise<VercelProject[]> {
+      const { projects } = await get<{ projects?: RawProject[] }>(withScope('/v9/projects?limit=100', orgId));
+      if (!Array.isArray(projects)) throw unexpected('project list');
+      return projects.map(toProject);
     },
 
-    async createProject(name: string): Promise<VercelProject> {
+    /** The project with this id or name, or null when this login cannot see one. Any other failure throws. */
+    async findProject(idOrName: string, orgId: string | null = null): Promise<VercelProject | null> {
+      if (!PROJECT_ID_OR_NAME.test(idOrName)) throw new Error(`'${idOrName}' is not a project name or id`);
+      const { body, error } = await call(withScope(`/v9/projects/${idOrName}`, orgId ?? ''));
+      if (!error) return toProject(body as RawProject);
+      if (error.code === 'not_found' || error.code === 'forbidden') return null;
+      throw refused(error);
+    },
+
+    async createProject(name: string, orgId: string | null = null): Promise<VercelProject> {
       await runOk(run, 'vercel', ['project', 'create', name]);
-      return toProject(await get<RawProject>(`/v9/projects/${encodeURIComponent(name)}`));
+      return toProject(await get<RawProject>(withScope(`/v9/projects/${encodeURIComponent(name)}`, orgId ?? '')));
+    },
+
+    async currentScope(): Promise<VercelScope> {
+      const reply = await runJson<{ username?: string; team?: { id?: string; slug?: string; name?: string } | null }>(run, 'vercel', ['whoami', '--json']);
+      const { username, team } = reply;
+      if (team?.id) return { orgId: team.id, label: `the team ${team.name ?? team.slug} (${team.slug ?? team.id})` };
+      if (team === null && username) return { orgId: null, label: `your personal account (${username})` };
+      throw unexpected('whoami');
+    },
+
+    async gitLink(project: VercelProject): Promise<GitLink | null> {
+      const { link } = await raw(project);
+      if (!link) return null;
+      // "not connected" would make the caller connect, which replaces what is there, so an unreadable link throws
+      if (!link.type || (link.type === 'github' && !(link.org && link.repo))) throw unexpected('git connection');
+      const repo = link.type === 'github' ? `${link.org}/${link.repo}` : `a ${link.type} repository`;
+      return { type: link.type, repo, productionBranch: link.productionBranch ?? null };
     },
 
     async inspectProject(project: VercelProject): Promise<{ productionDomain: string | null }> {
@@ -63,7 +140,11 @@ export function createVercel(deps: { run?: Runner } = {}) {
     async ensureDeployHook(project: VercelProject, name: string, ref: string): Promise<DeployHook> {
       const existing = await findHook(project, name, ref);
       if (existing !== undefined) return existing;
-      await runOk(run, 'vercel', ['deploy-hooks', 'create', name, '--git-branch', ref, '--project', project.projectId], { env: projectEnv(project) });
+      // not runOk: the output holds the new hook's URL, and a cut or an unknown URL form would get past a scrub
+      const { code } = await run('vercel', ['deploy-hooks', 'create', name, '--git-branch', ref, '--project', project.projectId], { env: projectEnv(project) });
+      if (code !== 0) {
+        throw new CliError(`vercel deploy-hooks create failed (exit ${code}). Its output is not shown, because it can hold the hook URL. Running this again looks for the hook first. To see what is wrong, open the project's Git settings in the Vercel dashboard.`);
+      }
       const created = await findHook(project, name, ref);
       if (created === undefined) throw new Error(`the deploy hook ${name} was created but the project does not list it`);
       return created;
@@ -89,8 +170,10 @@ export function createVercel(deps: { run?: Runner } = {}) {
       return { ok: attached.verified === true && config.misconfigured === false, details: (shown.stdout || shown.stderr).trim() };
     },
 
-    async gitConnect(project: VercelProject): Promise<void> {
-      await runOk(run, 'vercel', ['git', 'connect', '--yes'], { env: projectEnv(project) });
+    /** Check `gitLink` first: with --yes the CLI replaces another connected repo. With no URL it picks from the clone's remotes. */
+    async gitConnect(project: VercelProject, repo: string): Promise<void> {
+      if (!GITHUB_REPO.test(repo)) throw new Error(`'${repo}' is not a GitHub repo (owner/name)`);
+      await runOk(run, 'vercel', ['git', 'connect', `https://github.com/${repo}`, '--yes'], { env: projectEnv(project) });
     },
 
     /** True when the CLI is logged in. */

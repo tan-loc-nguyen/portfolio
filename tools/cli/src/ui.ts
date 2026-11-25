@@ -1,5 +1,5 @@
 // The terminal prompts.
-import { confirm, isCancel, select, text } from '@clack/prompts';
+import { confirm, isCancel, password, select, text } from '@clack/prompts';
 import { CancelledError, type Prompts } from './step';
 
 // clack returns a symbol on cancel, which is truthy: it must never pass as an answer
@@ -14,4 +14,5 @@ export const clackPrompts: Prompts = {
   select: <T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>) =>
     answer(select<string>({ message, options })) as Promise<T>,
   text: (message, fallback) => answer(text({ message, placeholder: fallback, defaultValue: fallback })),
+  password: async (message) => (await answer(password({ message }))) ?? '',
 };

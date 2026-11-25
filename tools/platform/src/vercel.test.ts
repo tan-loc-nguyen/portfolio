@@ -38,11 +38,11 @@ describe('vercel', () => {
   it('domainsAdd and gitConnect act on the picked project', async () => {
     const run = fakeRunner([
       { tool: 'vercel', args: ['domains', 'add', 'example.com', 'site'] },
-      { tool: 'vercel', args: ['git', 'connect', '--yes'] },
+      { tool: 'vercel', args: ['git', 'connect', 'https://github.com/me/my.site', '--yes'] },
     ]);
     const vercel = createVercel({ run });
     await vercel.domainsAdd(PROJECT, 'example.com');
-    await vercel.gitConnect(PROJECT);
+    await vercel.gitConnect(PROJECT, 'me/my.site');
     run.done();
     for (const call of run.calls) expect(call.opts?.env).toEqual({ VERCEL_ORG_ID: 'team_9', VERCEL_PROJECT_ID: 'prj_1' });
   });
@@ -112,5 +112,122 @@ describe('vercel', () => {
     const run = fakeRunner([{ tool: 'vercel', args: ['whoami'] }]);
     await createVercel({ run }).loggedIn();
     expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
+  });
+
+  // with no repo named, the CLI picks one from the clone's remotes, and a clone can have origin and upstream
+  it.each(['', 'site', 'https://github.com/me/site', 'me/site/extra', '-x/site', 'me/..'])('gitConnect refuses %j before any call', async (repo) => {
+    await expect(createVercel({ run: fakeRunner([]) }).gitConnect(PROJECT, repo)).rejects.toThrow(/not a GitHub repo/);
+  });
+
+  const one = (link?: unknown) => get('/v9/projects/prj_1?teamId=team_9', { id: 'prj_1', name: 'site', accountId: 'team_9', ...(link !== undefined && { link }) });
+
+  it('gitLink is null for a project with no repo', async () => {
+    expect(await createVercel({ run: fakeRunner([one()]) }).gitLink(PROJECT)).toBeNull();
+  });
+
+  it('gitLink names the connected repo and its production branch', async () => {
+    const run = fakeRunner([one({ type: 'github', org: 'me', repo: 'site', productionBranch: 'main', deployHooks: [hook] })]);
+    expect(await createVercel({ run }).gitLink(PROJECT)).toEqual({ type: 'github', repo: 'me/site', productionBranch: 'main' });
+  });
+
+  it('gitLink reports a repo on another provider as connected', async () => {
+    const run = fakeRunner([one({ type: 'gitlab', projectNamespace: 'me', productionBranch: 'main' })]);
+    expect(await createVercel({ run }).gitLink(PROJECT)).toMatchObject({ type: 'gitlab' });
+  });
+
+  // "not connected" would make the caller connect, which replaces whatever is there
+  it.each([{ type: 'github', repo: 'site' }, { type: 'github' }, { deployHooks: [] }])('gitLink throws on a link it cannot read (%j)', async (link) => {
+    await expect(createVercel({ run: fakeRunner([one(link)]) }).gitLink(PROJECT)).rejects.toThrow(/unexpected/);
+  });
+
+  // "no hooks listed" would add one more hook on every run
+  it('does not create a hook when the connected project does not say which hooks it has', async () => {
+    const run = fakeRunner([one({ type: 'github', org: 'me', repo: 'site' })]);
+    await expect(createVercel({ run }).ensureDeployHook(PROJECT, 'corpus-release', 'main')).rejects.toThrow(/unexpected deploy hook/);
+    run.done();
+  });
+
+  const notFound = { error: { code: 'not_found', message: 'Project not found.' } };
+
+  it('findProject looks one up by name in the given scope', async () => {
+    const run = fakeRunner([get('/v9/projects/site?teamId=team_9', { id: 'prj_1', name: 'site', accountId: 'team_9' })]);
+    expect(await createVercel({ run }).findProject('site', 'team_9')).toEqual(PROJECT);
+  });
+
+  // `vercel api` prints an error reply on stdout and can still exit 0
+  it.each([
+    ['not_found', 0],
+    ['not_found', 1],
+    ['forbidden', 0],
+  ])('findProject is null for %s (exit %s)', async (code, exit) => {
+    const run = fakeRunner([{ ...get('/v9/projects/site', { error: { code, message: 'no' } }), code: exit }]);
+    expect(await createVercel({ run }).findProject('site')).toBeNull();
+  });
+
+  it('findProject throws on any other failure, so it never reads as "no such project"', async () => {
+    const path = '/v9/projects/site';
+    const run = fakeRunner([get(path, { error: { code: 'rate_limited', message: 'slow down' } }), { tool: 'vercel', args: ['api', path, '--raw'], stderr: 'network down', code: 1 }, get(path, { hello: 1 })]);
+    const vercel = createVercel({ run });
+    await expect(vercel.findProject('site')).rejects.toThrow(/slow down/);
+    await expect(vercel.findProject('site')).rejects.toThrow(/network down/);
+    await expect(vercel.findProject('site')).rejects.toThrow(/unexpected/);
+  });
+
+  it.each(['..', '.', 'a/b', 'a?b', '-a', ''])('findProject refuses %j, which could change the API path', async (name) => {
+    await expect(createVercel({ run: fakeRunner([]) }).findProject(name)).rejects.toThrow(/not a project/);
+  });
+
+  it('an error reply with exit 0 is never read as a project list', async () => {
+    const run = fakeRunner([get('/v9/projects?limit=100', notFound)]);
+    await expect(createVercel({ run }).listProjects()).rejects.toThrow(/Project not found/);
+  });
+
+  it('listProjects and createProject can name the team', async () => {
+    const raw = { id: 'prj_1', name: 'site', accountId: 'team_9' };
+    const run = fakeRunner([get('/v9/projects?limit=100&teamId=team_9', { projects: [raw] }), { tool: 'vercel', args: ['project', 'create', 'site'] }, get('/v9/projects/site?teamId=team_9', raw)]);
+    const vercel = createVercel({ run });
+    expect(await vercel.listProjects('team_9')).toEqual([PROJECT]);
+    expect(await vercel.createProject('site', 'team_9')).toEqual(PROJECT);
+    run.done();
+  });
+
+  const whoami = (stdout: unknown) => ({ tool: 'vercel' as const, args: ['whoami', '--json'], stdout: JSON.stringify(stdout) });
+
+  it.each([
+    [{ username: 'me', team: { id: 'team_9', slug: 'acme', name: 'Acme' } }, { orgId: 'team_9', label: 'the team Acme (acme)' }],
+    [{ username: 'me', team: null }, { orgId: null, label: 'your personal account (me)' }],
+  ])('currentScope says where a new project would go', async (reply, scope) => {
+    expect(await createVercel({ run: fakeRunner([whoami(reply)]) }).currentScope()).toEqual(scope);
+  });
+
+  it.each([{}, { team: { slug: 'acme' } }, { loggedIn: false }])('currentScope throws rather than guess (%j)', async (reply) => {
+    await expect(createVercel({ run: fakeRunner([whoami(reply)]) }).currentScope()).rejects.toThrow(/unexpected/);
+  });
+
+  // the CLI prints the new hook's URL: cut or in a form not known here, no pattern would catch it
+  it.each([
+    ['short', 'stderr', `created ${HOOK_URL} but then failed`],
+    // only the last 2000 characters of an output are quoted: here that cut falls inside the URL
+    ['long, cut inside the URL', 'stderr', `${HOOK_URL}${'x'.repeat(1990)}`],
+    ['long, cut inside the URL, on stdout', 'stdout', `${HOOK_URL}${'x'.repeat(1990)}`],
+    ['of an unknown URL form', 'stderr', 'created https://hooks.example/SECRETHOOK'],
+  ] as const)('a failed hook creation quotes none of its output (%s)', async (_what, stream, text) => {
+    const run = fakeRunner([project([]), { tool: 'vercel', args: ['deploy-hooks', 'create', 'corpus-release', '--git-branch', 'main', '--project', 'prj_1'], [stream]: text, code: 1 }]);
+    const error = await createVercel({ run }).ensureDeployHook(PROJECT, 'corpus-release', 'main').catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('SECRETHOOK');
+    expect((error as Error).message).toContain('deploy-hooks create failed (exit 1)');
+    expect((error as Error).cause).toBeUndefined();
+  });
+
+  it('a failed read with a long output cut inside a hook URL keeps no part of it', async () => {
+    const run = fakeRunner([{ ...project([]), stdout: '', stderr: `${HOOK_URL}${'x'.repeat(1990)}`, code: 1 }]);
+    const error = await createVercel({ run }).deployHookUrl(PROJECT, 'corpus-release', 'main').catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('SECRETHOOK');
+  });
+
+  it('a failed project read never quotes a hook URL', async () => {
+    const run = fakeRunner([{ ...project([hook]), code: 1 }]);
+    const error = await createVercel({ run }).deployHookUrl(PROJECT, 'corpus-release', 'main').catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('SECRETHOOK');
   });
 });

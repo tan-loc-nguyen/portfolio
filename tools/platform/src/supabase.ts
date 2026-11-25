@@ -5,7 +5,8 @@ const JSON_OUT = ['--output-format', 'json'];
 const API = 'https://api.supabase.com/v1';
 
 export type SupabaseOrg = { id: string; name: string };
-export type SupabaseProject = { ref: string; name: string; orgId: string; region: string };
+/** `status` is the API's (ACTIVE_HEALTHY once usable); absent when the CLI does not report one. */
+export type SupabaseProject = { ref: string; name: string; orgId: string; region: string; status?: string };
 
 type Deps = { run?: Runner; fetch?: typeof fetch; accessToken?: string };
 
@@ -32,6 +33,7 @@ const toProject = (row: Row): SupabaseProject => ({
   name: text(row, 'name'),
   orgId: text(row, 'organization_id', 'organization_slug'),
   region: text(row, 'region'),
+  ...(text(row, 'status') !== '' && { status: text(row, 'status') }),
 });
 
 function assertRef(ref: string): void {
@@ -78,7 +80,10 @@ export function createSupabase(deps: Deps = {}) {
 
     async listProjects(): Promise<SupabaseProject[]> {
       const out = await runJson(run, 'supabase', ['projects', 'list', ...JSON_OUT]);
-      return rows(out, 'projects list').map(toProject);
+      const projects = rows(out, 'projects list').map(toProject);
+      // an empty name would slip past a same-name check
+      if (projects.some((p) => p.ref === '' || p.name === '')) throw new Error('unexpected projects list output from the Supabase CLI');
+      return projects;
     },
 
     // the CLI takes the new database password only as a flag; it is redacted from everything that comes back.

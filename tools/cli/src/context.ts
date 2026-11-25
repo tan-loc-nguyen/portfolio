@@ -16,6 +16,8 @@ export function createContext(interactive: boolean): Context {
     interactive,
     ui: clackPrompts,
     log: (line) => console.log(line),
+    handoff: {},
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
     github: createGithub(),
     supabase: createSupabase(),
     vercel: createVercel(),
