@@ -28,6 +28,15 @@ export type ActiveVersion = {
   eval_full_fingerprint: string | null;
 };
 
+export type CitationRate = { cited: number; expected: number; mode: EvalMode | null; passedAt: string };
+
+/** A stored report is untyped JSON, and older ones have no rate. */
+export function toCitationRate(rate: unknown, mode: EvalMode | null, passedAt: string): CitationRate | null {
+  const { cited, expected } = (rate ?? {}) as { cited?: unknown; expected?: unknown };
+  if (typeof cited !== 'number' || typeof expected !== 'number') return null;
+  return { cited, expected, mode, passedAt };
+}
+
 /**
  * The corpus tools' view of the database. Everything the owner's service key may do, and nothing more:
  * there is no way to set status / content_hash / eval_* directly (D17: only the two gate functions do).
@@ -53,6 +62,8 @@ export interface CorpusDb {
   activate(versionId: string): Promise<void>;
   /** Id of the active version, or null when there is none. */
   activeVersionId(): Promise<string | null>;
+  /** The citation rate of the latest stored passing eval of this chat model on this provider, or null. */
+  lastCitationRate(provider: string, model: string): Promise<CitationRate | null>;
   /** Deletes a DRAFT version and its documents (the database refuses for any other status). */
   deleteDraft(versionId: string): Promise<void>;
 }
@@ -151,6 +162,24 @@ export function createSupabaseCorpusDb(url: string, serviceRoleKey: string): Cor
       const { data, error } = await client.from('corpus_versions').select('id').eq('status', 'active').maybeSingle();
       if (error) fail('read active version', error);
       return data ? (data.id as string) : null;
+    },
+
+    async lastCitationRate(provider, model) {
+      const { data, error } = await client
+        .from('corpus_versions')
+        .select('eval_mode, eval_passed_at, rate:eval_report->citationRate')
+        .eq('eval_report->>provider', provider)
+        .eq('eval_report->>model', model)
+        .not('eval_report->citationRate', 'is', null)
+        .not('eval_passed_at', 'is', null)
+        .order('eval_passed_at', { ascending: false })
+        .limit(1)
+        .abortSignal(AbortSignal.timeout(15_000))
+        .maybeSingle();
+      if (error) fail('read the last eval', error);
+      if (!data) return null;
+      const row = data as unknown as { eval_mode: EvalMode | null; eval_passed_at: string; rate: unknown };
+      return toCitationRate(row.rate, row.eval_mode, row.eval_passed_at);
     },
 
     async deleteDraft(versionId) {

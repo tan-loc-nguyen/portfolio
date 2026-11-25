@@ -13,7 +13,7 @@ export { ANTHROPIC_WIRE, anthropicMapper, anthropicProvider } from './providers/
 export { openaiProvider } from './providers/openai.ts';
 export { openrouterCostUsd, openrouterProvider } from './providers/openrouter.ts';
 // the eval judge calls these providers too: same privacy fields, same reading of usage
-export { PROVIDER_OPTIONS, WIRE_BODY, usageFromTotals, withBody } from './providers/markerAdapter.ts';
+export { PROVIDER_OPTIONS, mayBeMaxPrice, usageFromTotals, wireBody, withBody } from './providers/markerAdapter.ts';
 export type { MarkerProviderName } from './providers/markerAdapter.ts';
 export { watchedFetch } from './providers/modelCall.ts';
 export type { ModelFactory } from './providers/modelCall.ts';

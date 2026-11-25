@@ -1,6 +1,6 @@
 // What the OpenAI and OpenRouter adapters share (spec 7.7): the request, the markers and the hand-off. Runtime-neutral.
 import type { LanguageModelV4CallOptions, LanguageModelV4Message, SharedV4ProviderOptions } from '@ai-sdk/provider';
-import type { Usage } from '../../pricing.ts';
+import type { Prices, Usage } from '../../pricing.ts';
 import { ownerName } from '../../owner.ts';
 import { buildMarkerPrompt, handoffTool, orderDocs } from '../prompt.ts';
 import type { CorpusDoc } from '../../corpus/schema.ts';
@@ -22,12 +22,24 @@ export type Wire = {
 // the Responses API stores what it is sent unless told not to
 export const PROVIDER_OPTIONS: Record<MarkerProviderName, SharedV4ProviderOptions> = { openai: { openai: { store: false } }, openrouter: {} };
 
-/** Body fields the OpenAI client cannot send, added on the way out; the fingerprint hashes them too. */
+/** Body fields the OpenAI client cannot send, added on the way out; the fingerprint hashes these, and so no price. */
 export const WIRE_BODY: Record<MarkerProviderName, Record<string, unknown>> = {
   openai: {},
   // only upstreams that do not collect user data may see a visitor's question
   openrouter: { provider: { data_collection: 'deny' } },
 };
+
+// a plain decimal, never an exponent: OpenRouter's schema types max_price as strings, in USD per 1M tokens
+const decimal = (price: number): string => price.toFixed(12).replace(/\.?0+$/, '');
+
+/** What is sent: WIRE_BODY, and for OpenRouter the configured prices as a ceiling, as an upstream can charge several times the list price. */
+export function wireBody(provider: MarkerProviderName, { input, output }: Prices): Record<string, unknown> {
+  if (provider !== 'openrouter') return WIRE_BODY[provider];
+  return { provider: { ...(WIRE_BODY.openrouter['provider'] as object), max_price: { prompt: decimal(input), completion: decimal(output) } } };
+}
+
+/** OpenRouter refuses when no upstream is within its routing rules (503 as documented, or 404): the ceiling may be why. */
+export const mayBeMaxPrice = (provider: string, status: unknown): boolean => provider === 'openrouter' && (status === 503 || status === 404);
 
 /** `init` with `fields` in its JSON body; a body that cannot take them throws, so nothing is sent without them. */
 export function withBody(init: RequestInit | undefined, fields: Record<string, unknown>): RequestInit | undefined {
@@ -156,10 +168,11 @@ function markedText(docs: CorpusDoc[]) {
 
 export function markerProvider(name: MarkerProviderName, newWire: () => Wire, createModel: ModelFactory, baseFetch: FetchFn): ChatProvider {
   return {
-    requestText: (input) => JSON.stringify({ ...markerCallOptions(name, input), body: WIRE_BODY[name] }),
+    requestText: (input) => JSON.stringify({ ...markerCallOptions(name, input), body: wireBody(name, input.config.prices) }),
     stream(input, signal) {
       const options = markerCallOptions(name, input);
-      const send: FetchFn = (url, init) => baseFetch(url, withBody(init, WIRE_BODY[name]));
+      const body = wireBody(name, input.config.prices);
+      const send: FetchFn = (url, init) => baseFetch(url, withBody(init, body));
       return callModel({ modelId: input.config.model, createModel, options, send, signal }, async function* (stream) {
         const wire = newWire();
         const marked = markedText(input.docs);

@@ -5,13 +5,19 @@
   "type": "module",
   "description": "pnpm portfolio: the setup wizard and menu for a fork.",
   "scripts": {
+    "pretest": "node --import tsx ../content/src/cli.ts build",
     "test": "vitest run",
+    "pretypecheck": "node --import tsx ../content/src/cli.ts build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
+    "@portfolio/content-tools": "workspace:*",
+    "@portfolio/corpus-tools": "workspace:*",
     "@portfolio/env-tools": "workspace:*",
-    "@portfolio/platform-tools": "workspace:*"
+    "@portfolio/platform-tools": "workspace:*",
+    "@portfolio/shared": "workspace:*",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "26.6.6"

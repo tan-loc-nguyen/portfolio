@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LanguageModelV4, LanguageModelV4GenerateResult, SharedV4ProviderOptions } from '@ai-sdk/provider';
 import { LIMITS, costUsd, worstCaseUsd } from '@portfolio/shared';
 import type { Prices, Usage } from '@portfolio/shared';
-import { PROVIDER_OPTIONS, WIRE_BODY, openrouterCostUsd, usageFromTotals, watchedFetch, withBody } from '@portfolio/shared/chat';
+import { PROVIDER_OPTIONS, mayBeMaxPrice, openrouterCostUsd, usageFromTotals, watchedFetch, wireBody, withBody } from '@portfolio/shared/chat';
 import type { MarkerProviderName, ModelConfig } from '@portfolio/shared/chat';
 import { z } from 'zod';
 
@@ -61,16 +61,19 @@ export class JudgeError extends Error {
 /** `costUsd` is null when the reply's usage cannot be trusted: never read it as free. */
 type JudgeVerdict = { uncitedFact: boolean; reason: string; costUsd: number | null };
 
-type JudgeRequest = { model: string; system: string; prompt: string; schema: Record<string, unknown>; maxTokens: number; timeoutMs: number };
+/** `prices` are what the call is counted with; on OpenRouter they are also its price ceiling. */
+type JudgeRequest = { model: string; prices: Prices; system: string; prompt: string; schema: Record<string, unknown>; maxTokens: number; timeoutMs: number };
 /** The judge's side of a provider: one non-streaming call whose reply is JSON for `schema`. */
 type JudgeReply = { text: string; stopReason: string; finished: boolean; usage: Usage | null; /** the provider's own price of the call */ reportedCostUsd?: number };
 export type JudgeClient = { ask(request: JudgeRequest): Promise<JudgeReply> };
 
 /** A failed call, rebuilt: the SDK's errors hold the request (the answer quotes the corpus), so nothing of theirs is kept. */
-function callError(cause: unknown, httpStatus: number | undefined): Error {
+function callError(cause: unknown, httpStatus: number | undefined, hint: string | undefined): Error {
   const name = cause instanceof Error && /^[\w.:-]{1,64}$/.test(cause.name) ? cause.name : 'JudgeCallError';
-  return Object.assign(new Error('judge model call failed'), { name, ...(httpStatus !== undefined && { status: httpStatus }) });
+  return Object.assign(new Error('judge model call failed'), { name, ...(httpStatus !== undefined && { status: httpStatus }), ...(hint !== undefined && { hint }) });
 }
+
+const MAX_PRICE_HINT = 'OpenRouter may have no upstream for the judge model within max_price, its prices in model.yaml';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -79,10 +82,16 @@ type FetchFn = typeof globalThis.fetch;
 type JudgeModelFactory = (modelId: string, fetch: FetchFn) => Pick<LanguageModelV4, 'doGenerate'>;
 
 /** One structured-output `doGenerate`, which does not retry. `read` is what each provider reports its own way. */
-function generateJudge(createModel: JudgeModelFactory, send: FetchFn, providerOptions: SharedV4ProviderOptions, read: (result: LanguageModelV4GenerateResult) => Omit<JudgeReply, 'text'>): JudgeClient {
+function generateJudge(
+  createModel: JudgeModelFactory,
+  sendFor: (prices: Prices) => FetchFn,
+  providerOptions: SharedV4ProviderOptions,
+  read: (result: LanguageModelV4GenerateResult) => Omit<JudgeReply, 'text'>,
+  hintFor: (status: number | undefined) => string | undefined = () => undefined,
+): JudgeClient {
   return {
-    async ask({ model, system, prompt, schema, maxTokens, timeoutMs }) {
-      const watched = watchedFetch(send);
+    async ask({ model, prices, system, prompt, schema, maxTokens, timeoutMs }) {
+      const watched = watchedFetch(sendFor(prices));
       try {
         const result = await createModel(model, watched.fetch).doGenerate({
           prompt: [
@@ -96,7 +105,7 @@ function generateJudge(createModel: JudgeModelFactory, send: FetchFn, providerOp
         });
         return { text: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''), ...read(result) };
       } catch (error) {
-        throw callError(error, watched.refusedStatus());
+        throw callError(error, watched.refusedStatus(), hintFor(watched.refusedStatus()));
       }
     },
   };
@@ -116,7 +125,7 @@ const claudeUsage = (raw: ClaudeUsage): Usage => ({
 export function anthropicJudge(createModel: JudgeModelFactory, baseFetch: FetchFn = (url, init) => fetch(url, init)): JudgeClient {
   // No temperature / top_p / top_k (rejected on the 5.x models), no `thinking` (always on for Opus 5.5).
   // `outputFormat`: for a model it does not know, the SDK would otherwise force a `json` tool instead.
-  return generateJudge(createModel, baseFetch, { anthropic: { effort: 'low', structuredOutputMode: 'outputFormat' } }, (result) => ({
+  return generateJudge(createModel, () => baseFetch, { anthropic: { effort: 'low', structuredOutputMode: 'outputFormat' } }, (result) => ({
     stopReason: String(result.finishReason.raw ?? null),
     // the raw word: the SDK also calls other stops a finished one
     finished: result.finishReason.raw === 'end_turn',
@@ -129,8 +138,9 @@ export function anthropicJudge(createModel: JudgeModelFactory, baseFetch: FetchF
  * added and the real HTTP status seen.
  */
 export function markerJudge(provider: MarkerProviderName, createModel: JudgeModelFactory, baseFetch: FetchFn = (url, init) => fetch(url, init)): JudgeClient {
-  const send: FetchFn = (url, init) => baseFetch(url, withBody(init, WIRE_BODY[provider]));
-  return generateJudge(createModel, send, PROVIDER_OPTIONS[provider], (result) => {
+  const sendFor = (prices: Prices): FetchFn => (url, init) => baseFetch(url, withBody(init, wireBody(provider, prices)));
+  const hintFor = (status: number | undefined) => (mayBeMaxPrice(provider, status) ? MAX_PRICE_HINT : undefined);
+  return generateJudge(createModel, sendFor, PROVIDER_OPTIONS[provider], (result) => {
     const { inputTokens, outputTokens } = result.usage;
     // OpenRouter's price fields are read from the raw reply: the client keeps only the token counts
     const body: unknown = result.response?.body;
@@ -141,7 +151,7 @@ export function markerJudge(provider: MarkerProviderName, createModel: JudgeMode
       usage: usageFromTotals(inputTokens.total, outputTokens.total, inputTokens.cacheRead, inputTokens.cacheWrite),
       ...(reported !== undefined && { reportedCostUsd: reported }),
     };
-  });
+  }, hintFor);
 }
 
 /**
@@ -161,6 +171,7 @@ export async function judgeUncitedFacts(
   try {
     reply = await client.ask({
       model: judge.model,
+      prices: judge.prices,
       system: judgeSystemPrompt(options.name),
       prompt: `Fence token: ${token}\nBEGIN ${token}\n${answerWithCitationMarks}\nEND ${token}`,
       schema: verdictJsonSchema(options.name),
@@ -168,8 +179,9 @@ export async function judgeUncitedFacts(
       timeoutMs: JUDGE_TIMEOUT_MS,
     });
   } catch (error) {
-    const { status, name } = (typeof error === 'object' && error !== null ? error : {}) as { status?: unknown; name?: unknown };
-    throw new JudgeError(`judge call failed (${typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error'})`, 0, { cause: error });
+    const { status, name, hint } = (typeof error === 'object' && error !== null ? error : {}) as { status?: unknown; name?: unknown; hint?: unknown };
+    const why = `${typeof status === 'number' ? `http ${status}` : typeof name === 'string' ? name : 'error'}${typeof hint === 'string' ? `: ${hint}` : ''}`;
+    throw new JudgeError(`judge call failed (${why})`, 0, { cause: error });
   }
 
   const cost = reply.reportedCostUsd ?? (reply.usage === null ? null : costUsd(judge.prices, reply.usage));

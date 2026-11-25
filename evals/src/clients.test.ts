@@ -67,7 +67,7 @@ describe('a key is only ever sent to its own provider', () => {
   it("with chat and judge on different providers, the judge sends only its own key, to its own provider", async () => {
     const fake = fakeProviders();
     const clients = evalClients({ chat: 'chat-only', judge: 'judge-only' }, configOf('openai', 'openrouter'), fake.fetch);
-    await clients.judge.ask({ model: 'm', system: 's', prompt: 'p', schema: { type: 'object' }, maxTokens: 10, timeoutMs: 1000 });
+    await clients.judge.ask({ model: 'm', prices: PRICES, system: 's', prompt: 'p', schema: { type: 'object' }, maxTokens: 10, timeoutMs: 1000 });
     expect(fake.seen.map((s) => [s.url.host, s.headers['authorization']])).toEqual([['openrouter.ai', 'Bearer judge-only']]);
   });
 });

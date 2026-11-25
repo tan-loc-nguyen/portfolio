@@ -32,7 +32,8 @@ describe.each(['openai', 'openrouter'] as const)('the judge on %s', (provider) =
     expect(sent).toContain('uncited_fact');
     expect(sent).toContain(SECRET);
     if (provider === 'openai') expect(body).toMatchObject({ model: 'judge-model', store: false, max_output_tokens: 2000 });
-    else expect(body).toMatchObject({ model: 'judge-model', max_tokens: 2000, provider: { data_collection: 'deny' } });
+    else expect(body).toMatchObject({ model: 'judge-model', max_tokens: 2000 });
+    expect(body['provider']).toEqual(provider === 'openai' ? undefined : { data_collection: 'deny', max_price: { prompt: '2', completion: '10' } });
   });
 
   it('a reply with no usage has an unknown cost (null), never zero', async () => {
@@ -61,6 +62,28 @@ describe.each(['openai', 'openrouter'] as const)('the judge on %s', (provider) =
     const error = (await ask(provider, fakeProviders({ judge: () => json({ error: { message: 'overloaded', code: 'x' }, output: [], choices: [] }) })).catch((e: unknown) => e)) as JudgeError;
     expect(error).toBeInstanceOf(JudgeError);
     expect((error.cause as { status?: unknown }).status).toBeUndefined();
+  });
+});
+
+describe('the judge on OpenRouter: its price ceiling', () => {
+  it('is the price this call is counted with, whatever model.yaml held when the client was built', async () => {
+    const fake = fakeProviders();
+    await judgeUncitedFacts(clientsFor('openrouter', fake).judge, { model: 'judge-model', prices: { input: 3, output: 7, cacheRead: 3, cacheWrite: 3 } }, SECRET, { name: 'Alex' });
+    expect((fake.seen[0]!.body['provider'] as { max_price: unknown }).max_price).toEqual({ prompt: '3', completion: '7' });
+  });
+
+  it.each([503, 404])('a %i says that max_price may be why, and nothing of the request', async (status) => {
+    const error = (await ask('openrouter', fakeProviders({ judge: () => json({ error: { message: 'x' } }, status) })).catch((e: unknown) => e)) as JudgeError;
+    expect(error.message).toContain(`http ${status}`);
+    expect(error.message).toContain('max_price');
+    expect(error.message).not.toContain(SECRET);
+  });
+
+  it('is not named for another provider or another refusal', async () => {
+    for (const [provider, status] of [['openai', 503], ['openrouter', 401]] as const) {
+      const error = (await ask(provider, fakeProviders({ judge: () => json({ error: { message: 'x' } }, status) })).catch((e: unknown) => e)) as JudgeError;
+      expect(error.message).not.toContain('max_price');
+    }
   });
 });
 

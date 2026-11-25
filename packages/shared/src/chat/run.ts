@@ -4,6 +4,7 @@ import { LIMITS } from '../limits.ts';
 import { log } from '../log.ts';
 import { costUsd } from '../pricing.ts';
 import type { ChatConfig } from './config.ts';
+import { mayBeMaxPrice } from './providers/markerAdapter.ts';
 import type { ChatProvider, ProviderPart } from './providers/types.ts';
 import { translateStream } from './stream.ts';
 import type { StreamResult } from './stream.ts';
@@ -104,7 +105,10 @@ export async function* runChatTurn(args: RunChatTurnArgs): AsyncGenerator<ChatEv
       }
     } catch (err) {
       if (!sawEvent && reason === null && isRefusalStatus((err as { status?: unknown } | null)?.status)) rejectedBeforeStream = true;
-      if (reason === null) log('chat.model_error', { step: 'stream', kind: errorKind(err) });
+      if (reason === null) {
+        const hint = mayBeMaxPrice(cfg.provider, (err as { status?: unknown } | null)?.status) ? '.check_openrouter_max_price' : '';
+        log('chat.model_error', { step: 'stream', kind: `${errorKind(err)}${hint}` });
+      }
       throw err;
     } finally {
       disarmIdle();

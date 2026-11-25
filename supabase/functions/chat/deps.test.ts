@@ -341,7 +341,11 @@ describe('createChatProvider', () => {
 
   it.each([
     ['openai', 'https://api.openai.com/v1/responses', { store: false }],
-    ['openrouter', 'https://openrouter.ai/api/v1/chat/completions', { max_tokens: 4096, stream_options: { include_usage: true }, provider: { data_collection: 'deny' } }],
+    [
+      'openrouter',
+      'https://openrouter.ai/api/v1/chat/completions',
+      { max_tokens: 4096, stream_options: { include_usage: true }, provider: { data_collection: 'deny', max_price: { prompt: String(CHAT_CONFIG.prices.input), completion: String(CHAT_CONFIG.prices.output) } } },
+    ],
   ] as const)('%s: one request to its own API with its own key, whatever a base-URL variable says', async (provider, url, body) => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     for (const name of ['OPENAI_BASE_URL', 'OPENROUTER_BASE_URL', 'ANTHROPIC_BASE_URL']) vi.stubEnv(name, 'http://127.0.0.1:1');

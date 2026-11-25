@@ -1,0 +1,63 @@
+{
+  "data": [
+    {
+      "id": "anthropic/claude-sonnet-5.5",
+      "canonical_slug": "anthropic/claude-sonnet-5.5",
+      "name": "Anthropic: Claude Sonnet 5.5",
+      "pricing": { "prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000001", "input_cache_write": "0.0000025", "input_cache_write_1h": "0.000004", "web_search": "0.01" }
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.5:batch",
+      "name": "Anthropic: Claude Sonnet 5.5 (batch)",
+      "pricing": { "prompt": "0.000001", "completion": "0.000005", "input_cache_read": "0.00000005", "input_cache_write": "0.00000125" }
+    },
+    {
+      "id": "anthropic/claude-opus-5.5",
+      "name": "Anthropic: Claude Opus 5.5",
+      "pricing": { "prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002", "input_cache_write": "0.000005" }
+    },
+    {
+      "id": "anthropic/claude-haiku-5.5",
+      "name": "Anthropic: Claude Haiku 5.5",
+      "pricing": {
+        "prompt": "0.0000001",
+        "completion": "0.0000005",
+        "input_cache_read": "0.00000001",
+        "input_cache_write": "0.000000125",
+        "overrides": [{ "min_prompt_tokens": 100000, "prompt": "0.0000005", "completion": "0.0000025", "input_cache_read": "0.00000005", "input_cache_write": "0.000000625" }]
+      }
+    },
+    {
+      "id": "anthropic/claude-monster:batch",
+      "name": "A batch variant dearer than everything, to show it is never counted",
+      "pricing": { "prompt": "0.001", "completion": "0.005", "input_cache_write": "0.00125" }
+    },
+    {
+      "id": "openai/gpt-test",
+      "name": "OpenAI: GPT Test",
+      "pricing": { "prompt": "0.000003", "completion": "0.000012", "input_cache_read": "0.0000003" }
+    },
+    {
+      "id": "openai/gpt-test-pro",
+      "name": "OpenAI: GPT Test Pro",
+      "pricing": { "prompt": "0.00002", "completion": "0.00008" }
+    },
+    {
+      "id": "openrouter/auto",
+      "name": "Auto Router",
+      "pricing": { "prompt": "-1", "completion": "-1" }
+    },
+    {
+      "id": "vendor/model-a:free",
+      "name": "A free model",
+      "pricing": { "prompt": "0", "completion": "0" }
+    },
+    {
+      "id": "vendor/shows-zero",
+      "name": "A paid model listed at zero",
+      "pricing": { "prompt": "0", "completion": "0" }
+    }
+  ],
+  "links": { "next": null },
+  "total_count": 10
+}

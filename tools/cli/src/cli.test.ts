@@ -39,11 +39,11 @@ const ME = { tool: 'gh' as const, args: ['api', 'user', '--jq', '.login'], stdou
 
 describe('the wizard steps', () => {
   it('lists the built steps in an order where logins come before the GitHub repo', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'secrets']);
+    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'provider', 'secrets']);
   });
 
   it('names every other step as not built yet', () => {
-    expect(PLANNED.map((s) => s.id)).toEqual(['provider', 'data', 'release', 'deploy']);
+    expect(PLANNED.map((s) => s.id)).toEqual(['data', 'release', 'deploy']);
   });
 });
 

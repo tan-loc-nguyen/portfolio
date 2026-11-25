@@ -66,11 +66,39 @@ describe('openrouter adapter', () => {
     expect(JSON.stringify(body.messages)).toContain('<document slug=\\"profile\\" type=\\"profile\\">');
   });
 
-  it('only upstreams that do not collect data may serve the request, and requestText prices the body with it', async () => {
+  it('only upstreams that do not collect data and are within the configured prices may serve, and requestText prices the body with it', async () => {
     const { fake, adapter } = provider(() => sse(fixture('openrouter-cited.sse')));
     await partsOf(adapter, input('openrouter'));
-    expect(fake.sent[0]!.body.provider).toEqual({ data_collection: 'deny' });
-    expect(adapter.requestText(input('openrouter'))).toContain('"data_collection":"deny"');
+    // USD per 1M tokens, as strings: ProviderPreferences.max_price in https://openrouter.ai/openapi.json
+    const sent = { data_collection: 'deny', max_price: { prompt: '2', completion: '10' } };
+    expect(fake.sent[0]!.body.provider).toEqual(sent);
+    expect(adapter.requestText(input('openrouter'))).toContain(JSON.stringify(sent));
+  });
+
+  it.each([
+    [0.35, 0.95, '0.35', '0.95'],
+    [100, 1000, '100', '1000'],
+    [0, 0, '0', '0'],
+    // never in exponent form
+    [0.00000008, 0.125, '0.00000008', '0.125'],
+  ])('max_price is the configured input %d and output %d as plain decimals', async (inputPrice, outputPrice, prompt, completion) => {
+    const { fake, adapter } = provider(() => sse(fixture('openrouter-cited.sse')));
+    await partsOf(adapter, input('openrouter', { config: { ...config('openrouter'), prices: { input: inputPrice, output: outputPrice, cacheRead: 99, cacheWrite: 99 } } }));
+    expect((fake.sent[0]!.body.provider as { max_price: unknown }).max_price).toEqual({ prompt, completion });
+  });
+
+  // OpenRouter documents 503 for "no provider meets your routing requirements"; 404 is its other not-found refusal
+  it.each([
+    [503, 'http_503.check_openrouter_max_price'],
+    [404, 'http_404.check_openrouter_max_price'],
+    [401, 'http_401'],
+    [429, 'http_429'],
+  ])('a %i refusal is logged as %s, with nothing of the request or the reply, and bills nothing', async (status, kind) => {
+    const logged: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => void logged.push(line));
+    const { result } = await runTurn(provider(() => new Response('{"error":{"message":"reply-text-9917"}}', { status })).adapter, input('openrouter'));
+    expect(result).toMatchObject({ complete: false, rejectedBeforeStream: true });
+    expect(logged.map((line) => JSON.parse(line) as unknown)).toEqual([{ event: 'chat.model_error', step: 'stream', kind }]);
   });
 
   // the AI SDK picks parameter names and the system role from the model id; OpenRouter's ids must never change them

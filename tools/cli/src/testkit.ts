@@ -1,5 +1,5 @@
 // Test doubles: a context whose prompts, git and installer are scripted, so no test reaches a terminal, a repo or an account.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CliResult, Runner } from '@portfolio/platform-tools/run';
@@ -7,7 +7,23 @@ import { fakeRunner, type FakeCall } from '@portfolio/platform-tools/fakes';
 import { createGithub } from '@portfolio/platform-tools/github';
 import { createSupabase } from '@portfolio/platform-tools/supabase';
 import { createVercel } from '@portfolio/platform-tools/vercel';
+import type { OpenRouterModel } from './prices';
 import type { Context, Prompts } from './step';
+
+const fixture = (name: string) => readFileSync(join(import.meta.dirname, '__fixtures__', name), 'utf8');
+export const FIXTURE_LIST = (JSON.parse(fixture('openrouter-models.json')) as { data: OpenRouterModel[] }).data;
+export const MODEL_YAML = fixture('model.yaml');
+
+/** Answers every request from `reply` (a value becomes a JSON reply); `calls` records what was sent. */
+export function fakeFetch(reply: (url: string) => unknown) {
+  const calls: Array<{ url: string; headers: Record<string, string>; init: RequestInit }> = [];
+  const fetch = (async (url: string | URL | Request, init: RequestInit = {}) => {
+    calls.push({ url: String(url), headers: { ...(init.headers as Record<string, string> | undefined) }, init });
+    const value = reply(String(url));
+    return value instanceof Response ? value : Response.json(value);
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
 
 const dirs: string[] = [];
 export const removeTempRoots = () => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
@@ -111,6 +127,10 @@ export function fakeContext(options: FakeOptions = {}) {
     sleep: async () => {},
     install: async (command) => {
       throw new Error(`unexpected install: ${command}`);
+    },
+    fetch,
+    corpusDb: () => {
+      throw new Error('unexpected database');
     },
     ...overrides,
     ui: prompts.ui,

@@ -1,5 +1,6 @@
 // The real context: this clone, this machine and the user's own logins.
 import { spawnSync } from 'node:child_process';
+import { createSupabaseCorpusDb } from '@portfolio/corpus-tools/db';
 import { createGithub } from '@portfolio/platform-tools/github';
 import { runProcess, workspaceRoot } from '@portfolio/platform-tools/run';
 import { createSupabase } from '@portfolio/platform-tools/supabase';
@@ -23,6 +24,8 @@ export function createContext(interactive: boolean): Context {
     supabase: createSupabase(),
     supabaseApi: (accessToken) => createSupabase({ accessToken }),
     vercel: createVercel(),
+    fetch: (url, init) => fetch(url, init),
+    corpusDb: createSupabaseCorpusDb,
     git: (args, opts) => runProcess('git', args, { cwd: root, ...opts }, 'git'),
     probe: probeVersion,
     has: (command) => (spawnSync(command, ['--version'], { timeout: 10_000, windowsHide: true }).error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT',

@@ -611,3 +611,23 @@ describe('a judge call that threw may have been billed', () => {
     expect(r.unpricedCalls).toBe(0);
   });
 });
+
+describe('an OpenRouter eval carries the price ceiling', () => {
+  it('for the chat the prices under test, and for the judge the judge prices', async () => {
+    const config = configOf('openrouter', 'openrouter');
+    const fake = fakeProviders();
+    await runEvals({
+      clients: evalClients({ chat: 'k', judge: 'k' }, config, fake.fetch),
+      docs,
+      cases: [c('a')],
+      model: 'under-test',
+      prices: { input: 3, output: 7, cacheRead: 3, cacheWrite: 3 },
+      judge: { model: 'judge-model', prices: { input: 5, output: 11, cacheRead: 5, cacheWrite: 5 } },
+      repeats: 1,
+      contentHashOrFixture: 'x',
+    });
+    const ceilings = (kind: 'chat' | 'judge') => fake.seen.filter((s) => s.kind === kind).map((s) => (s.body['provider'] as { max_price?: unknown }).max_price);
+    expect(ceilings('chat')).toEqual([{ prompt: '3', completion: '7' }]);
+    expect(ceilings('judge')).toEqual([{ prompt: '5', completion: '11' }]);
+  });
+});

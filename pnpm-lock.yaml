@@ -322,12 +322,24 @@ importers:
       '@clack/prompts':
         specifier: 1.9.0
         version: 1.9.0
+      '@portfolio/content-tools':
+        specifier: workspace:*
+        version: link:../content
+      '@portfolio/corpus-tools':
+        specifier: workspace:*
+        version: link:../corpus
       '@portfolio/env-tools':
         specifier: workspace:*
         version: link:../env
       '@portfolio/platform-tools':
         specifier: workspace:*
         version: link:../platform
+      '@portfolio/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: 26.6.6

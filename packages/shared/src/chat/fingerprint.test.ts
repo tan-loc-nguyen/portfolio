@@ -54,6 +54,15 @@ describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
     expect(await evalFingerprint(HASH, dearer)).toBe(await evalFingerprint(HASH));
   });
 
+  it.each(['openai', 'openrouter'] as const)('%s: prices never change the fingerprint, though openrouter sends them as max_price', async (provider) => {
+    const cfg: ChatConfig = { ...CHAT_CONFIG, provider };
+    const dearer: ChatConfig = { ...cfg, prices: { input: 99, output: 999, cacheRead: 9, cacheWrite: 99 } };
+    expect(await evalFingerprint(HASH, dearer)).toBe(await evalFingerprint(HASH, cfg));
+    expect(fingerprintInput(dearer)).not.toContain('max_price');
+    // the hashed body is the one from before max_price, so a recorded eval stays valid
+    expect((JSON.parse(fingerprintInput(cfg)) as { body: unknown }).body).toEqual(provider === 'openrouter' ? { provider: { data_collection: 'deny' } } : {});
+  });
+
   it('an anthropic config hashes the request and what now shapes the wire: the call options, the version header and the library', () => {
     const cfg: ChatConfig = { ...CHAT_CONFIG, provider: 'anthropic' };
     const hashed = JSON.parse(fingerprintInput(cfg)) as Record<string, unknown>;

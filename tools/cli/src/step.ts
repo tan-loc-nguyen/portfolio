@@ -1,4 +1,5 @@
 // What a wizard step is, and what it is given. A new step is one Step object added to the list in steps/index.ts.
+import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import type { Github } from '@portfolio/platform-tools/github';
 import type { CliResult } from '@portfolio/platform-tools/run';
 import type { StepId } from '@portfolio/platform-tools/state';
@@ -52,6 +53,9 @@ export type Context = {
   /** Supabase with an access token, for what only the Management API does. */
   supabaseApi(accessToken: string): Supabase;
   vercel: Vercel;
+  /** For public lists and provider model lists. */
+  fetch: typeof fetch;
+  corpusDb(url: string, serviceRoleKey: string): CorpusDb;
   /** git in the clone; `interactive` gives it the terminal, and then nothing is captured. */
   git(args: string[], opts?: { interactive?: boolean; env?: Record<string, string> }): Promise<CliResult>;
   probe: Probe;

@@ -58,6 +58,17 @@ describe('openai adapter', () => {
     expect(sent).not.toContain('cache_control');
   });
 
+  it('sends no OpenRouter routing field, and a 503 keeps its plain log label', async () => {
+    const { fake, adapter } = provider(() => sse(fixture('openai-cited.sse')));
+    await partsOf(adapter, input('openai'));
+    expect(fake.sent[0]!.body.provider).toBeUndefined();
+    expect(adapter.requestText(input('openai'))).not.toContain('max_price');
+    const logged: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => void logged.push(line));
+    await runTurn(provider(() => new Response('{}', { status: 503 })).adapter, input('openai'));
+    expect(logged.join()).toContain('"kind":"http_503"');
+  });
+
   it('requestText holds everything that is sent, and an unbuildable request throws before any call', () => {
     const { fake, adapter } = provider(() => sse(''));
     const text = adapter.requestText(input('openai'));
