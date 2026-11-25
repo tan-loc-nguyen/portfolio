@@ -96,6 +96,18 @@ describe('github step: creating the repo', () => {
     expect(t.git.changes()).toEqual([]);
   });
 
+  it.each([
+    [{ name: 'ghp_SENTINEL/value' }, /--name is a repo name/],
+    [{ name: 'ghp_SENTINEL.git' }, /--name ends in \.git/],
+    [{ visibility: 'ghp_SENTINEL' }, /--visibility is private or public/],
+  ])('the invalid value in %j is not repeated', async (flags, message) => {
+    const t = clone({ origin: THEIRS }, [], { interactive: false });
+    const error = (await githubStep.run(t.ctx, { yes: true, ...flags }).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toMatch(message);
+    expect(`${error.message}\n${t.output()}`).not.toContain('SENTINEL');
+  });
+
   it.each(['site.git', 'Site.GIT', '.git'])('refuses --name %s before changing anything', async (name) => {
     const t = clone({ origin: THEIRS }, [ME, view('someone/site')], { interactive: false });
     const result = githubStep.run(t.ctx, { name, visibility: 'private', yes: true });
@@ -197,6 +209,39 @@ describe('github step: creating the repo', () => {
     const shown = [t.output(), ...t.asked.map((a) => a.message)].join('\n');
     expect(shown).toContain('gitlab.com/a/b');
     expect(shown).not.toContain('ghp_SECRET');
+  });
+});
+
+// on GitHub Free a private repo has no environments, and every deploy secret lives in one
+describe('github step: what a private repo costs', () => {
+  const NOTE = 'deploys need GitHub Pro or Team on a private repo';
+
+  it('labels the Private choice', async () => {
+    const t = clone({ origin: THEIRS }, [ME, view('someone/site'), absent('me/site')], { answers: ['', 'private', false] });
+    await expect(githubStep.run(t.ctx, {})).rejects.toThrow(IncompleteError);
+    const select = t.asked.find((a) => a.kind === 'select');
+    expect(select?.labels).toEqual([`Private (${NOTE})`, 'Public']);
+    expect(t.asked.at(-1)?.message.toLowerCase()).toContain(NOTE.toLowerCase());
+  });
+
+  it('says it when --visibility is missing without a terminal', async () => {
+    const t = clone({ origin: THEIRS }, [ME, view('someone/site'), absent('me/site')], { interactive: false });
+    await expect(githubStep.run(t.ctx, { yes: true })).rejects.toThrow(new RegExp(`--visibility.*${NOTE}`, 's'));
+  });
+
+  it('says it in the plan that --yes accepts, and not for a public repo', async () => {
+    const asPrivate = clone({}, [ME, absent('me/site'), create(), made(), made()], { interactive: false });
+    await githubStep.run(asPrivate.ctx, { visibility: 'private', yes: true });
+    expect(asPrivate.output().toLowerCase()).toContain(NOTE.toLowerCase());
+    const asPublic = clone({}, [ME, absent('me/site'), create('public'), made('PUBLIC'), made('PUBLIC')], { interactive: false });
+    await githubStep.run(asPublic.ctx, { visibility: 'public', yes: true });
+    expect(asPublic.output().toLowerCase()).not.toContain('github pro');
+  });
+
+  it('says it when a private repo is kept', async () => {
+    const t = clone({ origin: MINE }, [ME, view('me/site')], { interactive: false });
+    await githubStep.run(t.ctx, {});
+    expect(t.output().toLowerCase()).toContain(NOTE.toLowerCase());
   });
 });
 

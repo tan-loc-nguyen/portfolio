@@ -46,7 +46,8 @@ function byIdOrName<T>(items: T[], wanted: string, idOf: (item: T) => string, na
   throw new IncompleteError(
     first
       ? `More than one ${what} is called '${wanted}', so pass its id: ${[first, ...rest].map(idOf).join(', ')}. Nothing was changed.`
-      : `There is no ${what} '${wanted}' in the account the CLI is logged in to. Nothing was changed.`,
+      // not repeated: what was passed may be a secret
+      : `There is no ${what} with the name or id you gave in the account the CLI is logged in to. Nothing was changed.`,
   );
 }
 
@@ -249,7 +250,7 @@ async function choose(ctx: Context, flags: Flags, projects: SupabaseProject[]): 
 function checkFlags(flags: Flags): void {
   checkProjectFlags(flags, ['org', 'name', 'region', 'replace']);
   const { name, region } = flags;
-  if (typeof name === 'string' && !NAME.test(name)) throw new UsageError(`--name '${name}' cannot be used: ${NAME_RULE}`);
+  if (typeof name === 'string' && !NAME.test(name)) throw new UsageError(`--name cannot be used: ${NAME_RULE}`);
   if (typeof region === 'string' && !REGIONS.includes(region)) throw new UsageError(`--region is one of ${REGIONS.join(', ')}`);
 }
 

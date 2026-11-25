@@ -1,5 +1,5 @@
 // The Supabase side: the CLI (logged in by the user), plus the Management API for what the CLI only takes in argv or a file.
-import { LOGIN_CHECK_TIMEOUT_MS, redact, runCli, runJson, runOk, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, redact, runCli, runJson, runOk, type Runner } from './run';
 
 const JSON_OUT = ['--output-format', 'json'];
 const API = 'https://api.supabase.com/v1';
@@ -67,9 +67,18 @@ export function createSupabase(deps: Deps = {}) {
       // eslint-disable-next-line preserve-caught-error
       throw new Error(hide(`${what} failed: ${error instanceof Error ? error.message : String(error)}`));
     }
-    // redact first: cutting first could leave half a value that no longer matches
-    if (!response.ok) throw new Error(`${what} failed with HTTP ${response.status}: ${hide(body).slice(0, 500)}`);
-    return body === '' ? null : (JSON.parse(body) as unknown);
+    if (!response.ok) {
+      // a reply to values we sent can echo part of one, which no redaction matches; else redact first, then cut
+      const detail = secrets.length > 0 ? ' (the reply is not shown, because it can repeat the values sent)' : `: ${hide(body).slice(0, 500)}`;
+      throw new Error(`${what} failed with HTTP ${response.status}${detail}`);
+    }
+    if (body === '') return null;
+    try {
+      return JSON.parse(body) as unknown;
+    } catch {
+      // JSON.parse quotes its input in its own error
+      throw new Error(`${what} did not return JSON`);
+    }
   }
 
   return {
@@ -98,7 +107,18 @@ export function createSupabase(deps: Deps = {}) {
     /** The project URL and a service key, read on demand and never stored. */
     async apiKeys(ref: string): Promise<{ url: string; serviceRoleKey: string }> {
       assertRef(ref);
-      const keys = rows(await runJson(run, 'supabase', ['projects', 'api-keys', `--remote=${ref}`, '--reveal', ...JSON_OUT]), 'api-keys');
+      // not runJson: a failed call there quotes the output, and here it can hold keys the runner cannot know to redact
+      const { stdout, code } = await run('supabase', ['projects', 'api-keys', `--remote=${ref}`, '--reveal', ...JSON_OUT]);
+      if (code !== 0) {
+        throw new CliError(`supabase projects api-keys failed (exit ${code}). Its output is not shown, because it can hold the keys. Check that the CLI is logged in to the account that has project ${ref}.`);
+      }
+      let reply: unknown;
+      try {
+        reply = JSON.parse(stdout);
+      } catch {
+        throw new CliError('supabase projects api-keys did not return JSON');
+      }
+      const keys = rows(reply, 'api-keys');
       const key = keys.find((k) => k['type'] === 'secret') ?? keys.find((k) => k['name'] === 'service_role');
       const serviceRoleKey = key === undefined ? '' : text(key, 'api_key');
       if (serviceRoleKey === '') throw new Error(`no service key found for project ${ref} (check the project's API keys in the dashboard)`);
@@ -113,7 +133,10 @@ export function createSupabase(deps: Deps = {}) {
 
     async listFunctionSecretNames(ref: string): Promise<string[]> {
       assertRef(ref);
-      return rows(await runJson(run, 'supabase', ['secrets', 'list', `--remote=${ref}`, ...JSON_OUT]), 'secrets list').map((r) => text(r, 'name'));
+      const names = rows(await runJson(run, 'supabase', ['secrets', 'list', `--remote=${ref}`, ...JSON_OUT]), 'secrets list').map((r) => text(r ?? {}, 'name'));
+      // read as "not set", a name would have the provider key replaced and a new salt made without anyone asking
+      if (names.includes('')) throw new Error('unexpected secrets list output from the Supabase CLI');
+      return names;
     },
 
     /** The local stack's URL and service key, or null when it is not running. */

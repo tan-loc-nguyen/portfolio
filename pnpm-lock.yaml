@@ -322,6 +322,9 @@ importers:
       '@clack/prompts':
         specifier: 1.9.0
         version: 1.9.0
+      '@portfolio/env-tools':
+        specifier: workspace:*
+        version: link:../env
       '@portfolio/platform-tools':
         specifier: workspace:*
         version: link:../platform

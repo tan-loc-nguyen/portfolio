@@ -138,6 +138,35 @@ describe('github', () => {
     run.done();
   });
 
+  const environment = { tool: 'gh' as const, args: ['api', `repos/${REPO}/environments/production`, '--silent'] };
+
+  // asked before creating: the PUT that creates an environment also updates one, and could reset its protection rules
+  it('hasEnvironment tells a missing environment apart from a failed look', async () => {
+    expect(await createGithub(fakeRunner([environment])).hasEnvironment(REPO, 'production')).toBe(true);
+    expect(await createGithub(fakeRunner([{ ...environment, stderr: 'gh: Not Found (HTTP 404)', code: 1 }])).hasEnvironment(REPO, 'production')).toBe(false);
+    await expect(createGithub(fakeRunner([{ ...environment, stderr: 'error connecting to api.github.com', code: 1 }])).hasEnvironment(REPO, 'production')).rejects.toThrow(/error connecting/);
+  });
+
+  // gh could repeat the value cut short or encoded, which no redaction matches
+  it('a failed secret write reports the exit code and nothing gh printed', async () => {
+    const stderr = `bad value ${SECRET.slice(0, 12)} base64 ${Buffer.from(SECRET).toString('base64')} url ${encodeURIComponent(`${SECRET}&`)}`;
+    const run = fakeRunner([{ tool: 'gh', args: ['secret', 'set', 'VERCEL_TOKEN', '--env', 'production', '--repo', REPO], stderr, stdout: stderr, code: 4 }]);
+    const error = await createGithub(run).setSecret(REPO, 'production', 'VERCEL_TOKEN', SECRET).catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/gh secret set VERCEL_TOKEN failed \(exit 4\)/);
+    expect((error as Error).message).not.toMatch(/bad value|sbp_|base64 c2J/);
+  });
+
+  it('a failed variable write still says why', async () => {
+    const run = fakeRunner([{ tool: 'gh', args: ['variable', 'set', 'SITE_URL', '--env', 'production', '--repo', REPO], stderr: 'HTTP 403', code: 1 }]);
+    await expect(createGithub(run).setVariable(REPO, 'production', 'SITE_URL', 'https://x.example')).rejects.toThrow(/HTTP 403/);
+  });
+
+  // read as "nothing set", an unreadable list would have secrets replaced without anyone asking
+  it.each(['[{"title":"A"}]', '[{"name":""}]', '[null]', '{"secrets":[]}'])('refuses a secret list it cannot read (%s)', async (stdout) => {
+    const run = fakeRunner([{ tool: 'gh', args: ['secret', 'list', '--env', 'production', '--repo', REPO, '--json', 'name'], stdout }]);
+    await expect(createGithub(run).listSecretNames(REPO, 'production')).rejects.toThrow(/unexpected secret list/);
+  });
+
   const watch = { tool: 'gh' as const, args: ['run', 'watch', '8', '--repo', REPO, '--exit-status'], code: 1 };
   const state = { tool: 'gh' as const, args: ['run', 'view', '8', '--repo', REPO, '--json', 'status,conclusion'] };
 

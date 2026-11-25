@@ -39,11 +39,11 @@ const ME = { tool: 'gh' as const, args: ['api', 'user', '--jq', '.login'], stdou
 
 describe('the wizard steps', () => {
   it('lists the built steps in an order where logins come before the GitHub repo', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel']);
+    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'secrets']);
   });
 
   it('names every other step as not built yet', () => {
-    expect(PLANNED.map((s) => s.id)).toEqual(['provider', 'secrets', 'data', 'release', 'deploy']);
+    expect(PLANNED.map((s) => s.id)).toEqual(['provider', 'data', 'release', 'deploy']);
   });
 });
 
@@ -84,14 +84,19 @@ describe('pnpm portfolio <stepId>', () => {
   });
 
   it.each([
-    [['accounts', '--yse'], '--yse'],
-    [['accounts', 'extra'], 'extra'],
-    [['nonsense'], 'nonsense'],
-    [['github', '--visibility'], '--visibility'],
-  ])('%j exits 2 before anything runs', async (args, named) => {
+    [['accounts', '--yse'], 'the accounts step', 'yse'],
+    [['accounts', 'extra'], 'the accounts step', 'extra'],
+    [['nonsense'], 'unknown step', 'nonsense'],
+    [['sk-ant-SENTINEL-as-a-step'], 'unknown step', 'SENTINEL'],
+    [['github', '--visibility'], '--visibility', 'argument missing'],
+    [['github', 'ghp_SENTINEL'], 'the github step', 'SENTINEL'],
+    [['vercel', '--token=SENTINEL'], 'the vercel step', 'SENTINEL'],
+    [['supabase', '--SENTINEL'], 'the supabase step', 'SENTINEL'],
+  ])('%j exits 2 before anything runs, and repeats nothing it did not know', async (args, named, notRepeated) => {
     const result = await portfolio(args);
     expect(result.code).toBe(2);
     expect(result.output).toContain(named);
+    expect(result.output).not.toContain(notRepeated);
     expect(result.created).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 // The Vercel side: the CLI for changes, and `vercel api` (the same login) for reads, whose JSON is the documented REST shape.
-import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, tail, type Runner } from './run';
 
 export type VercelProject = { projectId: string; orgId: string; name: string };
 export type DeployHook = { id: string; name: string; ref: string; url: string };
@@ -57,7 +57,7 @@ export function createVercel(deps: { run?: Runner } = {}) {
     const error = (body as { error?: ApiError } | null | undefined)?.error;
     if (error) return { body, error };
     // stdout is never quoted: a project's reply holds its hook URLs
-    if (result.code !== 0) throw new CliError(`vercel api failed (exit ${result.code}): ${hideHookUrls(result.stderr.trim()).slice(-2000)}`);
+    if (result.code !== 0) throw new CliError(`vercel api failed (exit ${result.code}): ${tail(hideHookUrls(result.stderr.trim()))}`);
     if (typeof body !== 'object' || body === null) throw new CliError('vercel api did not return JSON');
     return { body, error: undefined };
   }
@@ -127,12 +127,20 @@ export function createVercel(deps: { run?: Runner } = {}) {
     /** Sets (or replaces) a production variable; the value goes through stdin. */
     async envAdd(project: VercelProject, name: string, value: string, { sensitive }: { sensitive: boolean }): Promise<void> {
       const args = ['env', 'add', name, '--environment', 'production', sensitive ? '--sensitive' : '--no-sensitive', '--force', '--yes'];
-      await runOk(run, 'vercel', args, { input: value, secrets: sensitive ? [value] : [], env: projectEnv(project) });
+      const opts = { input: value, secrets: sensitive ? [value] : [], env: projectEnv(project) };
+      if (!sensitive) return void (await runOk(run, 'vercel', args, opts));
+      // not runOk: the CLI could repeat the value cut short or encoded, which no redaction matches
+      const { code } = await run('vercel', args, opts);
+      if (code !== 0) {
+        throw new CliError(`vercel env add ${name} failed (exit ${code}). Its output is not shown, because it can repeat the value. Check that the Vercel CLI is logged in to the account that has ${project.name}.`);
+      }
     },
 
     /** The names of the production variables; values are never kept. */
     async envNames(project: VercelProject): Promise<string[]> {
-      const { envs } = await get<{ envs: Array<{ key: string; target?: string | string[] }> }>(withScope(`/v10/projects/${encodeURIComponent(project.projectId)}/env`, project.orgId));
+      const { envs } = await get<{ envs?: Array<{ key?: unknown; target?: string | string[] } | null> }>(withScope(`/v10/projects/${encodeURIComponent(project.projectId)}/env`, project.orgId));
+      const readable = (e: { key?: unknown; target?: string | string[] } | null): e is { key: string; target?: string | string[] } => typeof e?.key === 'string' && e.key !== '';
+      if (!Array.isArray(envs) || !envs.every(readable)) throw unexpected('environment variable list');
       return envs.filter((e) => [e.target ?? []].flat().includes('production')).map((e) => e.key);
     },
 

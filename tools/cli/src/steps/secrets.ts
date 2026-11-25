@@ -1,0 +1,381 @@
+// Every production secret, taken from a hidden paste, a generator or your own projects. A value stays in memory and travels
+// on stdin or in a request body: it is never printed, written to a file or put in a command's arguments.
+import { randomBytes } from 'node:crypto';
+import { providerKeyName } from '@portfolio/env-tools/sync';
+import { portfolioCommand } from '@portfolio/platform-tools/commands';
+import { redact, ToolMissingError } from '@portfolio/platform-tools/run';
+import { readState, writeState, type State } from '@portfolio/platform-tools/state';
+import { assertRepoName, assertSiteOrigin, siteOriginWrites, writeInOrder, type Write } from '../origin';
+import { confirmed, IncompleteError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
+
+const ENVIRONMENT = 'production';
+const GITHUB_SECRETS = [
+  'SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF', 'SUPABASE_DB_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
+  'VERCEL_TOKEN', 'VERCEL_ORG_ID', 'VERCEL_PROJECT_ID',
+];
+const VERCEL_VARIABLES = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'];
+const functionSecrets = (providerKey: string) => [providerKey, 'IP_HASH_SALT', 'ALLOWED_ORIGINS'];
+/** The ones you paste, or that are generated once: only these are ever kept. The rest come from your projects. */
+const replaceable = (providerKey: string) => ['SUPABASE_ACCESS_TOKEN', 'VERCEL_TOKEN', 'SUPABASE_DB_PASSWORD', providerKey, 'IP_HASH_SALT'];
+
+const PRIVATE_REPO =
+  'On GitHub Free a private repo has no environments, environment secrets or environment variables, and the deploy secrets all go into one. A private repo needs GitHub Pro or Team: upgrade, or make the repo public (first check that no private data or key is anywhere in its history).';
+
+const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const notReplaced = (name: string) => `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`;
+
+/** A record counts only for the repo it was made in: another repo's secrets are other values. */
+const ofRepo = <T extends { repo: string }>(record: T | undefined, repo: string) => (record && sameText(record.repo, repo) ? record : undefined);
+
+/** Replacements that were asked for and have not arrived; a name the setup no longer uses is dropped. */
+const unfinished = (secrets: State['secrets'], providerKey: string) => (secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name));
+
+type Rule = { read(raw: string): string; valid(value: string): boolean; text: string };
+const TOKEN: Rule = { read: (raw) => raw.trim(), valid: (value) => /^[\x21-\x7e]+$/.test(value), text: 'it must be one line without spaces' };
+// spaces can be part of a password set in the dashboard
+const PASSWORD: Rule = { read: (raw) => raw, valid: (value) => value.trim() !== '' && !/\p{Cc}/u.test(value), text: 'it must be one line and not empty' };
+
+/** A hidden paste at a terminal, else the environment variable of that name: a flag would stay in the shell history. */
+async function paste(ctx: Context, known: string[], name: string, what: string, rule: Rule = TOKEN): Promise<string> {
+  const take = (value: string) => {
+    known.push(value);
+    return value;
+  };
+  if (!ctx.interactive) {
+    const value = rule.read(ctx.env[name] ?? '');
+    if (value.trim() === '') throw new UsageError(`missing the environment variable ${name}: without a terminal it is read from there, never from a flag. It is the ${what}. No secret or variable was written.`);
+    if (!rule.valid(value)) throw new UsageError(`the environment variable ${name} cannot be used: ${rule.text}. Its value is not shown. No secret or variable was written.`);
+    ctx.log(`${name}: taken from your environment.`);
+    return take(value);
+  }
+  for (;;) {
+    const value = rule.read(await ctx.ui.password(`${name}: paste the ${what} (hidden)`));
+    if (rule.valid(value)) return take(value);
+    ctx.log(`That cannot be used: ${rule.text}.`);
+  }
+}
+
+/** Whether a secret that is already set gets a new value. Without a terminal only --replace says so; --yes never does. */
+async function replaces(ctx: Context, replace: Set<string>, name: string, question: string): Promise<boolean> {
+  if (!ctx.interactive) return replace.has(name);
+  return (await ctx.ui.select(question, [{ value: 'keep', label: `Keep ${name}` }, { value: 'replace', label: 'Replace it' }])) === 'replace';
+}
+
+function parseReplace(flags: Flags, providerKey: string): Set<string> {
+  const given = flags['replace'];
+  if (typeof given !== 'string') return new Set();
+  const names = given.split(',').map((name) => name.trim());
+  const allowed = replaceable(providerKey);
+  // what was given is not repeated: someone may have put the secret itself there
+  if (names.some((name) => !allowed.includes(name))) {
+    throw new UsageError(`--replace takes names, separated by commas, out of ${allowed.join(', ')}. The new values come from the environment variables of the same names (IP_HASH_SALT is generated). Nothing was done.`);
+  }
+  return new Set(names);
+}
+
+/** What the secrets are for, from the earlier steps. */
+function targets(ctx: Context) {
+  const { github, supabase, vercel, siteUrl } = readState(ctx.root);
+  const first = (step: string) => new IncompleteError(`The secrets are set on your own projects: run \`${portfolioCommand(step)}\` first. Nothing was changed.`);
+  if (!github) throw first('github');
+  if (!supabase) throw first('supabase');
+  if (!vercel || !siteUrl) throw first('vercel');
+  assertSiteOrigin(siteUrl);
+  return { repo: github.repo, supabase, vercel, siteUrl };
+}
+
+function report(ctx: Context, where: string, names: string[], present: string[]): void {
+  const list = (set: boolean) => names.filter((name) => present.includes(name) === set).join(', ') || 'none';
+  ctx.log(`${where}\n  set: ${list(true)}\n  missing: ${list(false)}`);
+}
+
+/** The new database password, or null to keep the one on GitHub. */
+async function databasePassword(
+  ctx: Context, known: string[], replace: Set<string>, target: { repo: string; ref: string; name: string }, set: boolean, before: string, replacingSaved: () => void,
+): Promise<string | null> {
+  const name = 'SUPABASE_DB_PASSWORD';
+  const handoff = ctx.handoff.dbPassword;
+  if (handoff?.ref === target.ref) {
+    if (set) replacingSaved();
+    ctx.log(`${name}: using the password of the project this run created${set ? ', in place of the one on GitHub' : ''}.`);
+    known.push(handoff.value);
+    return handoff.value;
+  }
+  const record = ofRepo(readState(ctx.root).secrets?.dbPasswordFor, target.repo);
+  const stale = set && record !== undefined && record.ref !== target.ref;
+  if (set && !stale && !(await replaces(ctx, replace, name, `${before}${name} is set on GitHub, which never shows it. Keep it only if it is the password of ${target.name} (${target.ref}).`))) {
+    if (!ctx.interactive && !record) {
+      ctx.log(`WARNING: ${name} on GitHub is kept without being verified: nothing on record says it is the password of ${target.name} (${target.ref}). If the deploy cannot log in to the database, run again with --replace ${name}.`);
+    }
+    return null;
+  }
+  if (stale) {
+    const why = 'The database password on GitHub was saved for another project, or a write of it did not finish, so it is not kept.';
+    if (!ctx.interactive && !replace.has(name)) {
+      throw new UsageError(`${why} To replace it, set the environment variable ${name} and add --replace ${name}. No secret or variable was written.`);
+    }
+    ctx.log(why);
+  }
+  if (set) replacingSaved();
+  const what = `database password of ${target.name}; reset a forgotten one at https://supabase.com/dashboard/project/${target.ref}/database/settings`;
+  return paste(ctx, known, name, what, PASSWORD);
+}
+
+type SetFor = NonNullable<NonNullable<State['secrets']>['setFor']>;
+
+type Secrets = NonNullable<State['secrets']>;
+type Records = Pick<Secrets, 'dbPasswordFor' | 'accessTokenFor' | 'vercelTokenFor'>;
+
+function remember(ctx: Context, patch: Records & { replacing?: string[] | undefined; setFor?: SetFor | undefined }): void {
+  // an undefined value is left out of the JSON, which removes the key
+  writeState(ctx.root, { secrets: { ...readState(ctx.root).secrets, ...patch } as Secrets });
+}
+
+/** Saved as soon as a replacement is asked for: a run that stops anywhere after this must not forget it. It only adds. */
+function noteReplacing(ctx: Context, providerKey: string, names: Iterable<string>): void {
+  remember(ctx, { replacing: [...new Set([...unfinished(readState(ctx.root).secrets, providerKey), ...names])] });
+}
+
+/** The names on the GitHub environment, which is made here if missing: so a repo that cannot have one stops before any paste. */
+async function openEnvironment(ctx: Context, flags: Flags, repo: string, isPrivate: boolean): Promise<string[]> {
+  const stop = (what: string) => (error: unknown) => {
+    throw new IncompleteError(`${what} of ${repo}: ${message(error)}\n${isPrivate ? PRIVATE_REPO : 'It needs admin rights on the repo.'}\nNo secret or variable was written.`);
+  };
+  if (await ctx.github.hasEnvironment(repo, ENVIRONMENT).catch(stop(`Could not look for the GitHub environment ${ENVIRONMENT}`))) {
+    return ctx.github.listSecretNames(repo, ENVIRONMENT).catch(stop(`Could not list the secrets of the GitHub environment ${ENVIRONMENT}`));
+  }
+  const plan = `Create the GitHub environment ${ENVIRONMENT} on ${repo}, where the deploy secrets go?`;
+  if (flags['yes'] === true) ctx.log(plan);
+  if (!(await confirmed(ctx, flags, plan, false))) throw new IncompleteError('Nothing was changed.');
+  await ctx.github.ensureEnvironment(repo, ENVIRONMENT).catch(stop(`Could not create the GitHub environment ${ENVIRONMENT}`));
+  ctx.log(`Created the GitHub environment ${ENVIRONMENT}.`);
+  return [];
+}
+
+async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<void> {
+  const providerKey = providerKeyName(ctx.root);
+  // a CLI started below inherits these, and could quote one in an error
+  known.push(...replaceable(providerKey).map((name) => ctx.env[name] ?? '').filter((value) => value.trim() !== ''));
+  const replace = parseReplace(flags, providerKey);
+  // before anything that can fail
+  if (replace.size > 0) noteReplacing(ctx, providerKey, replace);
+  const target = targets(ctx);
+  const { repo, siteUrl } = target;
+  const { ref, name: supabaseName } = target.supabase;
+
+  // only reads until the summary is confirmed; Vercel first, as its CLI is the one that can be missing
+  const project = await ctx.vercel.findProject(target.vercel.projectId, target.vercel.orgId);
+  if (!project) throw new IncompleteError(`This login cannot see the Vercel project ${target.vercel.name}: run \`${portfolioCommand('vercel')}\`. Nothing was changed.`);
+  const onVercel = await ctx.vercel.envNames(project);
+  const found = await ctx.github.findRepo(repo);
+  if (found) assertRepoName(found, repo);
+  if (!found?.canAdminister) {
+    throw new IncompleteError(`Your GitHub login has no admin rights on ${repo}, or cannot see it. Setting its production environment and secrets needs them. Nothing was changed.`);
+  }
+  const isPrivate = sameText(found.visibility, 'private');
+  if (isPrivate) ctx.log(`${repo} is private. ${PRIVATE_REPO}`);
+  const onFunction = await ctx.supabase.listFunctionSecretNames(ref);
+  const keys = await ctx.supabase.apiKeys(ref);
+  known.push(keys.serviceRoleKey);
+  // the one write before the summary: it holds nothing yet
+  const onGithub = await openEnvironment(ctx, flags, repo, isPrivate);
+
+  const waiting = unfinished(readState(ctx.root).secrets, providerKey);
+  const stillSet = waiting.filter((name) => onGithub.includes(name) || onFunction.includes(name));
+  // nothing old can be kept under a name no platform lists
+  if (stillSet.length < waiting.length) remember(ctx, { replacing: stillSet.length > 0 ? stillSet : undefined });
+
+  report(ctx, `GitHub secrets (${repo}, environment ${ENVIRONMENT}):`, GITHUB_SECRETS, onGithub);
+  report(ctx, `Vercel variables (${project.name}, production):`, VERCEL_VARIABLES, onVercel);
+  report(ctx, `Chat function secrets (${supabaseName}, ${ref}):`, functionSecrets(providerKey), onFunction);
+  ctx.log('What comes from your projects (their ids, URL, service key and the site address) is written every time: a saved value cannot be read back, so it could still name an old project.');
+
+  const accessToken = await paste(ctx, known, 'SUPABASE_ACCESS_TOKEN', 'Supabase access token from https://supabase.com/dashboard/account/tokens, which this step also uses for its own calls');
+  const management = ctx.supabaseApi(accessToken);
+  // the first use of the token, so a wrong one stops here
+  const poolerHost = await management.poolerHost(ref).catch((error: unknown) => {
+    throw new IncompleteError(`${message(error)}\nThe access token has to be able to manage ${supabaseName} (${ref}). No secret or variable was written.`);
+  });
+
+  const records = readState(ctx.root).secrets;
+  const accessRecord = ofRepo(records?.accessTokenFor, repo);
+  const accessMoved = accessRecord && accessRecord.ref !== ref
+    ? `SUPABASE_ACCESS_TOKEN on GitHub was saved for another Supabase project (${accessRecord.ref}): keep it only if it can manage ${supabaseName}.`
+    : undefined;
+  const vercelRecord = ofRepo(records?.vercelTokenFor, repo);
+  const vercelMoved = vercelRecord && (vercelRecord.orgId !== project.orgId || vercelRecord.projectId !== project.projectId)
+    ? `VERCEL_TOKEN on GitHub was saved for another Vercel project or team: keep it only if it can reach ${project.name}.`
+    : undefined;
+  /** What each secret is for, once it is written or a person keeps it. */
+  const isFor: Record<string, Records> = {
+    SUPABASE_DB_PASSWORD: { dbPasswordFor: { repo, ref } },
+    SUPABASE_ACCESS_TOKEN: { accessTokenFor: { repo, ref } },
+    VERCEL_TOKEN: { vercelTokenFor: { repo, orgId: project.orgId, projectId: project.projectId } },
+  };
+
+  const replaced: string[] = [];
+  const kept: string[] = [];
+  const pending = new Set(unfinished(records, providerKey));
+  const outstanding = () => (pending.size > 0 ? [...pending] : undefined);
+  let vouched: Records = {};
+  const before = (name: string) => (pending.has(name) ? `An earlier replacement of ${name} did not finish, so the old value may still be there. ` : '');
+  /** Notes what happens to a secret that was already set. Only a person's Keep settles an unfinished replacement. */
+  const decide = (name: string, replacing: boolean) => {
+    (replacing ? replaced : kept).push(name);
+    if (replacing) {
+      pending.add(name);
+      noteReplacing(ctx, providerKey, [name]);
+    } else if (ctx.interactive) {
+      pending.delete(name);
+      vouched = { ...vouched, ...isFor[name] };
+    }
+  };
+  /** True when `name` gets a new value: it is missing, or is to be replaced. `moved`: why a kept one may no longer work. */
+  const wants = async (name: string, present: string[], question: string, moved?: string) => {
+    if (!present.includes(name)) return true;
+    const yes = await replaces(ctx, replace, name, `${before(name)}${moved ? `${moved} ` : ''}${question}`);
+    // a person has read it in the question
+    if (!yes && moved && !ctx.interactive) ctx.log(`WARNING: ${moved}`);
+    decide(name, yes);
+    return yes;
+  };
+
+  const writeAccessToken = await wants('SUPABASE_ACCESS_TOKEN', onGithub, 'SUPABASE_ACCESS_TOKEN is set on GitHub. Keep it, or replace it with the one you just gave?', accessMoved);
+  const vercelToken = (await wants('VERCEL_TOKEN', onGithub, 'VERCEL_TOKEN is set on GitHub.', vercelMoved))
+    ? await paste(ctx, known, 'VERCEL_TOKEN', 'Vercel token from https://vercel.com/account/tokens, with access to the team of your project')
+    : null;
+  const hasPassword = onGithub.includes('SUPABASE_DB_PASSWORD');
+  const dbPassword = await databasePassword(
+    ctx, known, replace, { repo, ref, name: supabaseName }, hasPassword, before('SUPABASE_DB_PASSWORD'), () => decide('SUPABASE_DB_PASSWORD', true),
+  );
+  if (hasPassword && dbPassword === null) decide('SUPABASE_DB_PASSWORD', false);
+  const providerValue = (await wants(providerKey, onFunction, `${providerKey} is set on the chat function.`))
+    ? await paste(ctx, known, providerKey, 'provider key the live chat pays with (use one made for production)')
+    : null;
+  const salt = (await wants('IP_HASH_SALT', onFunction, 'IP_HASH_SALT is set on the chat function. A new one restarts every visitor\'s rate limit.'))
+    ? randomBytes(32).toString('base64url')
+    : null;
+  if (salt !== null) known.push(salt);
+
+  const plan = `This writes your production settings to the GitHub repo ${repo}, the Vercel project ${project.name} and the Supabase project ${supabaseName} (${ref}), and the live chat follows at once. With all of them set, every push to ${repo} main that passes CI deploys. Replaced: ${replaced.join(', ') || 'none'}. Kept: ${kept.join(', ') || 'none'}.`;
+  if (flags['yes'] === true) ctx.log(plan);
+  if (!(await confirmed(ctx, flags, `${plan} Write them?`, false))) throw new IncompleteError('No secret or variable was written.');
+
+  // from here the platforms can hold a mix, so no earlier finished run describes them any more
+  remember(ctx, { ...vouched, replacing: outstanding(), setFor: undefined });
+
+  /** A write of secrets that a later run may keep: once it arrives, their replacement is settled and recorded. */
+  const arriving = ({ what, run }: Write, names: string[]): Write => ({
+    what,
+    async run() {
+      await run();
+      for (const name of names) {
+        pending.delete(name);
+        remember(ctx, { ...isFor[name], replacing: outstanding() });
+      }
+    },
+  });
+  const githubSecret = (name: string, value: string | null): Write[] =>
+    value === null ? [] : [arriving({ what: `the GitHub secret ${name}`, run: () => ctx.github.setSecret(repo, ENVIRONMENT, name, value) }, [name])];
+  const passwordWrite = githubSecret('SUPABASE_DB_PASSWORD', dbPassword).map(({ what, run }) => ({
+    what,
+    async run() {
+      // until the reply arrives, GitHub may hold either password
+      remember(ctx, { dbPasswordFor: { repo, ref: '' } });
+      await run();
+      // a later run in this process must not put it back over one set since
+      if (ctx.handoff.dbPassword?.ref === ref) delete ctx.handoff.dbPassword;
+    },
+  }));
+  const functionValues = { ...(providerValue !== null && { [providerKey]: providerValue }), ...(salt !== null && { IP_HASH_SALT: salt }) };
+  const functionNames = Object.keys(functionValues);
+
+  await writeInOrder(
+    [
+      ...githubSecret('SUPABASE_ACCESS_TOKEN', writeAccessToken ? accessToken : null),
+      ...githubSecret('SUPABASE_PROJECT_REF', ref),
+      ...passwordWrite,
+      ...githubSecret('SUPABASE_URL', keys.url),
+      ...githubSecret('SUPABASE_SERVICE_ROLE_KEY', keys.serviceRoleKey),
+      ...githubSecret('VERCEL_TOKEN', vercelToken),
+      ...githubSecret('VERCEL_ORG_ID', project.orgId),
+      ...githubSecret('VERCEL_PROJECT_ID', project.projectId),
+      { what: 'the GitHub variable SUPABASE_POOLER_HOST', run: () => ctx.github.setVariable(repo, ENVIRONMENT, 'SUPABASE_POOLER_HOST', poolerHost) },
+      { what: 'the Vercel variable SUPABASE_URL', run: () => ctx.vercel.envAdd(project, 'SUPABASE_URL', keys.url, { sensitive: false }) },
+      { what: 'the Vercel variable SUPABASE_SERVICE_ROLE_KEY', run: () => ctx.vercel.envAdd(project, 'SUPABASE_SERVICE_ROLE_KEY', keys.serviceRoleKey, { sensitive: true }) },
+      ...(functionNames.length === 0
+        ? []
+        : [arriving({ what: `the function secrets ${functionNames.join(' and ')}`, run: () => management.setFunctionSecrets(ref, functionValues) }, functionNames)]),
+      ...siteOriginWrites(siteUrl, { github: ctx.github, vercel: ctx.vercel, supabase: management, repo, project, ref }),
+    ],
+    () =>
+      [
+        'The one that failed may or may not have gone through. Run this step again: secrets already set can be kept, so it needs only the missing ones (and the Supabase access token it works with), and it writes what comes from your projects again.',
+        ...[...pending].map(notReplaced),
+      ].join('\n'),
+  );
+
+  remember(ctx, { setFor: { repo, ref, projectId: project.projectId, siteUrl } });
+  // kept without a person saying so: the step is not done while a replacement they asked for is outstanding
+  if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced).join('\n')}`);
+  ctx.log('Your production settings are written. Vercel uses its new values from the next deployment.');
+}
+
+/** The names a finished run set that a platform no longer lists. */
+async function missingNames(ctx: Context, repo: string, vercel: NonNullable<State['vercel']>, ref: string): Promise<string[]> {
+  const without = (names: string[], present: string[]) => names.filter((name) => !present.includes(name));
+  return [
+    ...without(VERCEL_VARIABLES, await ctx.vercel.envNames(vercel)).map((name) => `${name} on Vercel`),
+    ...without(GITHUB_SECRETS, await ctx.github.listSecretNames(repo, ENVIRONMENT)).map((name) => `${name} on GitHub`),
+    ...without(functionSecrets(providerKeyName(ctx.root)), await ctx.supabase.listFunctionSecretNames(ref)).map((name) => `${name} on the chat function`),
+  ];
+}
+
+export const secretsStep: Step = {
+  id: 'secrets',
+  title: 'Secrets',
+  options: { replace: { type: 'string' } },
+
+  async detect(ctx): Promise<StepStatus> {
+    const { github, supabase, vercel, siteUrl, secrets } = readState(ctx.root);
+    // a platform lists names only, so without a finished run on record nothing says which project a value is for
+    if (!secrets?.setFor) return secrets ? 'partial' : 'todo';
+    const { setFor } = secrets;
+    const waiting = unfinished(secrets, providerKeyName(ctx.root));
+    if (waiting.length > 0) {
+      ctx.log(`Secrets: the replacement of ${waiting.join(', ')} did not finish.`);
+      return 'partial';
+    }
+    if (!vercel || setFor.repo !== github?.repo || setFor.ref !== supabase?.ref || setFor.projectId !== vercel.projectId || setFor.siteUrl !== siteUrl) {
+      ctx.log('Secrets: your projects or your site address changed since they were set.');
+      return 'partial';
+    }
+    try {
+      const missing = await missingNames(ctx, setFor.repo, vercel, setFor.ref);
+      if (missing.length === 0) return 'done';
+      ctx.log(`Secrets: missing ${missing.join(', ')}.`);
+    } catch (error) {
+      if (!(error instanceof ToolMissingError)) throw error;
+      ctx.log(error.message);
+    }
+    return 'partial';
+  },
+
+  async run(ctx, flags) {
+    const known: string[] = [];
+    try {
+      await setSecrets(ctx, flags, known);
+    } catch (error) {
+      // a CLI or an API can quote a value in a call that did not carry it, which the runner cannot know to hide
+      if (error instanceof Error) {
+        error.message = redact(error.message, known);
+        if (error.stack) error.stack = redact(error.stack, known);
+      }
+      if (error instanceof ToolMissingError) {
+        throw new IncompleteError(`${error.message}. If it is still missing, your copy does not include it yet: get the latest version of the project. Nothing was changed.`);
+      }
+      throw error;
+    }
+  },
+};

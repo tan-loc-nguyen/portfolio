@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CliError, CliTimeoutError, redact, resolveTool, runJson, runOk, runProcess, ToolMissingError } from './run';
+import { CliError, CliTimeoutError, redact, resolveTool, runJson, runOk, runProcess, tail, ToolMissingError } from './run';
 import { fakeRunner } from './fakes';
 
 const SECRET = 'sb_secret_VERYSECRET123';
@@ -53,6 +53,31 @@ describe('redaction', () => {
     const error = await runProcess(`/nonexistent/${SECRET}`, [], { secrets: [SECRET] }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(CliError);
     expect(String((error as Error).message)).not.toContain(SECRET);
+  });
+});
+
+// the runner cannot redact a secret this call did not send, and a cut through one leaves a tail nothing later matches
+describe('a long error output is cut without leaving half a value', () => {
+  const OTHER = 'sk-SENTINEL-head-SENTINEL-middle pa ss-SENTINEL-tail';
+  const failing = (stderr: string) => runOk(fakeRunner([{ tool: 'gh', args: ['api', 'x'], stderr, code: 1 }]), 'gh', ['api', 'x']).catch((e: unknown) => (e as Error).message);
+
+  it.each([5, 12, 20, 30, 40, 48])('drops the whole line the cut falls in (%i characters of it kept by a plain slice)', async (kept) => {
+    const rest = `\nthe real reason\n${'z'.repeat(1900)}`;
+    const padding = 'y '.repeat(Math.ceil((2000 - rest.length - kept) / 2)).slice(0, 2000 - rest.length - kept);
+    const message = await failing(`${'x'.repeat(100)} ${OTHER}${padding}${rest}`);
+    expect(message).toContain('the real reason');
+    expect(message).not.toMatch(/SENTINEL|ss-/);
+  });
+
+  it('on one long line, drops the token the cut falls in', () => {
+    const cut = tail(`${'x '.repeat(50)}sk-SENTINELSENTINELSENTINEL ${'z '.repeat(995)}end`);
+    expect(cut).not.toContain('SENTINEL');
+    expect(cut.endsWith('end')).toBe(true);
+    expect(tail(`SENTINEL${'z'.repeat(3000)}`)).not.toContain('zzz');
+  });
+
+  it('leaves a short output as it is', () => {
+    expect(tail('boom\nbang')).toBe('boom\nbang');
   });
 });
 

@@ -166,10 +166,12 @@ describe('checkLocal: output hygiene and browser exposure', () => {
     expect(errors[0]).not.toContain('SENTINEL');
   });
 
-  it('also checks .env.prod.local (old names, browser exposure)', () => {
-    const { errors } = checkLocal(repo({ '.env.prod.local': 'ANTHROPIC_BASE_URL=x\nVITE_X_TOKEN=y\n' }));
-    expect(errors.some((e) => e.startsWith('.env.prod.local has ANTHROPIC_BASE_URL'))).toBe(true);
-    expect(errors.some((e) => e.includes('VITE_X_TOKEN'))).toBe(true);
+  it.each(['.env.prod.local', 'supabase/functions/.env.prod'])('says to delete a leftover %s, without reading it', (rel) => {
+    const root = repo({ [rel]: 'ANTHROPIC_BASE_URL=SENTINEL\nVITE_X_TOKEN=y\n' });
+    chmodSync(join(root, rel), 0o000); // unreadable: a read would throw (not on Windows, which has no such mode)
+    const { errors, warnings } = checkLocal(root);
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([`${rel} is no longer used and may still hold production secrets: delete it (they are set with \`npm run portfolio -- secrets\`)`]);
   });
 });
 

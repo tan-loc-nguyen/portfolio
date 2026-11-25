@@ -154,6 +154,45 @@ describe('supabase', () => {
     expect(await createSupabase({ run }).listFunctionSecretNames('abc')).toEqual(['ALLOWED_ORIGINS']);
   });
 
+  // the reply of `api-keys --reveal` holds the keys, and a failed run can still have printed them
+  it.each([
+    ['stdout', { stdout: `[{"api_key":"${KEY}"}]` }],
+    ['stderr', { stderr: `debug: ${KEY}` }],
+  ])('a failed api-keys call shows nothing the CLI printed (%s)', async (_where, output) => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'api-keys', '--remote=abc', '--reveal', ...json], code: 1, ...output }]);
+    const error = await createSupabase({ run }).apiKeys('abc').catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/api-keys failed \(exit 1\)/);
+    expect((error as Error).message).not.toContain('SERVICEKEY');
+  });
+
+  // JSON.parse quotes its input in the error it throws
+  it('a reply that is not JSON is never quoted', async () => {
+    const fetch = vi.fn(async () => new Response('SENTINELBODY not json', { status: 200 }));
+    const error = await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).setFunctionSecrets('abc', { K: 'v-123456' }).catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/did not return JSON/);
+    expect((error as Error).message).not.toContain('SENTINEL');
+    expect((error as Error).cause).toBeUndefined();
+  });
+
+  // an API that echoes the request cut short would slip past a redaction of whole values
+  it('a refused call that carried secrets shows no part of the reply', async () => {
+    const fetch = vi.fn(async () => new Response('invalid value "sk-FAKEPROV', { status: 422 }));
+    const error = await createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).setFunctionSecrets('abc', { K: 'sk-FAKEPROVIDERKEY' }).catch((e: unknown) => e as Error);
+    expect((error as Error).message).toContain('HTTP 422');
+    expect((error as Error).message).not.toContain('sk-FAKE');
+  });
+
+  it('a refused read still says what the API replied', async () => {
+    const fetch = vi.fn(async () => new Response('{"message":"JWT could not be decoded"}', { status: 401 }));
+    await expect(createSupabase({ run: fakeRunner([]), fetch, accessToken: TOKEN }).poolerHost('abc')).rejects.toThrow(/HTTP 401.*JWT could not be decoded/);
+  });
+
+  // read as "not set", a name would have --yes replace the provider key and make a new salt
+  it.each(['[{"NAME":"ANTHROPIC_API_KEY"}]', '[{"name":"A"},{"name":""}]', '["ANTHROPIC_API_KEY"]', '[null]'])('refuses a function secret list it cannot read (%s)', async (stdout) => {
+    const run = fakeRunner([{ tool: 'supabase', args: ['secrets', 'list', '--remote=abc', ...json], stdout }]);
+    await expect(createSupabase({ run }).listFunctionSecretNames('abc')).rejects.toThrow(/unexpected secrets list/);
+  });
+
   // a logged-out CLI that waits for a login of its own must not hang the wizard
   it('the login check gives up after 30 s', async () => {
     const run = fakeRunner([{ tool: 'supabase', args: ['projects', 'list', '--output-format', 'json'] }]);

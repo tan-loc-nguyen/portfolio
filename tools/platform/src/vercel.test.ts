@@ -61,6 +61,27 @@ describe('vercel', () => {
     expect(await createVercel({ run }).envNames(PROJECT)).toEqual(['SITE_URL', 'S']);
   });
 
+  const add = (name: string, sensitivity: string) => ({ tool: 'vercel' as const, args: ['env', 'add', name, '--environment', 'production', sensitivity, '--force', '--yes'], code: 2 });
+
+  it('a failed sensitive envAdd reports the exit code and nothing the CLI printed', async () => {
+    const value = 'sb_secret_SENTINELVALUE';
+    const printed = `rejected ${value.slice(0, 18)} ${Buffer.from(value).toString('base64')}`;
+    const run = fakeRunner([{ ...add('SUPABASE_SERVICE_ROLE_KEY', '--sensitive'), stderr: printed, stdout: printed }]);
+    const error = await createVercel({ run }).envAdd(PROJECT, 'SUPABASE_SERVICE_ROLE_KEY', value, { sensitive: true }).catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/vercel env add SUPABASE_SERVICE_ROLE_KEY failed \(exit 2\)/);
+    expect((error as Error).message).not.toMatch(/rejected|SENTINEL|c2Jf/);
+  });
+
+  it('a failed envAdd of a public value still says why', async () => {
+    const run = fakeRunner([{ ...add('SITE_URL', '--no-sensitive'), stderr: 'Project not found' }]);
+    await expect(createVercel({ run }).envAdd(PROJECT, 'SITE_URL', 'https://x.example', { sensitive: false })).rejects.toThrow(/Project not found/);
+  });
+
+  it.each([{}, { envs: {} }, { envs: [{ name: 'SITE_URL', target: ['production'] }] }, { envs: [{ key: '', target: ['production'] }] }, { envs: [null] }])('refuses a variable list it cannot read (%j)', async (body) => {
+    const run = fakeRunner([get('/v10/projects/prj_1/env?teamId=team_9', body)]);
+    await expect(createVercel({ run }).envNames(PROJECT)).rejects.toThrow(/unexpected environment variable list/);
+  });
+
   it('inspectProject prefers a verified custom production domain over vercel.app', async () => {
     const domains = [
       { name: 'site.vercel.app', verified: true },

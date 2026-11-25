@@ -19,15 +19,16 @@ export type Deps = {
 
 const notBuilt = (deps: Deps) => deps.planned.filter((planned) => !deps.steps.some((step) => step.id === planned.id));
 
+const flagsOf = (step: Step) => Object.entries(step.options ?? {}).map(([name, { type }]) => `--${name}${type === 'string' ? ' <value>' : ''}`).join(' ');
+
 function usage(deps: Deps): string {
-  const flags = (step: Step) => Object.entries(step.options ?? {}).map(([name, { type }]) => `--${name}${type === 'string' ? ' <value>' : ''}`).join(' ');
   return [
     'Usage:',
     `  ${portfolioCommand()}    guided setup, then the menu (needs a terminal)`,
     `  ${portfolioCommand('<step>', '[--yes]', '[flags]')}    one step, without prompts`,
     '',
     'Steps:',
-    ...deps.steps.map((step) => `  ${step.id.padEnd(10)}${step.title}${step.options ? `  [${flags(step)}]` : ''}`),
+    ...deps.steps.map((step) => `  ${step.id.padEnd(10)}${step.title}${step.options ? `  [${flagsOf(step)}]` : ''}`),
     ...(notBuilt(deps).length > 0 ? ['', `Not built yet: ${notBuilt(deps).map((s) => s.id).join(', ')}`] : []),
   ].join('\n');
 }
@@ -37,13 +38,17 @@ function parseStep(args: string[], deps: Deps): { step: Step; flags: Flags } {
   const step = deps.steps.find((s) => s.id === id);
   if (!step) {
     if (notBuilt(deps).some((s) => s.id === id)) throw new UsageError(`the ${id} step is not built yet. Nothing was done.`);
-    throw new UsageError(`unknown step '${id}'\n\n${usage(deps)}`);
+    // nothing unknown is repeated, here or below: it may be a pasted secret
+    throw new UsageError(`unknown step (what you typed is not repeated, in case it is a secret)\n\n${usage(deps)}`);
   }
   try {
     // strict: a mistyped flag must not be ignored
     return { step, flags: { ...parseArgs({ args: rest, options: { ...step.options, yes: { type: 'boolean' } } }).values } };
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : String(error));
+  } catch {
+    // nor is Node's own message, which quotes the argument
+    throw new UsageError(
+      `could not read the command line of the ${id} step, which takes only ${['--yes', flagsOf(step)].filter(Boolean).join(' ')}. What you typed is not repeated, in case it holds a secret: no step takes a secret there. If you typed one, it is now in your shell history, so replace it.`,
+    );
   }
 }
 
@@ -78,7 +83,8 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     if (!deps.tty) {
       throw new UsageError(`the guided setup asks questions, so it needs a terminal. Run \`${portfolioCommand()}\` in one, or run one step at a time.\n\n${usage(deps)}`);
     }
-    if (args.length > 0) throw new UsageError(`flags go with a step: ${portfolioCommand('<step>', ...args)}`);
+    // not repeated: one of them may be a secret
+    if (args.length > 0) throw new UsageError(`flags go with a step: ${portfolioCommand('<step>', '[flags]')}`);
     await wizardAndMenu(deps);
     return 0;
   } catch (error) {

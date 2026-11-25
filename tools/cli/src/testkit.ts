@@ -19,7 +19,7 @@ export function tempRoot(prefix = 'portfolio-'): string {
 
 /** Answers the prompts in order; a prompt that was not expected fails the test. */
 export function fakePrompts(answers: Array<boolean | string> = []) {
-  const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; values?: string[] }> = [];
+  const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; values?: string[]; labels?: string[] }> = [];
   const next = (kind: keyof Prompts, message: string) => {
     if (answers.length === 0) throw new Error(`unexpected ${kind} prompt: ${message}`);
     return answers.shift();
@@ -29,8 +29,8 @@ export function fakePrompts(answers: Array<boolean | string> = []) {
       asked.push({ kind: 'confirm', message, initial });
       return next('confirm', message) as boolean;
     },
-    async select<T extends string>(message: string, options: Array<{ value: T }>) {
-      asked.push({ kind: 'select', message, values: options.map((o) => o.value) });
+    async select<T extends string>(message: string, options: Array<{ value: T; label: string }>) {
+      asked.push({ kind: 'select', message, values: options.map((o) => o.value), labels: options.map((o) => o.label) });
       return next('select', message) as T;
     },
     async text(message, fallback) {
@@ -84,10 +84,16 @@ export function fakeGit(remotes: Record<string, string> = {}, replies: Record<st
   return { git, remotes, calls, changes };
 }
 
-export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string>; script?: FakeCall[]; run?: Runner };
+export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'supabaseApi' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string>; script?: FakeCall[]; run?: Runner; fetch?: typeof fetch };
 
 export function fakeContext(options: FakeOptions = {}) {
-  const { answers, script, run: given, ...overrides } = options;
+  const { answers, script, run: given, fetch: givenFetch, ...overrides } = options;
+  // no test reaches the network
+  const fetch =
+    givenFetch ??
+    (async () => {
+      throw new Error('unexpected request');
+    });
   const prompts = fakePrompts(answers);
   const lines: string[] = [];
   const runner = fakeRunner(script ?? []);
@@ -101,6 +107,7 @@ export function fakeContext(options: FakeOptions = {}) {
     probe: () => 'v26.13.0',
     has: () => true,
     handoff: {},
+    env: {},
     sleep: async () => {},
     install: async (command) => {
       throw new Error(`unexpected install: ${command}`);
@@ -114,7 +121,8 @@ export function fakeContext(options: FakeOptions = {}) {
         return result.code === 0 ? result.stdout.trim() : null;
       },
     }),
-    supabase: createSupabase({ run }),
+    supabase: createSupabase({ run, fetch }),
+    supabaseApi: (accessToken) => createSupabase({ run, fetch, accessToken }),
     vercel: createVercel({ run }),
   };
   return { ctx, lines, output: () => lines.join('\n'), asked: prompts.asked, runner };

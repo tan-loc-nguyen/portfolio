@@ -115,7 +115,8 @@ async function lookUp(ctx: Context, flags: Flags, wanted: string, repo: string):
   // asked for directly: the list stops at 100 projects
   const project = await ctx.vercel.findProject(wanted, scope.orgId);
   if (!project) {
-    throw new IncompleteError(`There is no Vercel project '${wanted}' in ${scope.label}. If it belongs to another team, switch to it (\`${toolCommand('vercel', 'switch')}\`). Nothing was changed.`);
+    // not repeated: what was passed may be a secret
+    throw new IncompleteError(`There is no Vercel project with the name or id you gave in ${scope.label}. If it belongs to another team, switch to it (\`${toolCommand('vercel', 'switch')}\`). Nothing was changed.`);
   }
   return setUp(ctx, flags, project, repo);
 }
@@ -228,8 +229,8 @@ async function choose(ctx: Context, flags: Flags, repo: string): Promise<void> {
 function checkFlags(ctx: Context, flags: Flags): void {
   checkProjectFlags(flags, ['name', 'replace']);
   const { name, project } = flags;
-  if (typeof name === 'string' && !NEW_NAME.test(name)) throw new UsageError(`--name '${name}' cannot be used: ${NAME_RULE}`);
-  if (typeof project === 'string' && !ID_OR_NAME.test(project)) throw new UsageError(`--project is a project name or id, not '${project}'`);
+  if (typeof name === 'string' && !NEW_NAME.test(name)) throw new UsageError(`--name cannot be used: ${NAME_RULE}`);
+  if (typeof project === 'string' && !ID_OR_NAME.test(project)) throw new UsageError('--project is a project name or id (letters, digits, - _ .)');
   if (!ctx.interactive && flags['create'] === true && name === undefined) throw new MissingFlagError('--name', 'needed to create a project');
 }
 

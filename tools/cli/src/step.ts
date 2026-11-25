@@ -44,9 +44,13 @@ export type Context = {
   ui: Prompts;
   log(line: string): void;
   handoff: Handoff;
+  /** This process's environment: where a step without a terminal reads what it would ask for. */
+  env: Readonly<Record<string, string | undefined>>;
   sleep(ms: number): Promise<void>;
   github: Github;
   supabase: Supabase;
+  /** Supabase with an access token, for what only the Management API does. */
+  supabaseApi(accessToken: string): Supabase;
   vercel: Vercel;
   /** git in the clone; `interactive` gives it the terminal, and then nothing is captured. */
   git(args: string[], opts?: { interactive?: boolean; env?: Record<string, string> }): Promise<CliResult>;

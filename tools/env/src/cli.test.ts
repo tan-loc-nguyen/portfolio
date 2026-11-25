@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fakeRepo, template } from './testkit.ts';
 
@@ -37,19 +38,19 @@ describe('cli', () => {
     expect(only.status).toBe(0);
   });
 
-  it('local sync warns never to upload the local file; prod sync refuses local-looking values and prints the upload command', () => {
-    const local = run(['sync', '--root', root]);
-    expect(local.stdout).toContain('never upload it as secrets');
-    const prodRoot = fakeRepo({
-      '.env.prod.local': 'ANTHROPIC_API_KEY=sk-PROD-NOPE\nIP_HASH_SALT=prod-salt-0123456789abcd\nALLOWED_ORIGINS=https://site.example\n',
-    });
-    const ok = run(['sync', '--target', 'prod', '--root', prodRoot]);
-    expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain('--env-file supabase/functions/.env.prod');
-    expect(ok.stdout + ok.stderr).not.toContain('sk-PROD-NOPE');
-    const print = run(['sync', '--print', 'function', '--target', 'prod', '--root', prodRoot]);
-    expect(print.stdout).toContain('supabase/functions/.env.prod (in-sync)');
-    expect(run(['sync', '--target', 'staging', '--root', prodRoot]).status).toBe(2);
+  it('local sync warns never to upload the local file', () => {
+    expect(run(['sync', '--root', root]).stdout).toContain('never upload it as secrets');
+  });
+
+  it.each([[['sync', '--target', 'prod']], [['sync', '--print', 'function', '--target', 'prod']]])('env:sync --target prod is gone with a helpful message (%j)', (args) => {
+    const prodRoot = fakeRepo({ '.env.prod.local': 'ANTHROPIC_API_KEY=sk-PROD-NOPE\nIP_HASH_SALT=prod-salt-0123456789abcd\nALLOWED_ORIGINS=https://site.example\n' });
+    const out = run([...args, '--root', prodRoot]);
+    expect(out.status).toBe(2);
+    expect(out.stderr).toContain('--target is gone');
+    expect(out.stderr).toContain('npm run portfolio -- secrets');
+    expect(out.stderr).toContain('Delete .env.prod.local and supabase/functions/.env.prod');
+    expect(out.stdout + out.stderr).not.toContain('sk-PROD-NOPE');
+    expect(existsSync(join(prodRoot, 'supabase'))).toBe(false);
   });
 
   it('prints usage for an unknown command', () => {

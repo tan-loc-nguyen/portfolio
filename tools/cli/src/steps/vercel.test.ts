@@ -163,8 +163,21 @@ describe('vercel step: picking', () => {
   it('a name that is not there changes nothing', async () => {
     const fake = account();
     const { ctx } = scripted(fake);
-    await expect(vercelStep.run(ctx, { project: 'nope' })).rejects.toThrow(/no Vercel project 'nope'.*Acme.*vercel switch/is);
+    await expect(vercelStep.run(ctx, { project: 'nope' })).rejects.toThrow(/no Vercel project with the name or id you gave.*Acme.*vercel switch/is);
     expect(readState(ctx.root).vercel).toBeUndefined();
+  });
+
+  it.each([
+    [{ project: 'vck_SENTINELvalue' }, /no Vercel project/i],
+    [{ project: '../SENTINEL' }, /--project is a project name or id/],
+    [{ create: true, name: 'SENTINEL value', yes: true }, /--name cannot be used: lowercase/],
+  ])('the invalid value in %j is not repeated', async (flags, message) => {
+    const fake = account();
+    const { ctx, output } = scripted(fake);
+    const error = (await vercelStep.run(ctx, flags).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(message);
+    expect(`${error.message}\n${output()}`).not.toContain('SENTINEL');
+    expect(fake.changes()).toEqual([]);
   });
 
   it('without a terminal and with nothing saved, names the flags', async () => {

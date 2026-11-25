@@ -47,6 +47,18 @@ export function redact(text: string, secrets: readonly string[]): string {
     .reduce((out, secret) => out.replaceAll(secret, '***'), text);
 }
 
+/**
+ * The end of a long output, from a whole line on (on a single line, a whole word on): a cut through a secret this call
+ * did not send would leave a tail that no later redaction matches.
+ */
+export function tail(text: string, max = 2000): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(-max);
+  const line = cut.indexOf('\n');
+  const from = line >= 0 ? line : cut.search(/\s/);
+  return `[...] ${from < 0 ? '' : cut.slice(from + 1)}`;
+}
+
 const secretsOf = (opts: RunOptions): string[] => [...(opts.secrets ?? []), ...(opts.input ? [opts.input.trim()] : [])];
 
 /** The workspace root: the directory with pnpm-workspace.yaml above this file. */
@@ -144,7 +156,8 @@ export async function runOk(run: Runner, tool: CliTool, args: string[], opts: Ru
   // Supabase's JSON mode prints its error on stdout; other stdout is left out when there is a stderr (it may hold keys)
   const stderr = result.stderr.trim();
   const reported = jsonErrorMessage(result.stdout) ?? (stderr === '' ? result.stdout.trim() : '');
-  const detail = [stderr, reported].filter(Boolean).join('\n').slice(-2000);
+  // redacted before the cut, which could otherwise split what the redaction looks for
+  const detail = tail(redact([stderr, reported].filter(Boolean).join('\n'), secretsOf(opts)));
   throw new CliError(redact(`${describe(tool, args)} failed (exit ${result.code}): ${detail}`, secretsOf(opts)));
 }
 

@@ -1,5 +1,5 @@
 // The GitHub side, through `gh` (logged in by the user).
-import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, runProcess, workspaceRoot, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, runProcess, tail, workspaceRoot, type Runner } from './run';
 
 export type CiState = 'success' | 'failure' | 'running' | 'none';
 export type Visibility = 'private' | 'public';
@@ -30,7 +30,13 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
 
   const set = async (kind: 'secret' | 'variable', repo: string, env: string, name: string, value: string) => {
     // no --body: gh reads the value from stdin
-    await runOk(run, 'gh', [kind, 'set', name, '--env', env, '--repo', repo], { input: value, secrets: kind === 'secret' ? [value] : [] });
+    const args = [kind, 'set', name, '--env', env, '--repo', repo];
+    if (kind === 'variable') return void (await runOk(run, 'gh', args, { input: value }));
+    // not runOk: gh could repeat the value cut short or encoded, which no redaction matches
+    const { code } = await run('gh', args, { input: value, secrets: [value] });
+    if (code !== 0) {
+      throw new CliError(`gh secret set ${name} failed (exit ${code}). Its output is not shown, because it can repeat the value. Check that gh is logged in and has admin rights on ${repo}.`);
+    }
   };
 
   const originUrl = deps.originUrl ?? gitOriginUrl;
@@ -40,7 +46,7 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
     const result = await run('gh', ['repo', 'view', slug, '--json', REPO_FIELDS]);
     if (result.code !== 0) {
       if (NO_REPO.test(result.stderr)) return null;
-      throw new CliError(`gh repo view failed (exit ${result.code}): ${result.stderr.trim().slice(-2000)}`);
+      throw new CliError(`gh repo view failed (exit ${result.code}): ${tail(result.stderr.trim())}`);
     }
     const repo = JSON.parse(result.stdout) as { nameWithOwner: string; owner: { login: string }; visibility: string; url: string; isEmpty: boolean; viewerCanAdminister: boolean };
     return { nameWithOwner: repo.nameWithOwner, owner: repo.owner.login, visibility: repo.visibility, url: repo.url, empty: repo.isEmpty, canAdminister: repo.viewerCanAdminister };
@@ -79,6 +85,14 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
       await runOk(run, 'gh', ['repo', 'create', name, `--${visibility}`, '--source', '.', '--remote', 'origin']);
     },
 
+    /** Asked first: the PUT that creates an environment also updates one, and could reset its protection rules. */
+    async hasEnvironment(repo: string, env: 'production'): Promise<boolean> {
+      const result = await run('gh', ['api', `repos/${repo}/environments/${env}`, '--silent']);
+      if (result.code === 0) return true;
+      if (result.stderr.includes('HTTP 404')) return false;
+      throw new CliError(`gh api failed (exit ${result.code}): ${tail(result.stderr.trim())}`);
+    },
+
     async ensureEnvironment(repo: string, env: 'production'): Promise<void> {
       await runOk(run, 'gh', ['api', '--method', 'PUT', `repos/${repo}/environments/${env}`]);
     },
@@ -87,8 +101,11 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
     setVariable: (repo: string, env: string, name: string, value: string) => set('variable', repo, env, name, value),
 
     async listSecretNames(repo: string, env: string): Promise<string[]> {
-      const rows = await runJson<Array<{ name: string }>>(run, 'gh', ['secret', 'list', '--env', env, '--repo', repo, '--json', 'name']);
-      return rows.map((r) => r.name);
+      const rows = await runJson<unknown>(run, 'gh', ['secret', 'list', '--env', env, '--repo', repo, '--json', 'name']);
+      const names = Array.isArray(rows) ? rows.map((r: { name?: unknown } | null) => r?.name) : undefined;
+      // read as "not set", a name would have a secret replaced without anyone asking
+      if (!names?.every((name): name is string => typeof name === 'string' && name !== '')) throw new CliError('unexpected secret list from gh');
+      return names;
     },
 
     /** The CI result of the commit at the tip of main. */

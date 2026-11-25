@@ -64,8 +64,8 @@ export function listKeys(text: string): { names: string[]; invalid: number[] } {
   return { names, invalid };
 }
 
-/** Root files with real values. */
-const LOCAL_FILES = ['.env.local', '.env.prod.local'] as const;
+/** Production values were once kept in these. */
+const OLD_PRODUCTION_FILES = ['.env.prod.local', 'supabase/functions/.env.prod'];
 
 function checkLocalFile(root: string, rel: string, known: Set<string>): CheckResult {
   const errors: string[] = [];
@@ -93,14 +93,15 @@ function checkLocalFile(root: string, rel: string, known: Set<string>): CheckRes
 export function checkLocal(root: string): CheckResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const existing = LOCAL_FILES.filter((rel) => existsSync(join(root, rel)));
-  if (existing.length > 0) {
-    const known = new Set(readTemplate(root).vars.map((v) => v.name));
-    for (const rel of existing) {
-      const result = checkLocalFile(root, rel, known);
-      errors.push(...result.errors);
-      warnings.push(...result.warnings);
-    }
+  if (existsSync(join(root, '.env.local'))) {
+    const result = checkLocalFile(root, '.env.local', new Set(readTemplate(root).vars.map((v) => v.name)));
+    errors.push(...result.errors);
+    warnings.push(...result.warnings);
+  }
+  for (const rel of OLD_PRODUCTION_FILES) {
+    // only that it exists: it is never opened
+    const path = join(root, rel);
+    if (existsSync(path) || isSymlink(path)) warnings.push(`${rel} is no longer used and may still hold production secrets: delete it (they are set with \`npm run portfolio -- secrets\`)`);
   }
   for (const rel of ['apps/web/.env.local', 'apps/web/.env.example']) {
     const path = join(root, rel);

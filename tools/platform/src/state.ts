@@ -13,6 +13,18 @@ export type State = {
   supabase?: { ref: string; name: string; orgId: string };
   vercel?: { projectId: string; orgId: string; name: string };
   siteUrl?: string;
+  /** Saved secrets cannot be read back, so this is how the secrets step notices that they belong to other projects. */
+  secrets?: {
+    /** Which project the database password on GitHub is for; `ref` is '' after a write of it that did not finish. */
+    dbPasswordFor?: { repo: string; ref: string };
+    /** What each token on GitHub was last saved or vouched for. */
+    accessTokenFor?: { repo: string; ref: string };
+    vercelTokenFor?: { repo: string; orgId: string; projectId: string };
+    /** Names only: replacements asked for whose new value has not arrived, so the old one may still be there. */
+    replacing?: string[];
+    /** What a finished run set everything for. */
+    setFor?: { repo: string; ref: string; projectId: string; siteUrl: string };
+  };
   creating?: { supabase?: PendingProject; vercel?: PendingProject };
   steps: Partial<Record<StepId, 'done'>>;
 };

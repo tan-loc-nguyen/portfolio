@@ -7,10 +7,13 @@ import { readState, writeState } from '@portfolio/platform-tools/state';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
 
 const VISIBILITIES: Visibility[] = ['private', 'public'];
+// on GitHub Free a private repo has no environments, and the deploy secrets all go into one
+const PRIVATE_NOTE = 'deploys need GitHub Pro or Team on a private repo';
 const REPO_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$/;
 const DOT_GIT = /\.git$/i;
 // the repo would not get the name that is shown and checked
-const dotGitRefusal = (name: string) => `'${name}' ends in .git. GitHub drops a trailing .git from a repo name, so choose a name without it.`;
+const DOT_GIT_RULE = 'GitHub drops a trailing .git from a repo name, so choose a name without it.';
+const dotGitRefusal = (name: string) => `'${name}' ends in .git. ${DOT_GIT_RULE}`;
 // any capitals: macOS and Windows folders do not mind them
 const PERSONAL = [':(icase)data/personal'];
 // `*` stops at a slash, so what is inside a folder with such a name needs the second pattern
@@ -137,7 +140,7 @@ async function confirmPush(ctx: Context, flags: Flags, target: { slug: string; v
     if (visibility !== 'public') throw new IncompleteError(`${slug} is ${visibility}, not private, so pushing to it needs your answer: run \`${portfolioCommand()}\` in a terminal.`);
     throw new MissingFlagError('--visibility public', `${slug} is public, so anyone can read what is pushed`);
   }
-  const warning = visibility === 'public' ? ' Anyone will be able to read it.' : '';
+  const warning = visibility === 'public' ? ' Anyone will be able to read it.' : visibility === 'private' ? ` Note: ${PRIVATE_NOTE}.` : '';
   const plan = `This will ${[...first, `push your branch ${approved.branch} to the ${visibility} repo ${slug} as main`].join(', ')}.${warning}`;
   if (flags['yes'] === true) ctx.log(plan);
   // it writes to a real account, so Enter alone is a no
@@ -201,7 +204,8 @@ async function keep(ctx: Context, flags: Flags, repo: Repo): Promise<void> {
     await assertPushesTo(ctx, repo.nameWithOwner);
     await push(ctx, await confirmPush(ctx, flags, { slug: repo.nameWithOwner, visibility: repo.visibility }));
   } else {
-    ctx.log(`origin is ${repo.nameWithOwner} (${repo.visibility.toLowerCase()}): keeping it.`);
+    const visibility = repo.visibility.toLowerCase();
+    ctx.log(`origin is ${repo.nameWithOwner} (${visibility}): keeping it.${visibility === 'private' ? ` Note: ${PRIVATE_NOTE}.` : ''}`);
   }
   record(ctx, repo);
 }
@@ -209,8 +213,9 @@ async function keep(ctx: Context, flags: Flags, repo: Repo): Promise<void> {
 function checkFlags(flags: Flags): void {
   const { visibility, name } = flags;
   if (visibility !== undefined && !VISIBILITIES.includes(visibility as Visibility)) throw new UsageError('--visibility is private or public');
-  if (typeof name === 'string' && !REPO_NAME.test(name)) throw new UsageError(`--name is a repo name on your own account (letters, digits, - _ .), not '${name}'`);
-  if (typeof name === 'string' && DOT_GIT.test(name)) throw new UsageError(`--name ${dotGitRefusal(name)}`);
+  // a refused value is not repeated: it may be a secret pasted after the wrong flag
+  if (typeof name === 'string' && !REPO_NAME.test(name)) throw new UsageError('--name is a repo name on your own account (letters, digits, - _ .)');
+  if (typeof name === 'string' && DOT_GIT.test(name)) throw new UsageError(`--name ends in .git. ${DOT_GIT_RULE}`);
 }
 
 async function chooseName(ctx: Context, flags: Flags): Promise<string> {
@@ -225,9 +230,9 @@ async function chooseName(ctx: Context, flags: Flags): Promise<string> {
 
 async function chooseVisibility(ctx: Context, flags: Flags): Promise<Visibility> {
   if (flags['visibility'] !== undefined) return flags['visibility'] as Visibility;
-  if (!ctx.interactive) throw new MissingFlagError('--visibility private|public', 'needed to create the repo');
+  if (!ctx.interactive) throw new MissingFlagError('--visibility private|public', `needed to create the repo (${PRIVATE_NOTE})`);
   return ctx.ui.select<Visibility>('Who can see the repo?', [
-    { value: 'private', label: 'Private' },
+    { value: 'private', label: `Private (${PRIVATE_NOTE})` },
     { value: 'public', label: 'Public', hint: 'anyone can read the code' },
   ]);
 }

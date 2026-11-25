@@ -104,13 +104,28 @@ describe('supabase step: picking', () => {
   });
 
   it.each([
-    ['nothing', /no Supabase project 'nothing'/i],
+    ['nothing', /no Supabase project with the name or id you gave/i],
     ['twin', /abc, def/],
   ])('--project %s that does not name one project changes nothing', async (wanted, message) => {
     const fake = account({ projects: [row('abc', 'twin'), row('def', 'twin')] });
     const { ctx } = on(fake, { interactive: false });
     await expect(supabaseStep.run(ctx, { project: wanted })).rejects.toThrow(message);
     expect(readState(ctx.root).supabase).toBeUndefined();
+  });
+
+  // any of these may be a secret pasted after the wrong flag
+  it.each([
+    [{ project: 'sbp_SENTINELvalue' }, /no Supabase project/i],
+    [{ create: true, name: 'SENTINEL!', org: 'org1', region: 'eu-west-1', yes: true }, /--name cannot be used: letters/],
+    [{ create: true, name: 'fine', org: 'org1', region: 'SENTINELregion', yes: true }, /--region is one of eu|--region is one of ap/],
+    [{ create: true, name: 'fine', org: 'sbp_SENTINELvalue', region: 'eu-west-1', yes: true }, /no Supabase organization/i],
+  ])('the invalid value in %j is not repeated', async (flags, message) => {
+    const fake = account({ projects: [row('abc', 'mine')] });
+    const { ctx, output } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, flags).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(message);
+    expect(`${error.message}\n${output()}`).not.toContain('SENTINEL');
+    expect(fake.created()).toBe(0);
   });
 
   it('without a terminal and with nothing saved, names the flags', async () => {
