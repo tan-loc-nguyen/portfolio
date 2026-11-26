@@ -144,3 +144,16 @@ describe('publishCorpus', () => {
     expect(db.versions.size).toBe(0);
   });
 });
+
+describe('publishCorpus: a run stopped by the cost limit', () => {
+  it('suggests raising --max-cost first, says the spend is gone, then names the skip', async () => {
+    const result = await publishCorpus(deps({ runEvals: async (_d, h) => ({ ...report(h, false), aborted: true, abortReason: '--max-cost $3.00 exceeded' }) }));
+    expect(result.published).toBe(false);
+    expect(lines.join('\n')).toMatch(/nothing was published[\s\S]*cost limit[\s\S]*spent[\s\S]*higher --max-cost[\s\S]*--evals none/i);
+  });
+
+  it('a failure for another reason does not mention the limit', async () => {
+    await publishCorpus(deps({ runEvals: async (_d, h) => report(h, false) }));
+    expect(lines.join('\n')).not.toMatch(/--max-cost/);
+  });
+});

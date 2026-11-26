@@ -37,9 +37,10 @@ function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCase
   return (docs: CorpusDoc[], contentHash: string) => {
     const corpusTokens = estimateCorpusTokens(docs);
     const projection = projectGateCost({ prices: o.prices, corpusTokens, cases: o.cases.length, maxCostUsd: o.maxCostUsd });
+    // printed before the first paid call
     console.log(
-      `corpus about ${corpusTokens} tokens (estimate); projection (upper bound): ${projection.turns} chat turns plus judge calls, at most $${projection.upperBoundUsd.toFixed(2)}` +
-        (projection.mayExceedMaxCost ? '; that is above the max cost, so the run may abort (raise it with --max-cost <usd>)' : ''),
+      `${o.cases.length} case(s) x ${GATE_REPEATS} run(s); corpus about ${corpusTokens} tokens (estimate); projection (upper bound): ${projection.turns} chat turns plus judge calls, at most $${projection.upperBoundUsd.toFixed(2)}; the run stops above $${o.maxCostUsd.toFixed(2)}` +
+        (projection.mayExceedMaxCost ? '; the upper bound is above that, so the run may abort (raise it with --max-cost <usd>)' : ''),
     );
     return runEvals({
       clients: o.clients,
@@ -52,6 +53,20 @@ function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCase
       casesTotal: o.casesTotal ?? o.cases.length,
       maxCostUsd: o.maxCostUsd,
     });
+  };
+}
+
+/** What each choice would cost, for the picker (spec 7.5), with no key and no call: `of()` is all, `of(categories)` a pick. */
+export function estimateGate({ docs, dirs = caseDirsFor({ kind: 'active' }, { ownOptional: true }) }: { docs: CorpusDoc[]; dirs?: string[] }) {
+  const all = loadCases(dirs);
+  const corpusTokens = estimateCorpusTokens(docs);
+  return {
+    maxCostUsd: DEFAULT_MAX_COST_USD,
+    of(categories?: readonly string[]) {
+      const cases = categories ? all.filter((c) => categories.includes(c.category)).length : all.length;
+      const { upperBoundUsd } = projectGateCost({ prices: CHAT_CONFIG.prices, corpusTokens, cases, maxCostUsd: DEFAULT_MAX_COST_USD });
+      return { cases, upperBoundUsd };
+    },
   };
 }
 

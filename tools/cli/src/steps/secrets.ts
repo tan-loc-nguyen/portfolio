@@ -4,19 +4,20 @@ import { randomBytes } from 'node:crypto';
 import { providerKeyName } from '@portfolio/env-tools/sync';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { redact, ToolMissingError } from '@portfolio/platform-tools/run';
-import { readState, writeState, type State } from '@portfolio/platform-tools/state';
+import { readState, writeState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName, assertSiteOrigin, siteOriginWrites, writeInOrder, type Write } from '../origin';
 import { confirmed, IncompleteError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
 
 const ENVIRONMENT = 'production';
-const GITHUB_SECRETS = [
+export const GITHUB_SECRETS = [
   'SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF', 'SUPABASE_DB_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
   'VERCEL_TOKEN', 'VERCEL_ORG_ID', 'VERCEL_PROJECT_ID',
 ];
-const VERCEL_VARIABLES = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'];
-const functionSecrets = (providerKey: string) => [providerKey, 'IP_HASH_SALT', 'ALLOWED_ORIGINS'];
+export const GITHUB_VARIABLES = ['SITE_URL', 'SUPABASE_POOLER_HOST'];
+export const VERCEL_VARIABLES = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'];
+export const functionSecrets = (providerKey: string) => [providerKey, 'IP_HASH_SALT', 'ALLOWED_ORIGINS'];
 /** The ones you paste, or that are generated once: only these are ever kept. The rest come from your projects. */
-const replaceable = (providerKey: string) => ['SUPABASE_ACCESS_TOKEN', 'VERCEL_TOKEN', 'SUPABASE_DB_PASSWORD', providerKey, 'IP_HASH_SALT'];
+export const replaceable = (providerKey: string) =>['SUPABASE_ACCESS_TOKEN', 'VERCEL_TOKEN', 'SUPABASE_DB_PASSWORD', providerKey, 'IP_HASH_SALT'];
 
 const PRIVATE_REPO =
   'On GitHub Free a private repo has no environments, environment secrets or environment variables, and the deploy secrets all go into one. A private repo needs GitHub Pro or Team: upgrade, or make the repo public (first check that no private data or key is anywhere in its history).';
@@ -37,7 +38,7 @@ const TOKEN: Rule = { read: (raw) => raw.trim(), valid: (value) => /^[\x21-\x7e]
 const PASSWORD: Rule = { read: (raw) => raw, valid: (value) => value.trim() !== '' && !/\p{Cc}/u.test(value), text: 'it must be one line and not empty' };
 
 /** A hidden paste at a terminal, else the environment variable of that name: a flag would stay in the shell history. */
-async function paste(ctx: Context, known: string[], name: string, what: string, rule: Rule = TOKEN): Promise<string> {
+export async function paste(ctx: Context, known: string[], name: string, what: string, rule: Rule = TOKEN): Promise<string> {
   const take = (value: string) => {
     known.push(value);
     return value;
@@ -56,9 +57,10 @@ async function paste(ctx: Context, known: string[], name: string, what: string, 
   }
 }
 
-/** Whether a secret that is already set gets a new value. Without a terminal only --replace says so; --yes never does. */
+/** Whether a secret that is already set gets a new value. --replace says so; without a terminal nothing else does, never --yes. */
 async function replaces(ctx: Context, replace: Set<string>, name: string, question: string): Promise<boolean> {
-  if (!ctx.interactive) return replace.has(name);
+  // a name given is not asked about again: Keep, offered first, would settle the rotation that was just asked for
+  if (replace.has(name) || !ctx.interactive) return replace.has(name);
   return (await ctx.ui.select(question, [{ value: 'keep', label: `Keep ${name}` }, { value: 'replace', label: 'Replace it' }])) === 'replace';
 }
 
@@ -85,7 +87,7 @@ function targets(ctx: Context) {
   return { repo: github.repo, supabase, vercel, siteUrl };
 }
 
-function report(ctx: Context, where: string, names: string[], present: string[]): void {
+export function report(ctx: Context, where: string, names: string[], present: string[]): void {
   const list = (set: boolean) => names.filter((name) => present.includes(name) === set).join(', ') || 'none';
   ctx.log(`${where}\n  set: ${list(true)}\n  missing: ${list(false)}`);
 }
@@ -122,12 +124,10 @@ async function databasePassword(
   return paste(ctx, known, name, what, PASSWORD);
 }
 
-type SetFor = NonNullable<NonNullable<State['secrets']>['setFor']>;
-
 type Secrets = NonNullable<State['secrets']>;
 type Records = Pick<Secrets, 'dbPasswordFor' | 'accessTokenFor' | 'vercelTokenFor'>;
 
-function remember(ctx: Context, patch: Records & { replacing?: string[] | undefined; setFor?: SetFor | undefined }): void {
+function remember(ctx: Context, patch: Records & { replacing?: string[] | undefined; setFor?: SetFor | undefined; switching?: undefined }): void {
   // an undefined value is left out of the JSON, which removes the key
   writeState(ctx.root, { secrets: { ...readState(ctx.root).secrets, ...patch } as Secrets });
 }
@@ -263,7 +263,7 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   if (!(await confirmed(ctx, flags, `${plan} Write them?`, false))) throw new IncompleteError('No secret or variable was written.');
 
   // from here the platforms can hold a mix, so no earlier finished run describes them any more
-  remember(ctx, { ...vouched, replacing: outstanding(), setFor: undefined });
+  remember(ctx, { ...vouched, replacing: outstanding(), setFor: undefined, switching: undefined });
 
   /** A write of secrets that a later run may keep: once it arrives, their replacement is settled and recorded. */
   const arriving = ({ what, run }: Write, names: string[]): Write => ({

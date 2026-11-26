@@ -57,17 +57,24 @@ async function connect(ctx: Context, project: VercelProject, repo: string): Prom
   ctx.log(`Connected ${project.name} to ${repo}.`);
 }
 
+/** The addresses the project serves, a custom one first. */
+async function siteUrls(ctx: Context, project: VercelProject): Promise<string[]> {
+  const domains = (await ctx.vercel.productionDomains(project)).filter((name) => DOMAIN.test(name)).map((name) => name.toLowerCase());
+  return [...domains.filter((name) => !name.endsWith('.vercel.app')), ...domains.filter((name) => name.endsWith('.vercel.app'))].map((name) => `https://${name}`);
+}
+
 async function saveSiteUrl(ctx: Context, project: VercelProject): Promise<void> {
-  const { productionDomain } = await ctx.vercel.inspectProject(project);
+  const served = await siteUrls(ctx, project);
   const before = readState(ctx.root).siteUrl;
-  if (productionDomain === null || !DOMAIN.test(productionDomain)) {
+  // the address in use stays while the project serves it: Settings, Domain chose it
+  const siteUrl = before && served.includes(before) ? before : served[0];
+  if (siteUrl === undefined) {
     // an undefined value is left out of the JSON, which removes the key
     writeState(ctx.root, { siteUrl: undefined as unknown as string });
     throw new IncompleteError(
       `${project.name} has no production domain yet, so no site URL was saved. Add one in the Vercel dashboard (project ${project.name}, Settings, Domains; a free one looks like ${project.name}.vercel.app), then run this step again.`,
     );
   }
-  const siteUrl = `https://${productionDomain.toLowerCase()}`;
   if (before && before !== siteUrl) ctx.log(`The site URL changed from ${before}. If the secrets were already set, set them again so the chat allows the new address.`);
   writeState(ctx.root, { siteUrl });
   ctx.log(`Site URL: ${siteUrl}`);
@@ -293,9 +300,9 @@ async function problem(ctx: Context, saved: { projectId: string; orgId: string; 
   if (!repo || !link || !isRepo(link, repo)) return `Vercel: ${project.name} is not connected to your recorded GitHub repo (it has ${link?.repo ?? 'none'}).`;
   if (wrongBranch(link)) return `Vercel: the production branch of ${project.name} is ${link.productionBranch}, not ${BRANCH}.`;
   if ((await ctx.vercel.deployHookUrl(project, HOOK, BRANCH)) === null) return `Vercel: ${project.name} has no deploy hook ${HOOK} for ${BRANCH}.`;
-  const { productionDomain } = await ctx.vercel.inspectProject(project);
-  const siteUrl = readState(ctx.root).siteUrl;
-  return productionDomain !== null && siteUrl === `https://${productionDomain.toLowerCase()}` ? null : `Vercel: the saved site URL does not match the production domain of ${project.name}.`;
+  const served = await siteUrls(ctx, project);
+  const { siteUrl } = readState(ctx.root);
+  return siteUrl !== undefined && served.includes(siteUrl) ? null : `Vercel: the saved site URL does not match a production domain of ${project.name}.`;
 }
 
 export const vercelStep: Step = {

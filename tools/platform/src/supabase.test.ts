@@ -200,3 +200,46 @@ describe('supabase', () => {
     expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
   });
 });
+
+describe('supabase: starting the local stack', () => {
+  const args = ['start', '-x', 'studio,realtime', '--workdir', '/clone'];
+
+  it('runs start with the given exclusions in that clone', async () => {
+    const run = fakeRunner([{ tool: 'supabase', args, stdout: 'API URL: http://127.0.0.1:55321' }]);
+    await createSupabase({ run }).startLocal(['start', '-x', 'studio,realtime'], '/clone');
+    run.done();
+  });
+
+  // stdout of `supabase start` prints the local keys, and an error can quote one
+  it('a failure shows the end of stderr with every key hidden, and none of stdout', async () => {
+    const jwt = 'eyJhbGciOi.eyJpc3MiOi.c2lnbmF0dXJl';
+    const run = fakeRunner([{ tool: 'supabase', args, stdout: 'secret: sb_secret_STDOUTKEY', stderr: `port is taken ${jwt} sb_secret_SENTINELkey postgresql://postgres:SENTINELpw@127.0.0.1:55322/postgres`, code: 1 }]);
+    const error = await createSupabase({ run }).startLocal(['start', '-x', 'studio,realtime'], '/clone').catch((e: unknown) => e as Error);
+    expect((error as Error).message).toMatch(/supabase start failed \(exit 1\).*port is taken/s);
+    expect((error as Error).message).not.toMatch(/SENTINEL|STDOUTKEY|eyJ/);
+  });
+});
+
+// an exported SUPABASE_PROJECT_ID or SUPABASE_API_PORT would aim a local command at another stack than config.toml names
+describe('supabase: local calls', () => {
+  const exported = ['SUPABASE_PROJECT_ID', 'SUPABASE_API_PORT', 'SUPABASE_ACCESS_TOKEN'];
+  const withEnv = async (call: (supabase: ReturnType<typeof createSupabase>) => Promise<unknown>, args: string[]) => {
+    for (const name of exported) vi.stubEnv(name, 'exported');
+    try {
+      const run = fakeRunner([{ tool: 'supabase', args, code: args[0] === 'status' ? 1 : 0 }]);
+      await call(createSupabase({ run }));
+      return run.calls[0]?.opts?.env ?? {};
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it.each([
+    ['status', (supabase: ReturnType<typeof createSupabase>) => supabase.localStatus(), ['status', ...json]],
+    ['start', (supabase: ReturnType<typeof createSupabase>) => supabase.startLocal(['start'], '/clone'), ['start', '--workdir', '/clone']],
+  ] as const)('%s gets none of the exported SUPABASE_ variables', async (_name, call, args) => {
+    const env = await withEnv(call, [...args]);
+    for (const name of exported) expect(Object.keys(env)).toContain(name);
+    for (const name of exported) expect(env[name]).toBeUndefined();
+  });
+});

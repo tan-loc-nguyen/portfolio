@@ -105,7 +105,15 @@ export function createVercel(deps: { run?: Runner } = {}) {
     return link?.deployHooks?.find((h) => h.name === name && h.ref === ref);
   }
 
+  /** The verified domains that serve the project itself: no redirects and no branch domains. */
+  async function productionDomains(project: VercelProject): Promise<string[]> {
+    const { domains } = await get<{ domains: RawDomain[] }>(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}/domains`, project.orgId));
+    return domains.filter((d) => d.verified !== false && !d.redirect && !d.gitBranch).map((d) => d.name);
+  }
+
   return {
+    productionDomains,
+
     /** At most 100: `findProject` reaches any other. */
     async listProjects(orgId = ''): Promise<VercelProject[]> {
       const { projects } = await get<{ projects?: RawProject[] }>(withScope('/v9/projects?limit=100', orgId));
@@ -142,12 +150,6 @@ export function createVercel(deps: { run?: Runner } = {}) {
       if (!link.type || (link.type === 'github' && !(link.org && link.repo))) throw unexpected('git connection');
       const repo = link.type === 'github' ? `${link.org}/${link.repo}` : `a ${link.type} repository`;
       return { type: link.type, repo, productionBranch: link.productionBranch ?? null };
-    },
-
-    async inspectProject(project: VercelProject): Promise<{ productionDomain: string | null }> {
-      const { domains } = await get<{ domains: RawDomain[] }>(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}/domains`, project.orgId));
-      const production = domains.filter((d) => d.verified !== false && !d.redirect && !d.gitBranch).map((d) => d.name);
-      return { productionDomain: production.find((n) => !n.endsWith('.vercel.app')) ?? production[0] ?? null };
     },
 
     /** Sets (or replaces) a production variable; the value goes through stdin. */
@@ -192,6 +194,14 @@ export function createVercel(deps: { run?: Runner } = {}) {
     async domainsAdd(project: VercelProject, domain: string): Promise<void> {
       assertDomain(domain);
       await runOk(run, 'vercel', ['domains', 'add', domain, project.name], { env: projectEnv(project) });
+    },
+
+    /** True when the domain is attached to this project, verified or not. */
+    async hasDomain(project: VercelProject, domain: string): Promise<boolean> {
+      assertDomain(domain);
+      const { error } = await call(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}/domains/${domain}`, project.orgId));
+      if (error && error.code !== 'not_found') throw refused(error);
+      return !error;
     },
 
     /** `ok` once the domain is verified and its DNS points here; `details` is the CLI's table of DNS records. */

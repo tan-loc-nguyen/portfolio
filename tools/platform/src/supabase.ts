@@ -1,5 +1,5 @@
 // The Supabase side: the CLI (logged in by the user), plus the Management API for what the CLI only takes in argv or a file.
-import { CliError, LOGIN_CHECK_TIMEOUT_MS, redact, runCli, runJson, runOk, type Runner } from './run';
+import { CliError, LOGIN_CHECK_TIMEOUT_MS, redact, runCli, runJson, runOk, tail, type Runner } from './run';
 
 const JSON_OUT = ['--output-format', 'json'];
 const API = 'https://api.supabase.com/v1';
@@ -39,6 +39,15 @@ const toProject = (row: Row): SupabaseProject => ({
 function assertRef(ref: string): void {
   if (!/^[a-z0-9-]+$/i.test(ref)) throw new Error(`'${ref}' is not a project ref`);
 }
+
+/** For local commands: an exported SUPABASE_ variable overrides config.toml, and could aim them at another stack. */
+const withoutSupabaseEnv = (): Record<string, undefined> => Object.fromEntries(Object.keys(process.env).filter((name) => name.toUpperCase().startsWith('SUPABASE_')).map((name) => [name, undefined]));
+
+const hideLocalKeys = (output: string) =>
+  output
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
+    .replace(/sb_(secret|publishable)_[\w-]+/g, '***')
+    .replace(/(:\/\/[^:/@\s]+:)[^@\s]+@/g, '$1***@');
 
 const isLoopback = (url: string) => /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/.test(url);
 
@@ -141,7 +150,7 @@ export function createSupabase(deps: Deps = {}) {
 
     /** The local stack's URL and service key, or null when it is not running. */
     async localStatus(): Promise<{ url: string; serviceRoleKey: string } | null> {
-      const result = await run('supabase', ['status', ...JSON_OUT]);
+      const result = await run('supabase', ['status', ...JSON_OUT], { env: withoutSupabaseEnv() });
       if (result.code !== 0) return null;
       let env: Row;
       try {
@@ -154,6 +163,12 @@ export function createSupabase(deps: Deps = {}) {
       if (url === '' || serviceRoleKey === '') return null;
       if (!isLoopback(url)) throw new Error('supabase status reported an address that is not a loopback address: refusing to treat it as the local stack');
       return { url, serviceRoleKey };
+    },
+
+    /** Starts this clone's local stack. Its stdout prints local keys, so none is passed on and stderr has keys hidden. */
+    async startLocal(args: string[], workdir: string): Promise<void> {
+      const { stderr, code } = await run('supabase', [...args, '--workdir', workdir], { env: withoutSupabaseEnv() });
+      if (code !== 0) throw new CliError(`supabase start failed (exit ${code}): ${tail(hideLocalKeys(stderr.trim()))}`);
     },
 
     /** The session pooler host (SUPABASE_POOLER_HOST). */

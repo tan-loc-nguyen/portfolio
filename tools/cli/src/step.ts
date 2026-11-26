@@ -1,10 +1,13 @@
 // What a wizard step is, and what it is given. A new step is one Step object added to the list in steps/index.ts.
+import type { EvalsEntry } from '@portfolio/corpus-tools/cli';
 import type { CorpusDb } from '@portfolio/corpus-tools/db';
 import type { Github } from '@portfolio/platform-tools/github';
+import type { Listener } from '@portfolio/platform-tools/local-stack';
 import type { CliResult } from '@portfolio/platform-tools/run';
 import type { StepId } from '@portfolio/platform-tools/state';
 import type { Supabase } from '@portfolio/platform-tools/supabase';
 import type { Vercel } from '@portfolio/platform-tools/vercel';
+import type { ProcessSpec, Running } from './processes';
 import type { Probe } from './steps/tools';
 
 export type StepStatus = 'done' | 'todo' | 'partial';
@@ -21,10 +24,21 @@ export type Step = {
   run(ctx: Context, flags: Flags): Promise<void>;
 };
 
+/** A command that is not a wizard step: a menu action with its own `portfolio <id>`. Nothing about it is recorded. */
+export type Action = {
+  id: string;
+  title: string;
+  /** The action's own flags; --yes always exists. */
+  options?: Step['options'];
+  run(ctx: Context, flags: Flags): Promise<void>;
+};
+
 /** Each prompt throws CancelledError on Ctrl-C or Esc. */
 export type Prompts = {
   confirm(message: string, initial: boolean): Promise<boolean>;
   select<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T>;
+  /** At least one. */
+  multiselect<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T[]>;
   /** An empty answer is `fallback`. */
   text(message: string, fallback: string): Promise<string>;
   /** Hidden input. */
@@ -63,6 +77,22 @@ export type Context = {
   has(command: string): boolean;
   /** Runs an install command and returns its exit code. */
   install(command: string): Promise<number>;
+  /** This Node on a script of the clone, captured. */
+  node(args: string[]): Promise<CliResult>;
+  /** The docker CLI, captured. */
+  docker(args: string[]): Promise<CliResult>;
+  /** True when something on this machine answers on the port. */
+  portInUse(port: number): Promise<boolean>;
+  /** Who listens on these ports, from lsof; not for Windows. */
+  listeners(ports: number[]): Promise<Listener[]>;
+  start(spec: ProcessSpec): Running;
+  /** Until released, a stop signal goes to `handler` and no longer ends this process. */
+  onSignal(handler: (signal: NodeJS.Signals) => void): () => void;
+  /** Ends this process as `signal` would have. */
+  raise(signal: NodeJS.Signals): void;
+  /** The evals package, loaded when first needed. */
+  loadEvals(): Promise<EvalsEntry>;
+  triggerHook(url: string | null): Promise<void>;
 };
 
 /** The command line is wrong or incomplete (exit 2). */

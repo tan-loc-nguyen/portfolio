@@ -20,6 +20,17 @@ async function gitOriginUrl(): Promise<string | null> {
   return result.code === 0 ? result.stdout.trim() : null;
 }
 
+export const runUrl = (repo: string, id: number): string => `https://github.com/${repo}/actions/runs/${id}`;
+
+export type RunJob = { name: string; conclusion: string };
+
+/** The names in a `--json name` list; anything unreadable throws, because "not set" would read as safe to write. */
+function namesIn(rows: unknown, what: string): string[] {
+  const names = Array.isArray(rows) ? rows.map((r: { name?: unknown } | null) => r?.name) : undefined;
+  if (!names?.every((name): name is string => typeof name === 'string' && name !== '')) throw new CliError(`unexpected ${what} from gh`);
+  return names;
+}
+
 export function createGithub(run: Runner = runCli, deps: Deps = {}) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
@@ -101,11 +112,12 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
     setVariable: (repo: string, env: string, name: string, value: string) => set('variable', repo, env, name, value),
 
     async listSecretNames(repo: string, env: string): Promise<string[]> {
-      const rows = await runJson<unknown>(run, 'gh', ['secret', 'list', '--env', env, '--repo', repo, '--json', 'name']);
-      const names = Array.isArray(rows) ? rows.map((r: { name?: unknown } | null) => r?.name) : undefined;
       // read as "not set", a name would have a secret replaced without anyone asking
-      if (!names?.every((name): name is string => typeof name === 'string' && name !== '')) throw new CliError('unexpected secret list from gh');
-      return names;
+      return namesIn(await runJson<unknown>(run, 'gh', ['secret', 'list', '--env', env, '--repo', repo, '--json', 'name']), 'secret list');
+    },
+
+    async listVariableNames(repo: string, env: string): Promise<string[]> {
+      return namesIn(await runJson<unknown>(run, 'gh', ['variable', 'list', '--env', env, '--repo', repo, '--json', 'name']), 'variable list');
     },
 
     /** The CI result of the commit at the tip of main. */
@@ -134,8 +146,21 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
       if ((await run('gh', ['run', 'watch', String(id), '--repo', repo, '--exit-status'])).code === 0) return true;
       // watching can break off (network, token type) while the run is fine: ask for its result
       const { status, conclusion } = await runJson<{ status: string; conclusion: string }>(run, 'gh', ['run', 'view', String(id), '--repo', repo, '--json', 'status,conclusion']);
-      if (status !== 'completed') throw new Error(`could not watch the run, which is still ${status}: follow it at https://github.com/${repo}/actions/runs/${id}`);
+      if (status !== 'completed') throw new Error(`could not watch the run, which is still ${status}: follow it at ${runUrl(repo, id)}`);
       return conclusion === 'success';
+    },
+
+    /** A run whose jobs were skipped still ends as a success, so the jobs are what says something happened. */
+    async runJobs(repo: string, id: number): Promise<RunJob[]> {
+      const { jobs } = await runJson<{ jobs?: unknown }>(run, 'gh', ['run', 'view', String(id), '--repo', repo, '--json', 'jobs']);
+      const readable = (job: Partial<RunJob> | null): job is RunJob => typeof job?.name === 'string' && typeof job.conclusion === 'string';
+      if (!Array.isArray(jobs) || !jobs.every(readable)) throw new CliError('unexpected job list from gh');
+      return jobs.map(({ name, conclusion }) => ({ name, conclusion }));
+    },
+
+    /** The log of the failed steps. Searched, never printed. */
+    async failedLog(repo: string, id: number): Promise<string> {
+      return (await runOk(run, 'gh', ['run', 'view', String(id), '--repo', repo, '--log-failed'])).stdout;
     },
   };
 }

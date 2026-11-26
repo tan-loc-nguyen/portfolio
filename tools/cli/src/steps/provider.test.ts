@@ -9,7 +9,7 @@ import { main } from '../cli';
 import { MODEL_FILE, withEntries } from '../prices';
 import { IncompleteError, MissingFlagError, UsageError, type Flags } from '../step';
 import { fakeContext, fakeFetch, FIXTURE_LIST, MODEL_YAML, removeTempRoots, tempRoot, type FakeOptions } from '../testkit';
-import { PLANNED, STEPS } from '.';
+import { STEPS } from '.';
 import { providerStep } from './provider';
 
 afterEach(removeTempRoots);
@@ -48,8 +48,7 @@ const withRouter = (prices: { input: number; output: number; cacheRead: number; 
 
 describe('the wizard', () => {
   it('runs the provider step after the projects and before the secrets, which need the provider', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'provider', 'secrets']);
-    expect(PLANNED.map((s) => s.id)).toEqual(['data', 'release', 'deploy']);
+    expect(STEPS.map((s) => s.id).slice(5, 8)).toEqual(['vercel', 'provider', 'secrets']);
   });
 
   it('is done once chosen and while the file is valid', async () => {
@@ -212,7 +211,7 @@ describe('flags', () => {
     const out: string[] = [];
     const code = await main(['provider', '--chat-model', 'claude-brand-new-9-9', '--yes'], {
       steps: STEPS,
-      planned: PLANNED,
+      actions: [],
       tty: false,
       log: (line) => void out.push(line),
       error: (line) => void out.push(line),
@@ -234,7 +233,7 @@ describe('what it says after a change', () => {
     // read in order: nobody is told to push before they are told about the key
     expect(out.indexOf('CRITICAL')).toBeLessThan(out.indexOf('commit'));
     expect(out).toMatch(/code change.*commit.*push.*deploy/is);
-    expect(out).toMatch(/eval fingerprint changes.*warns.*until a full eval.*plain git push shows no warning/is);
+    expect(out).toMatch(/eval fingerprint changes.*warns.*until a full eval.*plain git push shows no warning.*before you push: npm run portfolio -- check/is);
     // the judge stayed on anthropic
     expect(out).toContain('ANTHROPIC_EVAL_API_KEY');
     expect(out).toContain('OPENAI_EVAL_API_KEY');

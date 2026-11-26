@@ -5,13 +5,16 @@
   "type": "module",
   "exports": {
     "./active": "./src/active.ts",
+    "./cli": "./src/cli.ts",
     "./db": "./src/db.ts",
+    "./deploy-hook": "./src/deployHook.ts",
     "./eval-guard": "./src/evalGuard.ts",
     "./eval-keys": "./src/evalKeys.ts",
     "./fake-db": "./src/fake-db.ts",
     "./fingerprint": "./src/fingerprint.ts",
     "./release": "./src/release.ts",
-    "./target": "./src/target.ts"
+    "./target": "./src/target.ts",
+    "./warnings": "./src/warnings.ts"
   },
   "scripts": {
     "pretest": "node --import tsx ../../tools/content/src/cli.ts build",

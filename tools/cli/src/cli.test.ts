@@ -1,21 +1,21 @@
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { main } from './cli';
-import { CancelledError, type Step } from './step';
-import { PLANNED, STEPS } from './steps';
+import { CancelledError, type Action, type Step } from './step';
+import { ACTIONS, STEPS } from './steps';
 import { fakeContext, fakeGit, removeTempRoots, type FakeOptions } from './testkit';
 
 afterEach(removeTempRoots);
 
 /** Runs `main` against a fake context; `created` lists the contexts it asked for. */
-async function portfolio(args: string[], options: FakeOptions & { tty?: boolean; steps?: Step[] } = {}) {
-  const { tty = false, steps = STEPS, ...rest } = options;
+async function portfolio(args: string[], options: FakeOptions & { tty?: boolean; steps?: Step[]; actions?: Action[] } = {}) {
+  const { tty = false, steps = STEPS, actions = ACTIONS, ...rest } = options;
   const out: string[] = [];
   const created: boolean[] = [];
   let fake: ReturnType<typeof fakeContext> | undefined;
   const code = await main(args, {
     steps,
-    planned: PLANNED,
+    actions,
     tty,
     log: (line) => void out.push(line),
     error: (line) => void out.push(line),
@@ -39,11 +39,38 @@ const ME = { tool: 'gh' as const, args: ['api', 'user', '--jq', '.login'], stdou
 
 describe('the wizard steps', () => {
   it('lists the built steps in an order where logins come before the GitHub repo', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'provider', 'secrets']);
+    expect(STEPS.map((s) => s.id)).toEqual(['tools', 'accounts', 'login', 'github', 'supabase', 'vercel', 'provider', 'secrets', 'data', 'release', 'deploy']);
   });
 
-  it('names every other step as not built yet', () => {
-    expect(PLANNED.map((s) => s.id)).toEqual(['data', 'release', 'deploy']);
+  it('gives every other menu action a command of its own', () => {
+    expect(ACTIONS.map((a) => a.id)).toEqual(['preview', 'rollback', 'status', 'check', 'domain', 'eval-key']);
+  });
+});
+
+describe('pnpm portfolio <action>', () => {
+  const action = (id: string, over: Partial<Action> = {}): Action => ({ id, title: `${id} title`, run: async () => {}, ...over });
+
+  it('runs it with its flags, without prompts, and records nothing', async () => {
+    const seen: unknown[] = [];
+    const domain = action('domain', { options: { domain: { type: 'string' } }, run: async (ctx, flags) => void seen.push([ctx.interactive, { ...flags }]) });
+    const result = await portfolio(['domain', '--domain', 'x.example.com', '--yes'], { actions: [domain], tty: true });
+    expect(result.code).toBe(0);
+    expect(seen).toEqual([[false, { domain: 'x.example.com', yes: true }]]);
+    expect(readState(result.fake!.ctx.root).steps).toEqual({});
+  });
+
+  it('refuses a flag the action does not take, without repeating it', async () => {
+    const result = await portfolio(['status', '--SENTINEL']);
+    expect(result.code).toBe(2);
+    expect(result.output).toContain('the status command');
+    expect(result.output).not.toContain('SENTINEL');
+    expect(result.created).toEqual([]);
+  });
+
+  it('exits 1 with the reason when it fails', async () => {
+    const result = await portfolio(['check'], { actions: [action('check', { run: async () => Promise.reject(new Error('database down')) })] });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain('database down');
   });
 });
 
@@ -100,13 +127,6 @@ describe('pnpm portfolio <stepId>', () => {
     expect(result.created).toEqual([]);
   });
 
-  it.each(PLANNED.map((s) => s.id))('says the %s step is not built yet', async (id) => {
-    const result = await portfolio([id, '--yes']);
-    expect(result.code).toBe(2);
-    expect(result.output).toContain('not built yet');
-    expect(result.created).toEqual([]);
-  });
-
   it('exits 1 with the reason when a step fails', async () => {
     const step = quick('login', { run: async () => Promise.reject(new Error('gh broke')) });
     const result = await portfolio(['login'], { steps: [step] });
@@ -130,21 +150,13 @@ describe('pnpm portfolio with no step', () => {
     expect(result.created).toEqual([]);
   });
 
-  it('runs the wizard, says which steps are not built, then shows the menu', async () => {
+  it('runs the wizard, says setup is complete, reminds about a plain push, then shows the menu', async () => {
     const result = await portfolio([], { tty: true, steps: [quick('tools')], answers: ['exit'] });
     expect(result.code).toBe(0);
     expect(result.created).toEqual([true]);
-    expect(result.output).toMatch(/not built yet/i);
-    expect(result.output).toContain('Setup is not complete');
-    expect(result.output).not.toMatch(/setup is complete/i);
+    expect(result.output).toContain('Setup is complete.');
+    expect(result.output).toMatch(/plain git push shows no warning/);
     expect(result.fake!.asked.map((a) => a.kind)).toEqual(['select']);
-  });
-
-  it('a menu entry that is not built says so and does nothing', async () => {
-    const result = await portfolio([], { tty: true, steps: [quick('tools', { detect: async () => 'done' })], answers: ['deploy', 'exit'] });
-    expect(result.code).toBe(0);
-    expect(result.output).toContain('Deploy now: not built yet');
-    expect(result.fake!.asked[0]?.values).toEqual(['step', 'corpus', 'status', 'deploy', 'settings', 'exit']);
   });
 
   it('the menu re-runs a done step, and comes back after one that did not finish', async () => {
@@ -178,7 +190,7 @@ describe('help', () => {
     const result = await portfolio([flag], { tty: true });
     expect(result.code).toBe(0);
     expect(result.created).toEqual([]);
-    for (const step of STEPS) expect(result.output).toContain(step.id);
+    for (const command of [...STEPS, ...ACTIONS]) expect(result.output).toContain(command.id);
     // a forker has no pnpm on PATH after setup
     expect(result.output).not.toContain('pnpm ');
   });

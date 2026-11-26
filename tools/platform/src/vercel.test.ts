@@ -83,18 +83,6 @@ describe('vercel', () => {
     await expect(createVercel({ run }).envNames(PROJECT)).rejects.toThrow(/unexpected environment variable list/);
   });
 
-  it('inspectProject prefers a verified custom production domain over vercel.app', async () => {
-    const domains = [
-      { name: 'site.vercel.app', verified: true },
-      { name: 'old.example.com', verified: true, redirect: 'example.com' },
-      { name: 'preview.example.com', verified: true, gitBranch: 'dev' },
-      { name: 'unverified.example.com', verified: false },
-      { name: 'example.com', verified: true },
-    ];
-    const run = fakeRunner([get('/v9/projects/prj_1/domains?teamId=team_9', { domains })]);
-    expect(await createVercel({ run }).inspectProject(PROJECT)).toEqual({ productionDomain: 'example.com' });
-  });
-
   it('a personal account gets no teamId in API paths', async () => {
     const run = fakeRunner([get('/v9/projects?limit=100', { projects: [{ id: 'prj_2', name: 'p', accountId: 'user_1' }] })]);
     expect(await createVercel({ run }).listProjects()).toEqual([{ projectId: 'prj_2', orgId: 'user_1', name: 'p' }]);
@@ -324,5 +312,44 @@ describe('vercel', () => {
     const run = fakeRunner([{ ...project([hook]), code: 1 }]);
     const error = await createVercel({ run }).deployHookUrl(PROJECT, 'corpus-release', 'main').catch((e: unknown) => e as Error);
     expect((error as Error).message).not.toContain('SECRETHOOK');
+  });
+});
+
+describe('vercel: domains', () => {
+  const path = '/v9/projects/prj_1/domains/example.com?teamId=team_9';
+
+  it('hasDomain is true for an attached domain, verified or not', async () => {
+    const run = fakeRunner([get(path, { name: 'example.com', verified: false })]);
+    expect(await createVercel({ run }).hasDomain(PROJECT, 'example.com')).toBe(true);
+  });
+
+  it('hasDomain is false only for a not_found reply; anything else throws', async () => {
+    const missing = fakeRunner([{ tool: 'vercel', args: ['api', path, '--raw'], stderr: 'Error: Not found (404)\n', code: 1 }]);
+    expect(await createVercel({ run: missing }).hasDomain(PROJECT, 'example.com')).toBe(false);
+    const broken = fakeRunner([{ tool: 'vercel', args: ['api', path, '--raw'], stderr: 'no network', code: 1 }]);
+    await expect(createVercel({ run: broken }).hasDomain(PROJECT, 'example.com')).rejects.toThrow(/no network/);
+  });
+
+  it.each(['--force', 'exa mple.com', 'example.com/x'])('refuses %s as a domain before any call', async (domain) => {
+    const run = fakeRunner([]);
+    await expect(createVercel({ run }).hasDomain(PROJECT, domain)).rejects.toThrow(/not a domain/);
+  });
+
+  it('domainsAdd never forces a domain away from another project', async () => {
+    const run = fakeRunner([{ tool: 'vercel', args: ['domains', 'add', 'example.com', 'site'] }]);
+    await createVercel({ run }).domainsAdd(PROJECT, 'example.com');
+    expect(run.calls.flatMap((c) => c.args)).not.toContain('--force');
+  });
+
+  it('productionDomains lists the verified domains that serve the project itself', async () => {
+    const domains = [
+      { name: 'site.vercel.app', verified: true },
+      { name: 'old.example.com', verified: true, redirect: 'example.com' },
+      { name: 'preview.example.com', verified: true, gitBranch: 'dev' },
+      { name: 'unverified.example.com', verified: false },
+      { name: 'example.com', verified: true },
+    ];
+    const run = fakeRunner([get('/v9/projects/prj_1/domains?teamId=team_9', { domains })]);
+    expect(await createVercel({ run }).productionDomains(PROJECT)).toEqual(['site.vercel.app', 'example.com']);
   });
 });

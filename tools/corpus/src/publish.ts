@@ -42,7 +42,10 @@ export async function publishCorpus<R extends GateReport>(deps: PublishDeps<R>):
     log,
   });
   if (!evaluated.pass) {
-    log(`nothing was published: version ${versionId} stays a draft. To publish without a pass, run again with --evals none (recorded as skipped, never as a pass).`);
+    const skip = 'To publish without a pass, run again with --evals none (recorded as skipped, never as a pass).';
+    // a run is only ever aborted by the cost limit
+    const next = evaluated.report?.aborted ? `The run hit the cost limit: what it spent is spent. Run again with a higher --max-cost. ${skip}` : skip;
+    log(`nothing was published: version ${versionId} stays a draft. ${next}`);
     return { published: false, versionId };
   }
 

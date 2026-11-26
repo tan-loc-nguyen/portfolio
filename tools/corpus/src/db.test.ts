@@ -4,6 +4,24 @@ import { createSupabaseCorpusDb } from './db';
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('listVersions', () => {
+  it('lists the newest versions, which a roll back picks from, without their documents or reports', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      urls.push(String(input));
+      const row = { id: 'v1', status: 'archived', note: 'n', created_at: '2026-11-26T00:00:00Z', eval_mode: 'skipped' };
+      return new Response(JSON.stringify([row]), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    expect(await createSupabaseCorpusDb('http://127.0.0.1:9', 'k').listVersions()).toEqual([
+      { id: 'v1', status: 'archived', note: 'n', createdAt: '2026-11-26T00:00:00Z', evalMode: 'skipped' },
+    ]);
+    const query = new URL(urls[0] as string).searchParams;
+    expect(query.get('select')?.split(',')).toEqual(['id', 'status', 'note', 'created_at', 'eval_mode']);
+    expect(query.get('order')).toBe('created_at.desc');
+    expect(query.get('limit')).toBe('20');
+  });
+});
+
 describe('getVersion', () => {
   it('reads what the warnings need about the version', async () => {
     const urls: string[] = [];

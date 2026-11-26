@@ -3,7 +3,7 @@
 // never by the code under test.
 import { createHash, randomUUID } from 'node:crypto';
 import type { CorpusDoc } from '@portfolio/shared';
-import { toCitationRate, type ActiveVersion, type CitationRate, type CorpusDb, type CorpusVersion } from './db';
+import { toCitationRate, type ActiveVersion, type CitationRate, type CorpusDb, type CorpusVersion, type VersionSummary } from './db';
 
 type Row = CorpusVersion & { note: string; docs: CorpusDoc[]; skipped: boolean };
 const FINGERPRINT = /^[0-9a-f]{64}$/;
@@ -99,6 +99,11 @@ export class FakeCorpusDb implements CorpusDb {
       if (rate && (latest === null || rate.passedAt >= latest.passedAt)) latest = rate;
     }
     return latest;
+  }
+
+  async listVersions(): Promise<VersionSummary[]> {
+    // insertion order is creation order
+    return [...this.versions].reverse().map(([id, row]) => ({ id, status: row.status, note: row.note, createdAt: '2026-11-27T00:00:00Z', evalMode: row.eval_mode }));
   }
 
   async deleteDraft(versionId: string): Promise<void> {

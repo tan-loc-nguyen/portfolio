@@ -14,7 +14,8 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PERSONAL_HINT } from '../../../../tools/content/src/layout.ts';
-import { resolveTool } from '../../../../tools/platform/src/run.ts';
+import { assertOnlyDockerListens, listeners, proveOwnDatabase, stackConfig } from '../../../../tools/platform/src/localStack.ts';
+import { resolveTool, runProcess } from '../../../../tools/platform/src/run.ts';
 import { runCommand } from './proc.ts';
 import { assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
@@ -102,30 +103,57 @@ export async function readLocalStack(): Promise<{ apiUrl: string; serviceKey: st
   return stack;
 }
 
-async function main(): Promise<void> {
-  const source = parseSeedArgs(process.argv.slice(2));
-  const { dir, label } = SOURCES[source];
-  const note = seedNote(source, readCorpusFiles(REPO_ROOT, source));
-  const { apiUrl, serviceKey } = await readLocalStack();
+type Stack = { apiUrl: string; serviceKey: string };
 
-  const response = await fetch(`${apiUrl}/rest/v1/corpus_versions?status=eq.active&select=id,note`, {
+type SeedDeps = {
+  root: string;
+  stack(): Promise<Stack>;
+  /** Throws unless what the address reaches is this project's own database. */
+  prove(stack: Stack): Promise<void>;
+  fetch: typeof fetch;
+  seed: typeof seedFixtureCorpus;
+  log(line: string): void;
+};
+
+/** Another project's database can answer on this project's port, so nothing goes through the address until it is proven. */
+async function proveLocalStack({ apiUrl, serviceKey }: Stack): Promise<void> {
+  const config = stackConfig(REPO_ROOT);
+  await assertOnlyDockerListens(config.ports, { os: process.platform, listeners });
+  await proveOwnDatabase({ config, apiUrl, serviceKey, docker: (args) => runProcess('docker', args, { timeoutMs: 30_000 }, 'docker'), fetch });
+}
+
+const REAL: SeedDeps = { root: REPO_ROOT, stack: readLocalStack, prove: proveLocalStack, fetch: (url, init) => fetch(url, init), seed: seedFixtureCorpus, log: (line) => console.info(line) };
+
+export async function seedLocal(argv: string[], deps: SeedDeps = REAL): Promise<void> {
+  const source = parseSeedArgs(argv);
+  const { dir, label } = SOURCES[source];
+  const note = seedNote(source, readCorpusFiles(deps.root, source));
+  const stack = await deps.stack();
+  await deps.prove(stack);
+  const { apiUrl, serviceKey } = stack;
+
+  const response = await deps.fetch(`${apiUrl}/rest/v1/corpus_versions?status=eq.active&select=id,note`, {
     headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`could not read corpus_versions (HTTP ${response.status}): is the local database migrated? Try \`pnpm db:reset\`.`);
+  if (!response.ok) {
+    // a reset is only named for a database that is still proven to be this project's
+    await deps.prove(stack);
+    throw new Error(`could not read corpus_versions (HTTP ${response.status}): is the local database migrated? \`pnpm db:reset\` rebuilds it, and erases everything in it.`);
+  }
   const existing = alreadySeededId((await response.json()) as Array<{ id: string; note: string | null }>, note);
   if (existing !== null) {
-    console.info(`Nothing to do: ${label} is already the active version (${existing}).`);
+    deps.log(`Nothing to do: ${label} is already the active version (${existing}).`);
   } else {
-    const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT, corpusDir: dir, note });
-    console.info(`Seeded ${label} and activated version ${versionId} (evals recorded as skipped). A previously active version, if any, is now archived.`);
+    const { versionId } = await deps.seed({ apiUrl, serviceKey, repoRoot: deps.root, corpusDir: dir, note });
+    deps.log(`Seeded ${label} and activated version ${versionId} (evals recorded as skipped). A previously active version, if any, is now archived.`);
   }
-  console.info('Next: serve the function with a real key (README, "Local real-AI run" step 2-3), then start the web app against this stack.');
+  deps.log('Next: serve the function with a real key (README, "Local real-AI run" step 2-3), then start the web app against this stack.');
 }
 
 // Run only as a script, not when a test imports the pure parts above.
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  main().catch((error: unknown) => {
+  seedLocal(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   });

@@ -34,7 +34,7 @@ export function tempRoot(prefix = 'portfolio-'): string {
 }
 
 /** Answers the prompts in order; a prompt that was not expected fails the test. */
-export function fakePrompts(answers: Array<boolean | string> = []) {
+export function fakePrompts(answers: Array<boolean | string | string[]> = []) {
   const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; values?: string[]; labels?: string[] }> = [];
   const next = (kind: keyof Prompts, message: string) => {
     if (answers.length === 0) throw new Error(`unexpected ${kind} prompt: ${message}`);
@@ -48,6 +48,10 @@ export function fakePrompts(answers: Array<boolean | string> = []) {
     async select<T extends string>(message: string, options: Array<{ value: T; label: string }>) {
       asked.push({ kind: 'select', message, values: options.map((o) => o.value), labels: options.map((o) => o.label) });
       return next('select', message) as T;
+    },
+    async multiselect<T extends string>(message: string, options: Array<{ value: T; label: string }>) {
+      asked.push({ kind: 'multiselect', message, values: options.map((o) => o.value), labels: options.map((o) => o.label) });
+      return next('multiselect', message) as T[];
     },
     async text(message, fallback) {
       asked.push({ kind: 'text', message });
@@ -100,7 +104,11 @@ export function fakeGit(remotes: Record<string, string> = {}, replies: Record<st
   return { git, remotes, calls, changes };
 }
 
-export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'supabaseApi' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string>; script?: FakeCall[]; run?: Runner; fetch?: typeof fetch };
+export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'supabaseApi' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string | string[]>; script?: FakeCall[]; run?: Runner; fetch?: typeof fetch };
+
+const unexpected = (what: string) => () => {
+  throw new Error(`unexpected ${what}`);
+};
 
 export function fakeContext(options: FakeOptions = {}) {
   const { answers, script, run: given, fetch: givenFetch, ...overrides } = options;
@@ -132,6 +140,16 @@ export function fakeContext(options: FakeOptions = {}) {
     corpusDb: () => {
       throw new Error('unexpected database');
     },
+    // no test builds content, reaches Docker, opens a port, starts a server or loads the evals unless it says so
+    node: async (args) => unexpected(`node ${args.join(' ')}`)(),
+    docker: async (args) => unexpected(`docker ${args.join(' ')}`)(),
+    portInUse: async (port) => unexpected(`port probe ${port}`)(),
+    listeners: async (ports) => unexpected(`lsof ${ports.join(' ')}`)(),
+    start: (spec) => unexpected(`process ${spec.label}`)(),
+    onSignal: () => () => {},
+    raise: (signal) => unexpected(`raise ${signal}`)(),
+    loadEvals: async () => unexpected('evals')(),
+    triggerHook: async () => unexpected('deploy hook')(),
     ...overrides,
     ui: prompts.ui,
     log: (line) => void lines.push(line),

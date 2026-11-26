@@ -183,8 +183,12 @@ type Gate = {
   format: (report: GateReport) => string;
 };
 
+export type GateEstimate = { cases: number; upperBoundUsd: number };
+
 /** What @portfolio/evals provides. It depends on this package, so it is loaded by file location, on demand. */
 export type EvalsEntry = {
+  /** What each choice would cost, without a key or a call; `of()` is every case. */
+  estimateGate: (o: { docs: CorpusDoc[] }) => { maxCostUsd: number; of(categories?: readonly string[]): GateEstimate };
   createGate: (o: { env: NodeJS.ProcessEnv; choice: Exclude<EvalChoice, { mode: 'none' }>; model: ReleaseArgs['model']; maxCostUsd: number | undefined }) => Promise<Gate>;
   releaseCommand: ReleaseCommand;
   recheckCommand: RecheckCommand;
@@ -278,8 +282,8 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
     const target = await openTarget(args, deps, write);
     return { target, db: () => deps.makeDb(target.url, target.serviceRoleKey) };
   };
-  const confirmOrStop = async (target: Target) => {
-    if (!(await confirm(args, deps, `Write to this database (${target.kind})?`))) throw new Error('cancelled: nothing was changed');
+  const confirmOrStop = async (target: Target, effect = '') => {
+    if (!(await confirm(args, deps, `Write to this database (${target.kind})?${effect}`))) throw new Error('cancelled: nothing was changed');
   };
   const checkReady = deps.checkContent ?? ((evals: EvalChoice) => assertReleaseReady(LAYOUT, evals));
   const importDirOf = deps.importDir ?? resolveImportDir;
@@ -325,7 +329,10 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
       const { target, db } = await open(true);
       const database = db();
       await warnBeforeActivate(database, args.versionId, { ...siteCi(target, deps), log: deps.log });
-      await confirmOrStop(target);
+      // `activate` is also the roll back: what it does to the site is said whether or not it asks
+      const effect = target.kind === 'prod' ? 'It makes this version live and rebuilds your production site.' : '';
+      if (effect && args.yes) deps.log(effect);
+      await confirmOrStop(target, effect && ` ${effect}`);
       const hook = siteHook(target, deps);
       // the database decides whether this version may become active
       await activateVersion(args.versionId, database, hook ?? (async () => deps.log('local target: no site rebuild')), deps.log);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGithub, githubSlug } from './github';
+import { createGithub, githubSlug, runUrl } from './github';
 import { fakeRunner } from './fakes';
 
 const SECRET = 'sbp_TOKEN_0123456789';
@@ -176,5 +176,36 @@ describe('github', () => {
 
   it('watchRun says it cannot tell when the run is still going', async () => {
     await expect(createGithub(fakeRunner([watch, { ...state, stdout: '{"status":"in_progress","conclusion":""}' }])).watchRun(REPO, 8)).rejects.toThrow(/still in_progress/);
+  });
+});
+
+describe('github: a workflow run', () => {
+  const view = (...rest: string[]) => ['run', 'view', '7', '--repo', REPO, ...rest];
+
+  it('names its page', () => {
+    expect(runUrl(REPO, 7)).toBe(`https://github.com/${REPO}/actions/runs/7`);
+  });
+
+  it('lists the jobs with their conclusions, so a skipped deploy is not read as a success', async () => {
+    const run = fakeRunner([{ tool: 'gh', args: view('--json', 'jobs'), stdout: '{"jobs":[{"name":"gate","conclusion":"success","steps":[]},{"name":"supabase","conclusion":"skipped"}]}' }]);
+    expect(await createGithub(run).runJobs(REPO, 7)).toEqual([{ name: 'gate', conclusion: 'success' }, { name: 'supabase', conclusion: 'skipped' }]);
+  });
+
+  it.each(['{}', '{"jobs":{}}', '{"jobs":[{"conclusion":"success"}]}'])('refuses a job list it cannot read (%s)', async (stdout) => {
+    const run = fakeRunner([{ tool: 'gh', args: view('--json', 'jobs'), stdout }]);
+    await expect(createGithub(run).runJobs(REPO, 7)).rejects.toThrow(/unexpected job list/);
+  });
+
+  it('reads the log of the failed steps', async () => {
+    const run = fakeRunner([{ tool: 'gh', args: view('--log-failed'), stdout: 'supabase\tSmoke test\tHTTP 503\n' }]);
+    expect(await createGithub(run).failedLog(REPO, 7)).toContain('HTTP 503');
+  });
+
+  it('lists variable names of an environment, and refuses a list it cannot read', async () => {
+    const args = ['variable', 'list', '--env', 'production', '--repo', REPO, '--json', 'name'];
+    const run = fakeRunner([{ tool: 'gh', args, stdout: '[{"name":"SITE_URL"}]' }, { tool: 'gh', args, stdout: '[{}]' }]);
+    const github = createGithub(run);
+    expect(await github.listVariableNames(REPO, 'production')).toEqual(['SITE_URL']);
+    await expect(github.listVariableNames(REPO, 'production')).rejects.toThrow(/unexpected variable list/);
   });
 });

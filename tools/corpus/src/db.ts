@@ -66,7 +66,13 @@ export interface CorpusDb {
   lastCitationRate(provider: string, model: string): Promise<CitationRate | null>;
   /** Deletes a DRAFT version and its documents (the database refuses for any other status). */
   deleteDraft(versionId: string): Promise<void>;
+  /** The newest versions first, for picking what to roll back to. */
+  listVersions(): Promise<VersionSummary[]>;
 }
+
+export type VersionSummary = { id: string; status: VersionStatus; note: string | null; createdAt: string; evalMode: EvalMode | null };
+
+const LISTED_VERSIONS = 20;
 
 type DocRow = {
   slug: string;
@@ -180,6 +186,17 @@ export function createSupabaseCorpusDb(url: string, serviceRoleKey: string): Cor
       if (!data) return null;
       const row = data as unknown as { eval_mode: EvalMode | null; eval_passed_at: string; rate: unknown };
       return toCitationRate(row.rate, row.eval_mode, row.eval_passed_at);
+    },
+
+    async listVersions() {
+      const { data, error } = await client
+        .from('corpus_versions')
+        .select('id, status, note, created_at, eval_mode')
+        .order('created_at', { ascending: false })
+        .limit(LISTED_VERSIONS);
+      if (error) fail('list versions', error);
+      const rows = data as Array<{ id: string; status: VersionStatus; note: string | null; created_at: string; eval_mode: EvalMode | null }>;
+      return rows.map((row) => ({ id: row.id, status: row.status, note: row.note, createdAt: row.created_at, evalMode: row.eval_mode }));
     },
 
     async deleteDraft(versionId) {

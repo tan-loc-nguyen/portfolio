@@ -257,7 +257,7 @@ describe.skipIf(process.platform === 'win32')('a signal while a timed call runs'
   }, { timeout: 10_000, interval: 50 });
   const call = (file: string) => `runProcess(process.execPath, ['-e', ${JSON.stringify(`${writePid(file, 'process.pid')} setTimeout(() => {}, 20_000)`)}], { timeoutMs: 60_000 })`;
 
-  it.each(['SIGINT', 'SIGTERM'] as const)('%s reaches every running call, and still ends this process', async (signal) => {
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const)('%s reaches every running call, and still ends this process', async (signal) => {
     const files = [pidFile(), pidFile()];
     const { child, ended } = driver(`await Promise.all([${files.map(call).join(', ')}]);`);
     const pids = await Promise.all(files.map(written));
@@ -276,7 +276,7 @@ describe.skipIf(process.platform === 'win32')('a signal while a timed call runs'
   }, 30_000);
 
   it('listens only while a timed call runs, however it ends', async () => {
-    const count = () => (['SIGINT', 'SIGTERM'] as const).map((s) => process.listenerCount(s));
+    const count = () => (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const).map((s) => process.listenerCount(s));
     const before = count();
     const during = before.map((n) => n + 1);
     const after = () => vi.waitFor(() => expect(count()).toEqual(before));
@@ -309,5 +309,16 @@ describe('runJson', () => {
     const error = await runJson(run, 'supabase', ['projects', 'api-keys']).catch((e: unknown) => e as Error);
     expect((error as Error).message).toMatch(/supabase projects api-keys did not return JSON/);
     expect((error as Error).message).not.toContain(SECRET);
+  });
+});
+
+describe('runProcess: a variable set to undefined', () => {
+  it('is not passed on, although this process has it', async () => {
+    vi.stubEnv('PORTFOLIO_TEST_ONLY', 'here');
+    try {
+      expect((await node('console.log(process.env.PORTFOLIO_TEST_ONLY)', { env: { PORTFOLIO_TEST_ONLY: undefined } })).stdout).toBe('undefined\n');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

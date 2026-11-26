@@ -45,7 +45,7 @@ type AccountOptions = {
 function account(options: AccountOptions = {}) {
   const projects = [...(options.projects ?? [])];
   const unlisted = options.unlisted ?? [];
-  const calls: Array<{ line: string; args: string[]; env: Record<string, string> | undefined }> = [];
+  const calls: Array<{ line: string; args: string[]; env: Record<string, string | undefined> | undefined }> = [];
   const failing = { create: options.createFails, connect: options.connectFails, hook: options.hookFails };
   const take = <K extends keyof typeof failing>(key: K) => {
     const value = failing[key];
@@ -444,6 +444,17 @@ describe('vercel step: the site URL', () => {
     const { ctx, output } = scripted(fake, { state: { github: { repo: REPO }, vercel: saved('mine'), siteUrl: 'https://old.example.com' } });
     await vercelStep.run(ctx, {});
     expect(output()).toMatch(/changed from https:\/\/old\.example\.com.*secrets/is);
+  });
+
+  // Settings, Domain can go back to vercel.app while the custom domain stays attached: this step must not undo it
+  it.each(['https://mine.vercel.app', 'https://www.example.com'])('keeps %s while the project still serves it', async (chosen) => {
+    const domains = [{ name: 'mine.vercel.app', verified: true }, { name: 'www.example.com', verified: true }];
+    const fake = account({ projects: [ready('mine', { domains })] });
+    const { ctx, output } = scripted(fake, { state: { github: { repo: REPO }, vercel: saved('mine'), siteUrl: chosen } });
+    expect(await vercelStep.detect(ctx)).toBe('done');
+    await vercelStep.run(ctx, {});
+    expect(readState(ctx.root).siteUrl).toBe(chosen);
+    expect(output()).not.toMatch(/changed from/);
   });
 });
 

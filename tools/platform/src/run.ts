@@ -13,8 +13,8 @@ export type RunOptions = {
   /** Values replaced with *** in the output and in every error message. */
   secrets?: string[];
   cwd?: string;
-  /** Added on top of this process's environment. */
-  env?: Record<string, string>;
+  /** Added on top of this process's environment; `undefined` takes a variable out. */
+  env?: Record<string, string | undefined>;
   /** The child takes the terminal (logins): nothing is captured, so only for commands that handle no secret of ours. */
   interactive?: boolean;
   /** After this long the child is killed and the call fails with CliTimeoutError. */
@@ -82,7 +82,7 @@ export function resolveTool(tool: CliTool, root: string = workspaceRoot()): { co
   return { command: process.execPath, prefix: [join(dir, script)] };
 }
 
-const FORWARDED = ['SIGINT', 'SIGTERM'] as const;
+const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const;
 
 // a group of its own does not get the terminal's Ctrl+C, and a CLI left running could still finish a write
 function forwardSignals(kill: (signal: NodeJS.Signals) => void): () => void {

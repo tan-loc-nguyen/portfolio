@@ -196,6 +196,7 @@ describe('warnings before activate and release (spec 7.8)', () => {
       'Target: hosted project my site (abc)',
       'db:https://abc.supabase.co',
       'warning: evals were skipped for this corpus',
+      'It makes this version live and rebuilds your production site.',
       `corpus version ${id} is now active`,
       'hook',
     ]);
@@ -204,7 +205,7 @@ describe('warnings before activate and release (spec 7.8)', () => {
   it('activate prints them before it asks', async () => {
     const id = await readyDraft();
     await expect(run(['activate', id, '--target', 'prod'], refusing)).rejects.toThrow(/cancelled/);
-    expect(events.slice(2)).toEqual(['warning: evals were skipped for this corpus', 'ask:Write to this database (prod)? [y/N] ']);
+    expect(events.slice(2)).toEqual(['warning: evals were skipped for this corpus', 'ask:Write to this database (prod)? It makes this version live and rebuilds your production site. [y/N] ']);
     expect((await db.getVersion(id)).status).toBe('ready');
   });
 
@@ -235,11 +236,11 @@ describe('warnings before activate and release (spec 7.8)', () => {
   });
 
   it.each([
-    ['activate', async () => ['activate', await readyDraft()]],
-    ['release', async () => ['release', (await draft()).id, '--evals', 'none']],
-  ])('%s warns when CI on main is red, before it asks', async (_name, argv) => {
+    ['activate', async () => ['activate', await readyDraft()], ' It makes this version live and rebuilds your production site.'],
+    ['release', async () => ['release', (await draft()).id, '--evals', 'none'], ''],
+  ])('%s warns when CI on main is red, before it asks', async (_name, argv, effect) => {
     await expect(run([...(await argv()), '--target', 'prod'], { ...refusing, github: { mainTipCi: async () => 'failure' } })).rejects.toThrow(/cancelled/);
-    expect(events.slice(-2)).toEqual(['warning: CI on main is failure', 'ask:Write to this database (prod)? [y/N] ']);
+    expect(events.slice(-2)).toEqual(['warning: CI on main is failure', `ask:Write to this database (prod)?${effect} [y/N] `]);
   });
 
   it.each([
@@ -313,5 +314,23 @@ describe('the evals get their keys from deps.env, which is not process.env', () 
     await run(['recheck', '--target', 'local', '--yes'], { env, loadEvals });
     await expect(run(['publish', '--evals', 'all', '--target', 'local', '--yes'], { env, loadEvals })).rejects.toThrow('stop at the gate');
     for (const command of [releaseCommand, recheckCommand, createGate]) expect((command.mock.calls[0] as unknown as [{ env: NodeJS.ProcessEnv }])[0].env).toBe(env);
+  });
+});
+
+describe('activate, which is also the roll back, rebuilds the production site', () => {
+  const REBUILDS = /rebuilds your production site/;
+
+  it('says so with --yes, before it activates', async () => {
+    const id = await readyDraft();
+    await run(['activate', id, '--target', 'prod', '--yes']);
+    const said = events.findIndex((e) => REBUILDS.test(e));
+    expect(said).toBeGreaterThanOrEqual(0);
+    expect(said).toBeLessThan(events.indexOf(`corpus version ${id} is now active`));
+  });
+
+  it('the local target has no site, and says nothing of one', async () => {
+    const id = await readyDraft();
+    await run(['activate', id, '--target', 'local', '--yes']);
+    expect(events.join('\n')).not.toMatch(REBUILDS);
   });
 });

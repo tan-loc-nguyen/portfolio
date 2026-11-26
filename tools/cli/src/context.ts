@@ -1,10 +1,14 @@
 // The real context: this clone, this machine and the user's own logins.
 import { spawnSync } from 'node:child_process';
 import { createSupabaseCorpusDb } from '@portfolio/corpus-tools/db';
+import { triggerDeployHook } from '@portfolio/corpus-tools/deploy-hook';
+import { forForker } from '@portfolio/platform-tools/commands';
 import { createGithub } from '@portfolio/platform-tools/github';
+import { listeners } from '@portfolio/platform-tools/local-stack';
 import { runProcess, workspaceRoot } from '@portfolio/platform-tools/run';
 import { createSupabase } from '@portfolio/platform-tools/supabase';
 import { createVercel } from '@portfolio/platform-tools/vercel';
+import { catchSignals, portInUse, startProcess } from './processes';
 import type { Context } from './step';
 import { probeVersion } from './steps/tools';
 import { clackPrompts } from './ui';
@@ -36,5 +40,14 @@ export function createContext(interactive: boolean): Context {
       for (const output of [result.stdout, result.stderr]) if (output.trim() !== '') console.log(output.trim());
       return result.code;
     },
+    node: (args) => runProcess(process.execPath, args, { cwd: root }, 'node'),
+    docker: (args) => runProcess('docker', args, { timeoutMs: 30_000 }, 'docker'),
+    portInUse,
+    listeners: (ports) => listeners(ports),
+    start: startProcess,
+    onSignal: catchSignals,
+    raise: (signal) => void process.kill(process.pid, signal),
+    loadEvals: async () => (await import('@portfolio/corpus-tools/cli')).loadEvalsEntry(),
+    triggerHook: (url) => triggerDeployHook(url, { warn: (line) => console.log(forForker(line)) }),
   };
 }

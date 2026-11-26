@@ -49,7 +49,7 @@ type Result = ReturnType<typeof on>;
 const filesUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]));
 
 /** Nothing secret on screen, in an error, in a prompt, in any argv or child environment, in a URL or in a file. */
-function assertNoLeak(fake: Fake, result: Result, error?: unknown, calls: Array<{ args: string[]; opts?: { env?: Record<string, string> } | undefined }> = fake.calls) {
+function assertNoLeak(fake: Fake, result: Result, error?: unknown, calls: Array<{ args: string[]; opts?: { env?: Record<string, string | undefined> } | undefined }> = fake.calls) {
   const salt = fake.functionsOf(REF).get('IP_HASH_SALT');
   const failure = error instanceof Error ? `${error.message}\n${error.stack}\n${JSON.stringify(error)}\n${String(error.cause ?? '')}` : '';
   const seen = [
@@ -539,7 +539,7 @@ describe('secrets step: nothing a platform replies with can show a secret', () =
     fake.failOnce('vercel SITE_URL', echo);
     const result = scripted(fake);
     const printed: string[] = [];
-    const code = await main(['secrets', '--yes'], { steps: STEPS, planned: [], tty: false, log: (l) => void printed.push(l), error: (l) => void printed.push(l), context: () => result.ctx });
+    const code = await main(['secrets', '--yes'], { steps: STEPS, actions: [], tty: false, log: (l) => void printed.push(l), error: (l) => void printed.push(l), context: () => result.ctx });
     expect(code).toBe(1);
     expect(`${printed.join('\n')}\n${result.output()}`).not.toContain('SENTINEL');
     assertNoLeak(fake, result);
@@ -554,7 +554,7 @@ describe('secrets step: nothing a platform replies with can show a secret', () =
     [['SENTINELas-a-step'], 'a value as the step'],
   ])('a secret typed on the command line is not repeated: %j (%s)', async (args) => {
     const printed: string[] = [];
-    const code = await main(args, { steps: STEPS, planned: [], tty: true, log: (l) => void printed.push(l), error: (l) => void printed.push(l), context: () => { throw new Error('no context expected'); } });
+    const code = await main(args, { steps: STEPS, actions: [], tty: true, log: (l) => void printed.push(l), error: (l) => void printed.push(l), context: () => { throw new Error('no context expected'); } });
     expect(code).toBe(2);
     expect(printed.join('\n')).not.toContain('SENTINEL');
   });
@@ -671,6 +671,20 @@ describe('secrets step: a replacement that did not happen is not forgotten (F2)'
     const error = await run(result);
     expect(error?.message).toContain(notReplaced('ANTHROPIC_API_KEY'));
     expect(readState(result.ctx.root).secrets?.replacing).toEqual(['ANTHROPIC_API_KEY']);
+  });
+
+  // Settings, "rotate a secret": a Keep offered first would settle, and so drop, the rotation that was just asked for
+  it.each([
+    ['VERCEL_TOKEN', [SENT.access, 'keep', SENT.vercel, 'keep', 'keep', 'keep', true]],
+    ['SUPABASE_DB_PASSWORD', [SENT.access, 'keep', 'keep', SENT.password, 'keep', 'keep', true]],
+  ])('in the guided setup, --replace %s goes straight to the new value and asks about the others', async (name, answers) => {
+    const fake = platforms(EXISTING);
+    const result = on(fake, { answers: [...answers] });
+    await secretsStep.run(result.ctx, { replace: name });
+    expect(fake.state.github.get(name)).toBe(name === 'VERCEL_TOKEN' ? SENT.vercel : SENT.password);
+    expect(result.asked.filter((a) => a.kind === 'select').map((a) => a.message).join('\n')).not.toContain(`${name} is set`);
+    expect(result.asked.filter((a) => a.kind === 'select')).toHaveLength(4);
+    expect(readState(result.ctx.root).secrets?.replacing).toBeUndefined();
   });
 
   it('a secret that was missing is not called a replacement', async () => {
@@ -965,5 +979,26 @@ describe('secrets step: a replacement is remembered when the run stops before th
     expect(await run(result)).toBeInstanceOf(CancelledError);
     expect(readState(root).secrets?.replacing).toBeUndefined();
     expect(await secretsStep.detect(result.ctx)).toBe('done');
+  });
+});
+
+describe('secrets step: an unfinished address switch', () => {
+  const switching = { repo: REPO, ref: REF, projectId: PROJECT.projectId, siteUrl: SITE };
+
+  it('is settled by a finished run, which writes every address again', async () => {
+    const fake = platforms(EXISTING);
+    const result = scripted(fake, { state: { ...SAVED, secrets: { switching } } });
+    await secretsStep.run(result.ctx, { yes: true });
+    expect(readState(result.ctx.root).secrets?.switching).toBeUndefined();
+    expect(readState(result.ctx.root).secrets?.setFor).toEqual(switching);
+  });
+
+  it('is dropped as soon as a run starts writing, so it cannot vouch for a half-written setup', async () => {
+    const fake = platforms(EXISTING);
+    const result = scripted(fake, { state: { ...SAVED, secrets: { switching } } });
+    fake.failOnce('vercel SUPABASE_URL');
+    await run(result, { yes: true });
+    expect(readState(result.ctx.root).secrets?.switching).toBeUndefined();
+    expect(readState(result.ctx.root).secrets?.setFor).toBeUndefined();
   });
 });

@@ -324,7 +324,7 @@ function whatNext(ctx: Context, before: ModelConfig, after: ModelConfig): void {
   const fingerprinted = chat.provider !== before.chat.provider || chat.model !== before.chat.model || chat.effort !== before.chat.effort;
   ctx.log(
     fingerprinted
-      ? 'The eval fingerprint changes, so the CLI warns before the next release or deploy until a full eval runs: npm run corpus -- recheck --target prod (paid model calls). A plain git push shows no warning.'
+      ? `The eval fingerprint changes, so the CLI warns before the next release or deploy until a full eval runs: npm run corpus -- recheck --target prod (paid model calls). A plain git push shows no warning, so check before you push: ${portfolioCommand('check')}.`
       : 'The eval fingerprint stays the same: it covers the chat provider, model, effort and request, not the judge or prices.',
   );
   if (judge.provider !== chat.provider) {

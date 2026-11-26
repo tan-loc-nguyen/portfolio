@@ -25,10 +25,31 @@ export type PlatformOptions = {
   github?: Record<string, string>;
   vercel?: Record<string, string>;
   functions?: Record<string, string>;
+  /** What the CI run of main's tip says. */
+  ci?: 'success' | 'failure' | 'running' | 'none';
+  deploy?: {
+    fails?: boolean;
+    /** The job that deploys; skipped when the production environment misses something. */
+    job?: 'success' | 'skipped' | 'failure';
+    /** `gh run view --log-failed`. */
+    log?: string;
+    watchBreaks?: boolean;
+  };
+  /** The project's domains; its vercel.app one is verified. */
+  domains?: Array<{ name: string; verified?: boolean }>;
+  /** How many looks at an added domain find its DNS not in place yet. */
+  dnsLooks?: number;
+  /** Another project has the domain, so adding it fails. */
+  domainTaken?: boolean;
 };
 
+export const RUN_ID = 42;
+
 export function platforms(options: PlatformOptions = {}) {
+  let looks = 0;
   const state = {
+    domains: (options.domains ?? [{ name: 'site.vercel.app', verified: true }]).map((domain) => ({ ...domain })),
+    dispatched: false,
     environment: options.environment ?? Object.keys(options.github ?? {}).length > 0,
     github: new Map(Object.entries(options.github ?? {})),
     variables: new Map<string, string>(),
@@ -63,9 +84,21 @@ export function platforms(options: PlatformOptions = {}) {
     const input = opts?.input ?? '';
     if (tool === 'gh') {
       if (args[0] === 'repo') return reply({ nameWithOwner: options.renamedTo ?? REPO, owner: { login: 'me' }, visibility: options.visibility ?? 'PUBLIC', url: `https://github.com/${REPO}`, isEmpty: false, viewerCanAdminister: options.admin ?? true });
+      if (line === `api repos/${REPO}/commits/main --jq .sha`) return { ...done, stdout: 'sha1\n' };
+      if (line.startsWith(`run list --repo ${REPO} --workflow ci.yml`)) {
+        const ci = options.ci ?? 'success';
+        return reply(ci === 'none' ? [] : [ci === 'running' ? { status: 'in_progress', conclusion: '' } : { status: 'completed', conclusion: ci }]);
+      }
+      if (line.startsWith(`run list --repo ${REPO} --workflow deploy.yml`)) return reply(state.dispatched ? [{ databaseId: RUN_ID }] : [{ databaseId: 1 }]);
+      if (line === `workflow run deploy.yml --repo ${REPO} --ref main`) return write('dispatch deploy.yml', () => (state.dispatched = true));
+      if (line === `run watch ${RUN_ID} --repo ${REPO} --exit-status`) return options.deploy?.fails || options.deploy?.watchBreaks ? fail('watching stopped') : done;
+      if (line === `run view ${RUN_ID} --repo ${REPO} --json status,conclusion`) return reply({ status: options.deploy?.watchBreaks ? 'in_progress' : 'completed', conclusion: options.deploy?.fails ? 'failure' : 'success' });
+      if (line === `run view ${RUN_ID} --repo ${REPO} --json jobs`) return reply({ jobs: [{ name: 'gate', conclusion: 'success' }, { name: 'supabase', conclusion: options.deploy?.job ?? 'success' }] });
+      if (line === `run view ${RUN_ID} --repo ${REPO} --log-failed`) return { ...done, stdout: options.deploy?.log ?? '' };
       if (line === `api repos/${REPO}/environments/production --silent`) return state.environment ? done : fail('gh: Not Found (HTTP 404)');
       if (line === `api --method PUT repos/${REPO}/environments/production`) return write('github environment', () => (state.environment = true));
       if (!state.environment) return fail('HTTP 404: Not Found');
+      if (args[0] === 'variable' && args[1] === 'list') return reply([...state.variables.keys()].map((name) => ({ name })));
       if (args[1] === 'list') return options.secretListFails ? fail(options.secretListFails) : reply([...state.github.keys()].map((name) => ({ name })));
       const [kind, , name = ''] = args;
       const target = kind === 'secret' ? state.github : state.variables;
@@ -74,13 +107,29 @@ export function platforms(options: PlatformOptions = {}) {
     if (tool === 'vercel') {
       if (options.vercelInstalled === false) throw new ToolMissingError('vercel is not installed in /clone: run `npm run setup`');
       if (args[0] === 'api') {
-        if (args[1]?.startsWith('/v10/')) return reply({ envs: [...state.vercel.keys()].map((key) => ({ key, target: ['production'] })) });
+        // as the real reply: a plain variable's value comes with its name
+        if (args[1]?.startsWith('/v10/')) return reply({ envs: [...state.vercel].map(([key, entry]) => ({ key, value: entry.value, target: ['production'] })) });
+        const path = new URL(args[1] ?? '', 'https://api.example').pathname.split('/').slice(1);
+        const [, , , sub, domain] = path;
+        if (path[0] === 'v6' && path[1] === 'domains') return reply({ misconfigured: ++looks <= (options.dnsLooks ?? 0) });
+        if (sub === 'domains' && !domain) return reply({ domains: state.domains });
+        if (sub === 'domains') {
+          const found = state.domains.find((d) => d.name === domain);
+          return found ? reply(found) : { ...fail('Error: Not found. (404)\n') };
+        }
         return reply({ id: PROJECT.projectId, name: PROJECT.name, accountId: PROJECT.orgId });
+      }
+      if (args[0] === 'domains' && args[1] === 'verify') return { ...done, stdout: `A  ${args[2]}  76.76.21.21\n`, code: 1 };
+      if (args[0] === 'domains' && args[1] === 'add') {
+        const added = args[2] ?? '';
+        if (options.domainTaken) return fail(`Error: ${added} is already assigned to another project.`);
+        return write(`vercel domain add ${added}`, () => state.domains.push({ name: added, verified: true }));
       }
       const name = args[2] ?? '';
       return write(`vercel ${name}`, () => state.vercel.set(name, { value: input, sensitive: args.includes('--sensitive') }));
     }
     const ref = args.find((a) => a.startsWith('--remote='))?.slice('--remote='.length) ?? '';
+    if (args[0] === 'projects' && args[1] === 'list') return reply([{ ref: REF, name: 'db', organization_id: 'o1', region: 'eu-central-1' }]);
     if (args[1] === 'list' && options.functionList !== undefined) return reply(options.functionList);
     if (args[1] === 'list') return reply([...functionsOf(ref).keys()].map((name) => ({ name, value: 'digest' })));
     if (args[1] === 'api-keys') return reply([{ name: 'default', type: 'secret', api_key: serviceKeyOf(ref) }]);

@@ -8,6 +8,9 @@ export type StepId = 'tools' | 'github' | 'accounts' | 'login' | 'supabase' | 'v
 /** A project a creation was started for; it stays until a project is picked, so a half-finished run is found again. */
 export type PendingProject = { orgId: string; name: string };
 
+/** What the production secrets name. */
+export type SetFor = { repo: string; ref: string; projectId: string; siteUrl: string };
+
 export type State = {
   github?: { repo: string };
   supabase?: { ref: string; name: string; orgId: string };
@@ -23,7 +26,9 @@ export type State = {
     /** Names only: replacements asked for whose new value has not arrived, so the old one may still be there. */
     replacing?: string[];
     /** What a finished run set everything for. */
-    setFor?: { repo: string; ref: string; projectId: string; siteUrl: string };
+    setFor?: SetFor;
+    /** `setFor` as it was while a change of the site address has not finished: only that change may go on from it. */
+    switching?: SetFor;
   };
   creating?: { supabase?: PendingProject; vercel?: PendingProject };
   steps: Partial<Record<StepId, 'done'>>;

@@ -1,15 +1,13 @@
-// `portfolio`: no argument runs the wizard and then the menu; a step id runs that one step without ever prompting.
+// `portfolio`: no argument runs the wizard and then the menu; a step or action id runs that one without ever prompting.
 import { parseArgs } from 'node:util';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
-import type { StepId } from '@portfolio/platform-tools/state';
 import { runMenu } from './menu';
-import { CancelledError, UsageError, type Context, type Flags, type Step } from './step';
+import { CancelledError, UsageError, type Action, type Context, type Flags, type Step } from './step';
 import { runStep, runWizard } from './wizard';
 
 export type Deps = {
   steps: Step[];
-  /** Every step that may not be built yet; the ones missing from `steps` are not. */
-  planned: Array<{ id: StepId; title: string }>;
+  actions: Action[];
   /** A person can answer prompts. */
   tty: boolean;
   log(line: string): void;
@@ -17,37 +15,39 @@ export type Deps = {
   context(interactive: boolean): Context;
 };
 
-const notBuilt = (deps: Deps) => deps.planned.filter((planned) => !deps.steps.some((step) => step.id === planned.id));
+type Command = Step | Action;
 
-const flagsOf = (step: Step) => Object.entries(step.options ?? {}).map(([name, { type }]) => `--${name}${type === 'string' ? ' <value>' : ''}`).join(' ');
+const isStep = (command: Command): command is Step => 'detect' in command;
+
+const flagsOf = (command: Command) => Object.entries(command.options ?? {}).map(([name, { type }]) => `--${name}${type === 'string' ? ' <value>' : ''}`).join(' ');
 
 function usage(deps: Deps): string {
+  const list = (commands: Command[]) => commands.map((command) => `  ${command.id.padEnd(10)}${command.title}${command.options ? `  [${flagsOf(command)}]` : ''}`);
   return [
     'Usage:',
     `  ${portfolioCommand()}    guided setup, then the menu (needs a terminal)`,
-    `  ${portfolioCommand('<step>', '[--yes]', '[flags]')}    one step, without prompts`,
+    `  ${portfolioCommand('<command>', '[--yes]', '[flags]')}    one step or action, without prompts`,
     '',
-    'Steps:',
-    ...deps.steps.map((step) => `  ${step.id.padEnd(10)}${step.title}${step.options ? `  [${flagsOf(step)}]` : ''}`),
-    ...(notBuilt(deps).length > 0 ? ['', `Not built yet: ${notBuilt(deps).map((s) => s.id).join(', ')}`] : []),
+    'Setup steps:',
+    ...list(deps.steps),
+    '',
+    'Actions:',
+    ...list(deps.actions),
   ].join('\n');
 }
 
-function parseStep(args: string[], deps: Deps): { step: Step; flags: Flags } {
+function parseCommand(args: string[], deps: Deps): { command: Command; flags: Flags } {
   const [id = '', ...rest] = args;
-  const step = deps.steps.find((s) => s.id === id);
-  if (!step) {
-    if (notBuilt(deps).some((s) => s.id === id)) throw new UsageError(`the ${id} step is not built yet. Nothing was done.`);
-    // nothing unknown is repeated, here or below: it may be a pasted secret
-    throw new UsageError(`unknown step (what you typed is not repeated, in case it is a secret)\n\n${usage(deps)}`);
-  }
+  const command = [...deps.steps, ...deps.actions].find((c) => c.id === id);
+  // nothing unknown is repeated, here or below: it may be a pasted secret
+  if (!command) throw new UsageError(`unknown step or action (what you typed is not repeated, in case it is a secret)\n\n${usage(deps)}`);
   try {
     // strict: a mistyped flag must not be ignored
-    return { step, flags: { ...parseArgs({ args: rest, options: { ...step.options, yes: { type: 'boolean' } } }).values } };
+    return { command, flags: { ...parseArgs({ args: rest, options: { ...command.options, yes: { type: 'boolean' } } }).values } };
   } catch {
     // nor is Node's own message, which quotes the argument
     throw new UsageError(
-      `could not read the command line of the ${id} step, which takes only ${['--yes', flagsOf(step)].filter(Boolean).join(' ')}. What you typed is not repeated, in case it holds a secret: no step takes a secret there. If you typed one, it is now in your shell history, so replace it.`,
+      `could not read the command line of the ${id} ${isStep(command) ? 'step' : 'command'}, which takes only ${['--yes', flagsOf(command)].filter(Boolean).join(' ')}. What you typed is not repeated, in case it holds a secret: no command takes a secret there. If you typed one, it is now in your shell history, so replace it.`,
     );
   }
 }
@@ -55,13 +55,8 @@ function parseStep(args: string[], deps: Deps): { step: Step; flags: Flags } {
 async function wizardAndMenu(deps: Deps): Promise<void> {
   const ctx = deps.context(true);
   await runWizard(deps.steps, ctx);
-  const rest = notBuilt(deps);
-  ctx.log(
-    rest.length > 0
-      ? `\nThe steps built so far are done. Setup is not complete: these steps are not built yet: ${rest.map((s) => s.title).join(', ')}.`
-      : '\nSetup is complete.',
-  );
-  await runMenu(deps.steps, ctx);
+  ctx.log('\nSetup is complete.');
+  await runMenu(deps.steps, deps.actions, ctx);
 }
 
 /** Returns the exit code. */
@@ -72,12 +67,14 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     deps.log(usage(deps));
     return 0;
   }
-  const oneStep = args[0] !== undefined && !args[0].startsWith('-');
+  const single = args[0] !== undefined && !args[0].startsWith('-');
   try {
-    if (oneStep) {
-      const { step, flags } = parseStep(args, deps);
-      await runStep(step, deps.context(false), flags);
-      deps.log(`${step.title}: done.`);
+    if (single) {
+      const { command, flags } = parseCommand(args, deps);
+      const ctx = deps.context(false);
+      if (isStep(command)) await runStep(command, ctx, flags);
+      else await command.run(ctx, flags);
+      deps.log(`${command.title}: done.`);
       return 0;
     }
     if (!deps.tty) {
@@ -94,7 +91,7 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     }
     deps.error(error instanceof Error ? error.message : String(error));
     if (error instanceof UsageError) return 2;
-    if (!oneStep) deps.error(`Run \`${portfolioCommand()}\` again to carry on: finished steps are skipped.`);
+    if (!single) deps.error(`Run \`${portfolioCommand()}\` again to carry on: finished steps are skipped.`);
     return 1;
   }
 }

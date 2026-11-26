@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./commands": "./src/commands.ts",
+    "./local-stack": "./src/localStack.ts",
     "./state": "./src/state.ts",
     "./run": "./src/run.ts",
     "./github": "./src/github.ts",

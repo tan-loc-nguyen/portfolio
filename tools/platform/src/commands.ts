@@ -9,3 +9,11 @@ export const portfolioCommand = (...args: string[]): string => ['npm run portfol
 
 /** supabase and vercel live in the project, not on PATH; `--no` stops npx downloading another version. */
 export const toolCommand = (tool: CliTool, ...args: string[]): string => [...(tool === 'gh' ? ['gh'] : ['npx --no --', tool]), ...args].join(' ');
+
+/** The corpus and content tools say `pnpm …`, which a forker cannot type: the same command in the forms above. */
+export const forForker = (text: string): string =>
+  text
+    .replace(/\bpnpm (supabase|vercel)\b/g, 'npx --no -- $1')
+    // npm needs `--` before a script's arguments
+    .replace(/\bpnpm (corpus|portfolio|content:check)(?= [-<a-z0-9])/g, 'npm run $1 --')
+    .replace(/\bpnpm (corpus|portfolio|content:check|db:[\w-]+)/g, 'npm run $1');

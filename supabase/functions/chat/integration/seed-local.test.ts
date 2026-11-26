@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const runCommand = vi.hoisted(() => vi.fn());
 vi.mock('./proc.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('./proc.ts')>()), runCommand }));
 
-import { alreadySeededId, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedNote } from './seed-local.ts';
+import { alreadySeededId, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedLocal, seedNote } from './seed-local.ts';
 import { NonLocalDatabaseError, assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 
 describe('parseStackEnv', () => {
@@ -238,5 +238,67 @@ describe('seedFixtureCorpus (imports in process, with the URL and key it was giv
     expect(JSON.parse(requests[0]!.body)).toMatchObject({ note: 'TEST ONLY: fixture corpus for the chat integration suite' });
     expect(rpcCalls(requests).map((c) => c.rpc)).toEqual(['record_eval_skip', 'activate_corpus_version']);
     expect(JSON.stringify(rpcCalls(requests))).not.toMatch(/p_report|record_eval_pass/);
+  });
+});
+
+// containers publishing the port say nothing about who answers on it, and the seed imports and activates your corpus there
+describe('seedLocal: nothing before the database is proven to be this project\'s own', () => {
+  const STACK = { apiUrl: 'http://127.0.0.1:55321', serviceKey: 'sb_secret_SENTINELlocal' };
+  const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
+
+  function deps({ proofs = [true] as boolean[], read = () => Response.json([]) } = {}) {
+    const events: string[] = [];
+    let asked = 0;
+    return {
+      events,
+      deps: {
+        root: REPO,
+        stack: async () => STACK,
+        prove: async (stack: typeof STACK) => {
+          events.push(`prove ${stack.apiUrl}`);
+          // the last answer holds for every later one
+          if (!proofs[Math.min(asked++, proofs.length - 1)]) throw new Error('not shown to be this project\'s own database');
+        },
+        fetch: (async (url: string) => {
+          events.push(`read ${new URL(url).origin}`);
+          return read();
+        }) as typeof fetch,
+        seed: async (options: { apiUrl: string; corpusDir: string }) => {
+          events.push(`seed ${options.apiUrl} ${options.corpusDir}`);
+          return { versionId: 'v1' };
+        },
+        log: (line: string) => void events.push(`log ${line}`),
+      },
+    };
+  }
+  const run = (made: ReturnType<typeof deps>) => seedLocal([], made.deps).then(() => undefined, (e: unknown) => e as Error);
+  const through = (made: ReturnType<typeof deps>) => made.events.filter((e) => !e.startsWith('log '));
+
+  it('reads and writes nothing when the proof fails', async () => {
+    const made = deps({ proofs: [false] });
+    const error = await run(made);
+    expect(error?.message).toMatch(/not shown to be/);
+    expect(through(made)).toEqual([`prove ${STACK.apiUrl}`]);
+    expect(error?.message).not.toMatch(/db:reset/);
+  });
+
+  it('proves the very address it then reads and writes', async () => {
+    const made = deps();
+    expect(await run(made)).toBeUndefined();
+    expect(through(made)).toEqual([`prove ${STACK.apiUrl}`, `read ${STACK.apiUrl}`, `seed ${STACK.apiUrl} data/example/corpus`]);
+  });
+
+  it('names a reset for an unreadable table only after proving the database again', async () => {
+    const made = deps({ read: () => new Response('{}', { status: 404 }) });
+    const error = await run(made);
+    expect(error?.message).toMatch(/HTTP 404.*db:reset.*erases/s);
+    expect(through(made)).toEqual([`prove ${STACK.apiUrl}`, `read ${STACK.apiUrl}`, `prove ${STACK.apiUrl}`]);
+  });
+
+  it('names no reset when the second proof fails', async () => {
+    const made = deps({ proofs: [true, false], read: () => new Response('{}', { status: 404 }) });
+    const error = await run(made);
+    expect(error?.message).toMatch(/not shown to be/);
+    expect(error?.message).not.toMatch(/db:reset/);
   });
 });
