@@ -82,23 +82,51 @@ export function resolveTool(tool: CliTool, root: string = workspaceRoot()): { co
   return { command: process.execPath, prefix: [join(dir, script)] };
 }
 
+const FORWARDED = ['SIGINT', 'SIGTERM'] as const;
+
+// a group of its own does not get the terminal's Ctrl+C, and a CLI left running could still finish a write
+function forwardSignals(kill: (signal: NodeJS.Signals) => void): () => void {
+  const release = () => FORWARDED.forEach((signal) => process.off(signal, forward));
+  const forward = (signal: NodeJS.Signals) => {
+    release();
+    kill(signal);
+    // listening took away the default, which is to exit: raise it again unless someone else is listening
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  FORWARDED.forEach((signal) => process.on(signal, forward));
+  return release;
+}
+
 export function runProcess(command: string, args: string[], opts: RunOptions = {}, label = command): Promise<CliResult> {
   const secrets = secretsOf(opts);
   return new Promise((resolvePromise, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let release = () => {};
     const fail = (error: unknown) => {
       clearTimeout(timer);
+      release();
       const code = (error as { code?: string }).code;
       const why = code === 'ENOENT' ? 'not found (is it installed?)' : error instanceof Error ? error.message : String(error);
       reject(new CliError(redact(`could not run ${label}: ${why}`, secrets)));
     };
-    let child;
+    // vercel's launcher cannot pass a signal to its native binary, so on POSIX a timed call gets a group that is killed whole
+    const ownGroup = opts.timeoutMs !== undefined && !opts.interactive && process.platform !== 'win32';
+    let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: opts.interactive ? 'inherit' : 'pipe', windowsHide: true });
+      child = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: opts.interactive ? 'inherit' : 'pipe', windowsHide: true, detached: ownGroup });
     } catch (error) {
       fail(error);
       return;
     }
+    const kill = (signal: NodeJS.Signals) => {
+      if (!ownGroup || child.pid === undefined) return void child.kill(signal);
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        // nothing of the group is left
+      }
+    };
+    if (ownGroup) release = forwardSignals(kill);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout?.on('data', (chunk: Buffer) => out.push(chunk));
@@ -110,11 +138,14 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
     const { timeoutMs } = opts;
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
-        // SIGTERM first: the project CLIs' launcher passes it on to the real binary, which SIGKILL would orphan
-        child.kill();
-        const force = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
-        force.unref();
-        child.on('exit', () => clearTimeout(force));
+        // SIGTERM first, so a CLI can clean up
+        kill('SIGTERM');
+        const force = setTimeout(() => kill('SIGKILL'), KILL_GRACE_MS);
+        // a group's leader can exit while the rest ignores SIGTERM, so there this process stays for the forced kill
+        if (!ownGroup) {
+          force.unref();
+          child.on('exit', () => clearTimeout(force));
+        }
         // a grandchild can hold the pipes open, so neither the result nor this process waits for them
         child.stdout?.destroy();
         child.stderr?.destroy();
@@ -123,6 +154,7 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
     }
     child.on('close', (code) => {
       clearTimeout(timer);
+      release();
       const text = (chunks: Buffer[]) => redact(Buffer.concat(chunks).toString('utf8'), secrets);
       resolvePromise({ stdout: text(out), stderr: text(err), code: code ?? 1 });
     });

@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { CliError, CliTimeoutError, redact, resolveTool, runJson, runOk, runProcess, tail, ToolMissingError } from './run';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import { CliError, CliTimeoutError, redact, resolveTool, runJson, runOk, runProcess, tail, ToolMissingError, workspaceRoot } from './run';
 import { fakeRunner } from './fakes';
 
 const SECRET = 'sb_secret_VERYSECRET123';
@@ -110,6 +112,12 @@ describe('resolveTool', () => {
     expect(resolveTool('supabase').prefix[0]).toMatch(/node_modules[/\\]supabase[/\\]dist[/\\]supabase\.js$/);
   });
 
+  it('finds the installed vercel package from the workspace root', () => {
+    const entry = resolveTool('vercel').prefix[0] ?? '';
+    expect(entry).toMatch(/node_modules[/\\]vercel[/\\]dist[/\\]vc\.js$/);
+    expect(existsSync(entry)).toBe(true);
+  });
+
   // a forker has no pnpm on PATH after setup, so the command named is the npm one
   it('a missing package names the install command, as its own kind of error', () => {
     const resolve = () => resolveTool('vercel', mkdtempSync(join(tmpdir(), 'empty-')));
@@ -137,23 +145,56 @@ describe('runProcess', () => {
   });
 });
 
-describe('runProcess with timeoutMs', () => {
-  const HANG = 'setInterval(() => {}, 1000)';
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const gone = async (pid: number) => {
-    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50));
-    return !alive(pid);
-  };
-  const pidFile = () => join(mkdtempSync(join(tmpdir(), 'pid-')), 'pid');
-  const writePid = (file: string, pid: string) => `require('fs').writeFileSync(${JSON.stringify(file)}, String(${pid}));`;
+const HANG = 'setInterval(() => {}, 1000)';
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const gone = async (pid: number) => {
+  for (let i = 0; i < 100 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50));
+  return !alive(pid);
+};
+const pidFile = () => join(mkdtempSync(join(tmpdir(), 'pid-')), 'pid');
+const writePid = (file: string, pid: string) => `require('fs').writeFileSync(${JSON.stringify(file)}, String(${pid}));`;
 
+/** The installed launcher, unchanged, beside a stand-in for its native binary: no Vercel code that reaches the network runs. */
+function fakeLauncher(pidPath: string, before = '') {
+  const installed = dirname(dirname(resolveTool('vercel').prefix[0] ?? ''));
+  const root = mkdtempSync(join(tmpdir(), 'vercel-launcher-'));
+  const copy = join(root, 'node_modules', 'vercel');
+  for (const part of ['package.json', 'dist']) cpSync(join(installed, part), join(copy, part), { recursive: true });
+  const { version } = JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8')) as { version: string };
+  for (const target of [`${process.platform}-${process.arch}`, `${process.platform}-${process.arch}-musl`]) {
+    const native = join(root, 'node_modules', '@vercel', `vc-native-${target}`);
+    mkdirSync(join(native, 'bin'), { recursive: true });
+    writeFileSync(join(native, 'package.json'), JSON.stringify({ version }));
+    writeFileSync(join(native, 'bin', 'vercel'), `#!/usr/bin/env node\n${before} ${writePid(pidPath, 'process.pid')} setTimeout(() => {}, 20_000);\n`, { mode: 0o755 });
+  }
+  return { entry: join(copy, 'dist', 'vc.js'), env: { HOME: root, VERCEL_TELEMETRY_DISABLED: '1', __VERCEL_NATIVE_DOWNLOAD: '0' } };
+}
+
+/** Waits for the child, or kills what is left of it so a failing test leaves nothing behind. */
+const killed = async (pid: number) => {
+  const done = await gone(pid);
+  if (!done) process.kill(pid, 'SIGKILL');
+  return done;
+};
+
+/** A separate Node process that uses runProcess the way the wizard does, so it can be signalled and can end by itself. */
+function driver(script: string) {
+  const source = `import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'run.ts')).href)};\n${script}`;
+  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { cwd: workspaceRoot(), stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string }>((done) => child.on('close', (code, signal) => done({ code, signal, stdout })));
+  return { child, ended };
+}
+
+describe('runProcess with timeoutMs', () => {
   it('kills a child that does not finish, and says it timed out', async () => {
     const file = pidFile();
     const error = await node(`${writePid(file, 'process.pid')} ${HANG}`, { timeoutMs: 1500 }).catch((e: unknown) => e);
@@ -186,8 +227,74 @@ describe('runProcess with timeoutMs', () => {
     expect(await gone(Number(readFileSync(file, 'utf8')))).toBe(true);
   }, 15_000);
 
+  it.skipIf(process.platform === 'win32')('kills the native binary behind the installed vercel launcher, which cannot pass a signal on', async () => {
+    const file = pidFile();
+    const { entry, env } = fakeLauncher(file);
+    await expect(runProcess(process.execPath, [entry], { timeoutMs: 3000, env })).rejects.toThrow(CliTimeoutError);
+    expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 20_000);
+
+  // the launcher dies on SIGTERM at once: the forced kill still has to happen in a process with nothing else to wait for
+  it.skipIf(process.platform === 'win32')('forces out a native binary that ignores SIGTERM, even when the caller then has nothing left to do', async () => {
+    const file = pidFile();
+    const { entry, env } = fakeLauncher(file, "process.on('SIGTERM', () => {});");
+    const { ended } = driver(`await runProcess(process.execPath, [${JSON.stringify(entry)}], { timeoutMs: 3000, env: ${JSON.stringify(env)} }).catch((e) => console.log(e.name, e.message.includes('timed out')));`);
+    expect(await ended).toMatchObject({ code: 0, stdout: 'CliError true\n' });
+    expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 30_000);
+
   it('leaves a child that finishes in time alone', async () => {
     expect(await node('console.log(1)', { timeoutMs: 10_000 })).toMatchObject({ stdout: '1\n', code: 0 });
+  });
+});
+
+// a call with a group of its own does not get the terminal's Ctrl+C: without forwarding, a write could still finish
+describe.skipIf(process.platform === 'win32')('a signal while a timed call runs', () => {
+  const written = (file: string) => vi.waitFor(() => {
+    const pid = Number(readFileSync(file, 'utf8'));
+    expect(pid).toBeGreaterThan(0);
+    return pid;
+  }, { timeout: 10_000, interval: 50 });
+  const call = (file: string) => `runProcess(process.execPath, ['-e', ${JSON.stringify(`${writePid(file, 'process.pid')} setTimeout(() => {}, 20_000)`)}], { timeoutMs: 60_000 })`;
+
+  it.each(['SIGINT', 'SIGTERM'] as const)('%s reaches every running call, and still ends this process', async (signal) => {
+    const files = [pidFile(), pidFile()];
+    const { child, ended } = driver(`await Promise.all([${files.map(call).join(', ')}]);`);
+    const pids = await Promise.all(files.map(written));
+    child.kill(signal);
+    expect(await ended).toMatchObject({ code: null, signal });
+    for (const pid of pids) expect(await killed(pid)).toBe(true);
+  }, 30_000);
+
+  it('leaves the exit to another listener when there is one', async () => {
+    const file = pidFile();
+    const { child, ended } = driver(`process.on('SIGINT', () => {});\nconsole.log('result', (await ${call(file)}).code);`);
+    const pid = await written(file);
+    child.kill('SIGINT');
+    expect(await ended).toMatchObject({ code: 0, stdout: 'result 1\n' });
+    expect(await killed(pid)).toBe(true);
+  }, 30_000);
+
+  it('listens only while a timed call runs, however it ends', async () => {
+    const count = () => (['SIGINT', 'SIGTERM'] as const).map((s) => process.listenerCount(s));
+    const before = count();
+    const during = before.map((n) => n + 1);
+    const after = () => vi.waitFor(() => expect(count()).toEqual(before));
+
+    const finishing = node('setTimeout(() => {}, 100)', { timeoutMs: 10_000 });
+    expect(count()).toEqual(during);
+    await finishing;
+    await after();
+
+    await expect(node('setTimeout(() => {}, 20_000)', { timeoutMs: 200 })).rejects.toThrow(CliTimeoutError);
+    await after();
+
+    await expect(runProcess('/nonexistent/tool', [], { timeoutMs: 1000 })).rejects.toThrow(CliError);
+    await after();
+
+    const untimed = node('0');
+    expect(count()).toEqual(before);
+    await untimed;
   });
 });
 

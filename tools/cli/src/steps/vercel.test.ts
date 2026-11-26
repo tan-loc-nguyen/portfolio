@@ -71,7 +71,7 @@ function account(options: AccountOptions = {}) {
       const [, , , idOrName, sub] = url.pathname.split('/');
       if (!idOrName) return reply({ projects });
       const found = find(idOrName, url.searchParams.get('teamId') ?? team);
-      if (!found) return reply({ error: { code: 'not_found', message: 'Project not found.' } });
+      if (!found) return { stdout: '', stderr: 'Error: Project not found. (404)\n', code: 1 };
       if (sub === 'domains') return reply({ domains: found.domains });
       // domains come from their own path; JSON leaves an undefined value out
       return reply({ ...found, domains: undefined });

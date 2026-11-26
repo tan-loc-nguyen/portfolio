@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createVercel } from './vercel';
+import { CliTimeoutError, type Runner } from './run';
 import { fakeRunner } from './fakes';
 
 const PROJECT = { projectId: 'prj_1', orgId: 'team_9', name: 'site' };
@@ -126,6 +127,8 @@ describe('vercel', () => {
     const run = fakeRunner([{ tool: 'vercel', args: ['login'] }]);
     await createVercel({ run }).login();
     expect(run.calls[0]?.opts?.interactive).toBe(true);
+    // a person is logging in: no time limit
+    expect(run.calls[0]?.opts?.timeoutMs).toBeUndefined();
   });
 
   // a logged-out CLI that waits for a login of its own must not hang the wizard
@@ -133,6 +136,52 @@ describe('vercel', () => {
     const run = fakeRunner([{ tool: 'vercel', args: ['whoami'] }]);
     await createVercel({ run }).loggedIn();
     expect(run.calls[0]?.opts?.timeoutMs).toBe(30_000);
+  });
+
+  // a CLI that starts a login of its own waits with the URL in output nobody sees
+  it('every other call gives up after 90 s', async () => {
+    const raw = { id: 'prj_1', name: 'site', accountId: 'team_9' };
+    const run = fakeRunner([
+      { tool: 'vercel', args: ['project', 'create', 'site'] },
+      get('/v9/projects/site', raw),
+      { tool: 'vercel', args: ['whoami', '--json'], stdout: '{"username":"me","team":null}' },
+      { tool: 'vercel', args: ['env', 'add', 'SITE_URL', '--environment', 'production', '--no-sensitive', '--force', '--yes'] },
+      project([]),
+      { tool: 'vercel', args: ['deploy-hooks', 'create', 'corpus-release', '--git-branch', 'main', '--project', 'prj_1'] },
+      project([hook]),
+      { tool: 'vercel', args: ['domains', 'add', 'example.com', 'site'] },
+      { tool: 'vercel', args: ['git', 'connect', 'https://github.com/me/site', '--yes'] },
+    ]);
+    const vercel = createVercel({ run });
+    await vercel.createProject('site');
+    await vercel.currentScope();
+    await vercel.envAdd(PROJECT, 'SITE_URL', 'https://x.example', { sensitive: false });
+    await vercel.ensureDeployHook(PROJECT, 'corpus-release', 'main');
+    await vercel.domainsAdd(PROJECT, 'example.com');
+    await vercel.gitConnect(PROJECT, 'me/site');
+    run.done();
+    expect(run.calls.map((c) => c.opts?.timeoutMs)).toEqual(run.calls.map(() => 90_000));
+    // the rest of a call's options are kept
+    expect(run.calls[3]?.opts).toMatchObject({ input: 'https://x.example', env: { VERCEL_PROJECT_ID: 'prj_1' } });
+  });
+
+  const hangs: Runner = async () => {
+    throw new CliTimeoutError('vercel timed out after 90 s');
+  };
+
+  it.each([
+    ['a read', (v: ReturnType<typeof createVercel>) => v.findProject('site')],
+    ['a write', (v: ReturnType<typeof createVercel>) => v.domainsAdd(PROJECT, 'example.com')],
+    ['a secret', (v: ReturnType<typeof createVercel>) => v.envAdd(PROJECT, 'SUPABASE_SERVICE_ROLE_KEY', 'sb_secret_SENTINEL', { sensitive: true })],
+  ])('%s that times out says to check the login', async (_what, call) => {
+    const error = await call(createVercel({ run: hangs })).catch((e: unknown) => e as Error);
+    expect(error).toBeInstanceOf(CliTimeoutError);
+    expect((error as Error).message).toBe('vercel timed out after 90 s. Check that the Vercel CLI is logged in: `npx --no -- vercel login`');
+  });
+
+  // the login step already says what to run
+  it('a login check that times out is passed on as it is', async () => {
+    await expect(createVercel({ run: hangs }).loggedIn()).rejects.toThrow(/^vercel timed out after 90 s$/);
   });
 
   // with no repo named, the CLI picks one from the clone's remotes, and a clone can have origin and upstream
@@ -175,7 +224,7 @@ describe('vercel', () => {
     expect(await createVercel({ run }).findProject('site', 'team_9')).toEqual(PROJECT);
   });
 
-  // `vercel api` prints an error reply on stdout and can still exit 0
+  // an error body is never read as a project, whatever the exit code
   it.each([
     ['not_found', 0],
     ['not_found', 1],
@@ -183,6 +232,31 @@ describe('vercel', () => {
   ])('findProject is null for %s (exit %s)', async (code, exit) => {
     const run = fakeRunner([{ ...get('/v9/projects/site', { error: { code, message: 'no' } }), code: exit }]);
     expect(await createVercel({ run }).findProject('site')).toBeNull();
+  });
+
+  // 67.0.0 throws on a 4xx: nothing on stdout, the status on stderr, exit 1
+  const refusal = (stderr: string) => ({ tool: 'vercel' as const, args: ['api', '/v9/projects/site', '--raw'], stderr, code: 1 });
+
+  it.each([
+    'Error: Project not found. (404)\n',
+    'Error: Not authorized (403)\nLearn More: https://err.sh/vercel/example\n',
+    '\u001b[31mError:\u001b[39m Project not found. (404)\r\n',
+  ])('findProject is null for the refusal the CLI prints (%j)', async (stderr) => {
+    expect(await createVercel({ run: fakeRunner([refusal(stderr)]) }).findProject('site')).toBeNull();
+  });
+
+  it.each([
+    'Error: Too many requests (429)\n',
+    'Error: Response Error (500)\n',
+    'Error: The specified token is not valid. Use `vercel login` to generate a new token.\n',
+    'socket hang up while reading (404) bytes\n',
+  ])('findProject throws on another refusal (%j)', async (stderr) => {
+    await expect(createVercel({ run: fakeRunner([refusal(stderr)]) }).findProject('site')).rejects.toThrow(/vercel api failed \(exit 1\)/);
+  });
+
+  it('any other read of a refused request fails with what the CLI said', async () => {
+    const run = fakeRunner([{ ...refusal('Error: Project not found. (404)\n'), args: ['api', '/v9/projects?limit=100', '--raw'] }]);
+    await expect(createVercel({ run }).listProjects()).rejects.toThrow(/Project not found\. \(404\)/);
   });
 
   it('findProject throws on any other failure, so it never reads as "no such project"', async () => {

@@ -1,5 +1,6 @@
 // The Vercel side: the CLI for changes, and `vercel api` (the same login) for reads, whose JSON is the documented REST shape.
-import { CliError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, tail, type Runner } from './run';
+import { toolCommand } from './commands';
+import { CliError, CliTimeoutError, LOGIN_CHECK_TIMEOUT_MS, runCli, runJson, runOk, tail, type Runner } from './run';
 
 export type VercelProject = { projectId: string; orgId: string; name: string };
 export type DeployHook = { id: string; name: string; ref: string; url: string };
@@ -34,6 +35,10 @@ const HOOK_URL = /https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/[^\s"'\\
 // a hook URL is a secret that is only known after the call, so the runner cannot redact it
 const hideHookUrls = (text: string) => text.replace(HOOK_URL, '***');
 
+// a 4xx makes `vercel api` exit 1 with nothing on stdout and `Error: <message> (<status>)` on stderr
+const REFUSAL_STATUS = /Error:.*\((\d{3})\)\s*$/m;
+const REFUSAL_CODES: Record<string, string> = { '403': 'forbidden', '404': 'not_found' };
+
 // one segment of an API path or a CLI argument: nothing that adds to the path or reads as a flag
 const PROJECT_ID_OR_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._-]+$/;
@@ -42,10 +47,26 @@ function assertDomain(domain: string): void {
   if (!/^([a-z0-9-]+\.)+[a-z0-9-]+$/i.test(domain)) throw new Error(`'${domain}' is not a domain name`);
 }
 
-export function createVercel(deps: { run?: Runner } = {}) {
-  const run = deps.run ?? runCli;
+// without a working login the CLI can start one of its own and wait, with the URL in output nobody sees
+const CALL_TIMEOUT_MS = 90_000;
 
-  /** The reply of `vercel api`. It prints an error reply on stdout and can exit 0, so the body is checked too. */
+/** Every call gets a time limit, except an interactive one and one that brings its own. */
+function timed(base: Runner): Runner {
+  return async (tool, args, opts = {}) => {
+    if (opts.interactive || opts.timeoutMs !== undefined) return base(tool, args, opts);
+    try {
+      return await base(tool, args, { ...opts, timeoutMs: CALL_TIMEOUT_MS });
+    } catch (error) {
+      if (!(error instanceof CliTimeoutError)) throw error;
+      throw new CliTimeoutError(`${error.message}. Check that the Vercel CLI is logged in: \`${toolCommand('vercel', 'login')}\``);
+    }
+  };
+}
+
+export function createVercel(deps: { run?: Runner } = {}) {
+  const run = timed(deps.run ?? runCli);
+
+  /** The reply of `vercel api`, or why it was refused. An error body on stdout is never read as data. */
   async function call(path: string): Promise<{ body: unknown; error: ApiError | undefined }> {
     const result = await run('vercel', ['api', path, '--raw']);
     let body: unknown;
@@ -56,8 +77,13 @@ export function createVercel(deps: { run?: Runner } = {}) {
     }
     const error = (body as { error?: ApiError } | null | undefined)?.error;
     if (error) return { body, error };
-    // stdout is never quoted: a project's reply holds its hook URLs
-    if (result.code !== 0) throw new CliError(`vercel api failed (exit ${result.code}): ${tail(hideHookUrls(result.stderr.trim()))}`);
+    if (result.code !== 0) {
+      const code = REFUSAL_CODES[REFUSAL_STATUS.exec(result.stderr)?.[1] ?? ''];
+      // stdout is never quoted: a project's reply holds its hook URLs
+      const said = tail(hideHookUrls(result.stderr.trim()));
+      if (code) return { body, error: { code, message: said } };
+      throw new CliError(`vercel api failed (exit ${result.code}): ${said}`);
+    }
     if (typeof body !== 'object' || body === null) throw new CliError('vercel api did not return JSON');
     return { body, error: undefined };
   }
