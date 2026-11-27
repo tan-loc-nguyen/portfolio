@@ -14,20 +14,24 @@ paths = [
 ]
 
 # Fake values that tests use on purpose, flagged in the history. Each entry allows only that exact string, only in that file.
+# targetRules is needed: without it, `gitleaks dir` skips the listed files entirely.
 [[allowlists]]
 description = "fake marker string of the eval error tests"
 condition = "AND"
+targetRules = ["generic-api-key"]
 paths = ['''^evals/src/entry\.test\.ts$''', '''^tools/corpus/src/evalGuard\.test\.ts$''']
 regexes = ['''^CORPUS-AND-QUESTION-8842$''']
 
 [[allowlists]]
 description = "fake one-letter keys of the env sync tests"
 condition = "AND"
+targetRules = ["generic-api-key"]
 paths = ['''^tools/env/src/sync\.test\.ts$''']
 regexes = ['''^ANTHROPIC_API_KEY=sk-A$''']
 
 [[allowlists]]
 description = "fake service key of the runner redaction tests"
 condition = "AND"
+targetRules = ["generic-api-key"]
 paths = ['''^tools/platform/src/run\.test\.ts$''']
 regexes = ['''^sb_secret_VERYSECRET123$''']

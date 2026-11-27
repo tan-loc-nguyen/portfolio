@@ -8,7 +8,7 @@ import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { readState, writeState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName, assertSiteOrigin, siteOriginWrites, writeInOrder, type Write } from '../origin';
 import { confirmed, IncompleteError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
-import { waitForPush } from '../untested';
+import { printWarnings, waitForPush } from '../untested';
 
 const ENVIRONMENT = 'production';
 export const GITHUB_SECRETS = [
@@ -363,7 +363,13 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   ctx.log('Your production settings are written. Vercel uses its new values from the next deployment.');
   // only now is a changed model.yaml safe to push: the function has its provider's key
   const main = await waitForPush(ctx, () => compareWithMain(ctx.git, repo));
-  if (main.stop !== null && !ctx.interactive) ctx.log(main.stop);
+  if (main.stop !== null) {
+    if (!ctx.interactive) ctx.log(main.stop);
+  } else if (main.warnings.length > 0) {
+    // with none, the printer would give its all-clear, which is about more than main
+    printWarnings(ctx, main.warnings);
+    if (main.unchecked !== undefined) ctx.log(main.unchecked);
+  }
 }
 
 /** The names a finished run set that a platform no longer lists. */

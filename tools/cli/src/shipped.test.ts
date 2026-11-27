@@ -264,6 +264,37 @@ describe('the first run, choosing openai', () => {
     expect(run.fake.writes).not.toContain('dispatch deploy.yml');
   });
 
+  const COMMANDS = ['git add content/assistant/model.yaml', 'git commit -m "chore: choose the chat model"', 'git push origin HEAD:main'];
+  const ENV = { SUPABASE_ACCESS_TOKEN: SENT.access, VERCEL_TOKEN: SENT.vercel, SUPABASE_DB_PASSWORD: SENT.password, OPENAI_API_KEY: SENT.provider };
+
+  async function secretsEnd(interactive: boolean, change: (repo: Sandbox) => Promise<unknown> | void) {
+    const run = await chosen(interactive ? [...PASTES] : []);
+    await change(run.repo);
+    const snapshot = await run.repo.snapshot();
+    await secretsStep.run(interactive ? run.result.ctx : { ...run.result.ctx, interactive: false, env: ENV }, interactive ? {} : { yes: true });
+    // nothing was committed or pushed for the user
+    expect(await run.repo.snapshot()).toBe(snapshot);
+    expect(run.result.asked.filter((a) => PUSHED.test(a.message))).toEqual([]);
+    const output = run.result.output();
+    return output.slice(output.indexOf('Your production settings are written'));
+  }
+
+  it.each([['at a terminal', true], ['with --yes', false]])('%s, a main that cannot be compared is a warning, with what to run before deploying', async (_how, interactive) => {
+    const after = await secretsEnd(interactive, (repo) => rmSync(repo.bare, { recursive: true, force: true }));
+    expect(after).toMatch(/warning: .*could not be compared/);
+    expect(after).toMatch(/before you deploy/i);
+    for (const command of COMMANDS) expect(after).toContain(`  ${command}`);
+  });
+
+  it.each([['at a terminal', true], ['with --yes', false]])('%s, a main that differs only elsewhere is a warning, with no commands', async (_how, interactive) => {
+    const after = await secretsEnd(interactive, async (repo) => {
+      await repo.push();
+      repo.write({ [PROMPT]: 'another\n' });
+    });
+    expect(after).toMatch(/warning: .*system-prompt\.md/);
+    for (const command of COMMANDS) expect(after).not.toContain(command);
+  });
+
   it('without a terminal the secrets step prints the commands and asks nothing', async () => {
     const run = await chosen([]);
     const ctx = { ...run.result.ctx, interactive: false, env: { SUPABASE_ACCESS_TOKEN: SENT.access, VERCEL_TOKEN: SENT.vercel, SUPABASE_DB_PASSWORD: SENT.password, OPENAI_API_KEY: SENT.provider } };

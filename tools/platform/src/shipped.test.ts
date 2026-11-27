@@ -118,7 +118,7 @@ describe('what main deploys, compared with this clone', () => {
 
   it('a git that cannot run at all is the same', async () => {
     const found = await check(async () => Promise.reject(new Error('could not run git')));
-    expect(found).toEqual({ stop: null, warnings: [expect.stringMatching(/could not be compared/)] });
+    expect(found).toEqual({ stop: null, warnings: [expect.stringMatching(/could not be compared/)], unchecked: expect.stringContaining('git push origin HEAD:main') });
   });
 
   it('without a repo on record, or with an origin that is another repo, it cannot compare, and shows no address', async () => {
@@ -129,6 +129,27 @@ describe('what main deploys, compared with this clone', () => {
     const found = await check(other);
     expect(found.warnings.join('\n')).toMatch(/could not be compared.*origin is not me\/site/);
     expect(JSON.stringify(found)).not.toContain('SENTINEL');
+  });
+
+  it.each([
+    ['offline', async (repo: Awaited<ReturnType<typeof sandbox>>): Promise<Git> => (rmSync(repo.bare, { recursive: true, force: true }), repo.git)],
+    [
+      'origin is another repo',
+      async (repo: Awaited<ReturnType<typeof sandbox>>): Promise<Git> => async (args, opts) =>
+        args.join(' ') === 'remote get-url origin' ? { stdout: 'https://github.com/other/repo.git\n', stderr: '', code: 0 } : repo.git(args, opts),
+    ],
+    ['git cannot run', async (): Promise<Git> => async () => Promise.reject(new Error('could not run git'))],
+  ])('%s: the commands come after a check that origin is the saved repo', async (_what, broken) => {
+    const lines = (await check(await broken(await sandbox()))).unchecked?.split('\n') ?? [];
+    const line =
+      'First check `git remote -v`: both `origin` lines (fetch and push) must be me/site. If not, do not push until you have fixed that (`git remote set-url origin https://github.com/me/site.git`, or `git remote add origin https://github.com/me/site.git` if there is none; also remove any other push URL).';
+    expect(lines).toContain(line);
+    for (const command of COMMANDS) expect(lines.indexOf(line)).toBeLessThan(lines.indexOf(`  ${command}`));
+  });
+
+  it('with no repo on record there is nothing to check origin against, so no push is suggested', async () => {
+    const repo = await sandbox();
+    expect((await compareWithMain(repo.git, undefined)).unchecked).toBeUndefined();
   });
 
   it('commits and pushes nothing, whatever it finds', async () => {

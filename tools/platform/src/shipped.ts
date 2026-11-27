@@ -10,9 +10,19 @@ export type MainCheck = {
   stop: string | null;
   /** Empty only when main is known to hold what this clone has. */
   warnings: string[];
+  /** Set when the comparison with a saved repo could not be made: what to type before a deploy. */
+  unchecked?: string;
 };
 
 const MODEL = 'content/assistant/model.yaml';
+const COMMIT = [`git add ${MODEL}`, 'git commit -m "chore: choose the chat model"'];
+const PUSH = 'git push origin HEAD:main';
+const byYourself = (commands: string[]) => ['Run this yourself (nothing here commits, pulls or pushes for you):', ...commands.map((command) => `  ${command}`)];
+const beforeDeploy = (repo: string) => [
+  `Before you deploy, commit and push ${MODEL}, so that GitHub's main has your file (if it is already committed, only the push is needed).`,
+  `First check \`git remote -v\`: both \`origin\` lines (fetch and push) must be ${repo}. If not, do not push until you have fixed that (\`git remote set-url origin https://github.com/${repo}.git\`, or \`git remote add origin https://github.com/${repo}.git\` if there is none; also remove any other push URL).`,
+  ...byYourself([...COMMIT, PUSH]),
+].join('\n');
 
 // what shapes the live chat and its evals: content, the chat core, content:build, the function, the database and the deploy itself
 const SHIPPED = [
@@ -91,15 +101,14 @@ async function howToShip(git: Git, commit: string): Promise<string> {
   // behind main with no commit or change of its own: there is nothing to push
   const onlyBehind = !pushable && !uncommitted && (await holds('HEAD', commit));
   const commands = [
-    ...(uncommitted ? [`git add ${MODEL}`, 'git commit -m "chore: choose the chat model"'] : []),
+    ...(uncommitted ? COMMIT : []),
     ...(pushable ? [] : ['git pull --no-rebase origin main']),
-    ...(onlyBehind ? [] : ['git push origin HEAD:main']),
+    ...(onlyBehind ? [] : [PUSH]),
   ];
   return [
     `${MODEL} here is not the one on GitHub's main, which is what Deploy ships: it would deploy main's chat provider and model, while the secrets and evals follow this clone's.`,
     ...(pushable ? [] : ["GitHub's main has commits this clone does not have, so they come first (if model.yaml conflicts, keep the one you want)."]),
-    'Run this yourself (nothing here commits, pulls or pushes for you):',
-    ...commands.map((command) => `  ${command}`),
+    ...byYourself(commands),
     ...(onlyBehind
       ? []
       : [`Once the production secrets are set, that push also deploys by itself after CI passes, so the chat function must have the key of the provider in that file first: \`${portfolioCommand('secrets')}\`.`]),
@@ -109,7 +118,7 @@ async function howToShip(git: Git, commit: string): Promise<string> {
 const named = (files: string[]) => `${files.slice(0, NAMED).join(', ')}${files.length > NAMED ? ` and ${files.length - NAMED} more` : ''}`;
 
 export async function compareWithMain(git: Git, repo: string | undefined): Promise<MainCheck> {
-  const unknown = (why: string): MainCheck => ({ stop: null, warnings: [`what GitHub's main would deploy could not be compared with this clone (${why})`] });
+  const unknown = (why: string): MainCheck => ({ stop: null, warnings: [`what GitHub's main would deploy could not be compared with this clone (${why})`], ...(repo !== undefined && { unchecked: beforeDeploy(repo) }) });
   if (repo === undefined) return unknown(`no GitHub repo is on record: ${portfolioCommand('github')}`);
   try {
     const commit = await mainCommit(git, repo);
