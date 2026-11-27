@@ -1,11 +1,11 @@
 // TEST ONLY (Task 6.4): starts everything the chat integration suite and `pnpm record:sse` need, and always tears it down.
 //
-//   local Supabase (Docker) -> db reset -> fixture corpus seeded + activated -> fake Anthropic on a free port ->
+//   local Supabase (Docker) -> db reset -> fixture corpus seeded + activated -> Claude test model config -> fake Anthropic ->
 //   temp env file (os.tmpdir, mode 0600, outside the repo) -> `supabase functions serve chat --env-file <it>` ->
 //   two bridge containers (bridge.ts) -> ready.
 //
-// Plain Node, no workspace imports (runs under Vitest and under `node --import tsx`). Secrets (the local service key, the
-// random salt, the fake API key) live in memory and in the 0600 temp file only: never printed, never in an error message.
+// Plain Node, other packages only by relative path (runs under Vitest and under `node --import tsx`). Secrets (the local
+// service key, the random salt, the fake API key) live in memory and in the 0600 temp file only: never printed or quoted.
 // Every child process gets a scrubbed environment (proc.ts) and a timeout. Resources are recorded in a `Rig` the moment they
 // exist, so `stopActiveHarness()` (afterAll), SIGINT/SIGTERM and a failed start all clean up exactly what is there.
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { dockerNames, functionBridgeArgs, hostRoute, modelBridgeArgs, publishedUrl } from './bridge.ts';
 import { startFakeAnthropic } from './fakeAnthropic.ts';
 import type { FakeAnthropic } from './fakeAnthropic.ts';
+import { useClaudeModel } from './fixtureModel.ts';
 import { killGroup as killGroupNow, killInFlight, runCommand, scrubbedEnv } from './proc.ts';
 import { assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
 import { createTeardown, installSignalCleanup } from './teardown.ts';
@@ -183,6 +184,8 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     if (rig.bridges !== undefined) spawnSync('docker', ['rm', '--force', ...rig.bridges], { stdio: 'ignore', timeout: 10_000 });
     if (rig.serve?.pid !== undefined) killGroupNow(rig.serve as ChildProcess, 'SIGKILL');
     if (rig.envDir !== undefined) rmSync(rig.envDir, { recursive: true, force: true });
+    // last: if it threw, the temp env file is gone already
+    rig.restoreModel?.();
   };
   process.once('exit', onExit);
   const stop = async (): Promise<void> => {
@@ -220,7 +223,9 @@ export async function startHarness(options: StartOptions = {}): Promise<Harness>
     const { versionId } = await seedFixtureCorpus({ apiUrl, serviceKey, repoRoot: REPO_ROOT, corpusDir: 'data/example/corpus' });
     live();
 
-    // 3. Fake Anthropic + the function's env file (os.tmpdir, 0600, never inside the repo).
+    // 3. The function's model config, then the fake Anthropic and the env file (os.tmpdir, 0600, never inside the repo).
+    // nothing below runs a script with a content:build pre-hook, which would put the clone's own config back
+    rig.restoreModel = useClaudeModel(REPO_ROOT);
     const route = hostRoute(process.platform, await docker(['network', 'inspect', '--format', '{{(index .IPAM.Config 0).Gateway}}', names.network]));
     const fake = await startFakeAnthropic({ host: route.bind });
     rig.fake = fake;

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { IncompleteError, MissingFlagError, UsageError } from '../step';
 import { liveCorpus, onPlatforms, outputAtQuestion, SAVED, type OnOptions } from '../testLive';
 import { REF } from '../testPlatforms';
-import { removeTempRoots, tempRoot } from '../testkit';
+import { MODEL_YAML, removeTempRoots, tempRoot } from '../testkit';
 import { releaseStep, rollbackAction } from './release';
 
 afterEach(removeTempRoots);
@@ -21,6 +21,7 @@ const PUBLISH = /Publish data\/personal\/corpus to/;
 function clone(): string {
   const root = tempRoot();
   cpSync(join(workspaceRoot(), 'content'), join(root, 'content'), { recursive: true });
+  writeFileSync(join(root, 'content/assistant/model.yaml'), MODEL_YAML);
   cpSync(join(workspaceRoot(), 'data/example'), join(root, 'data/personal'), { recursive: true });
   const profile = join(root, 'data/personal/corpus/profile.md');
   // an example.com address is the fictional person, which never reaches a hosted database

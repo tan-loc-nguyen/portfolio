@@ -1,9 +1,12 @@
 // Whether the local stack a write would reach is this clone's own. Docker, lsof and the API are fakes here.
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { assertOnlyDockerListens, listeners, LocalIdentityError, proveOwnDatabase, stackConfig } from './localStack';
 import { workspaceRoot, type CliResult } from './run';
 
+const FIXTURE_ROOT = join(import.meta.dirname, '__fixtures__');
 const config = { projectId: 'portfolio', api: 55321, db: 55322, ports: [55321, 55322] };
 const KEY = 'sb_secret_SENTINELlocal';
 const API = 'http://127.0.0.1:55321';
@@ -11,9 +14,20 @@ const ok = (stdout = ''): CliResult => ({ stdout, stderr: '', code: 0 });
 
 describe('stackConfig', () => {
   it('reads the ports and project id of supabase/config.toml', () => {
-    const read = stackConfig(workspaceRoot());
+    const read = stackConfig(FIXTURE_ROOT);
     expect(read).toMatchObject({ projectId: 'portfolio', api: 55321, db: 55322 });
-    expect(read.ports).toEqual(expect.arrayContaining([55321, 55322, 55320, 55328]));
+    // every uncommented port line, and no other
+    expect(read.ports).toEqual([55321, 55322, 55320, 55329, 55323, 55324, 55328, 55327]);
+  });
+
+  // a fork may change both, so this holds it to what the file says rather than to the shipped values
+  it("reads this clone's own supabase/config.toml, whatever it picked", () => {
+    const toml = readFileSync(join(workspaceRoot(), 'supabase/config.toml'), 'utf8');
+    const portIn = (table: string) => Number(new RegExp(`^port *= *(\\d+)`, 'm').exec(toml.split(/^\[/m).find((part) => part.startsWith(`${table}]`)) ?? '')?.[1]);
+    const read = stackConfig(workspaceRoot());
+    expect(read).toMatchObject({ projectId: /^project_id *= *"(.+)"/m.exec(toml)?.[1], api: portIn('api'), db: portIn('db') });
+    expect(read.ports).toEqual(expect.arrayContaining([read.api, read.db]));
+    expect(read.ports.length).toBeGreaterThanOrEqual(8);
   });
 });
 

@@ -66,6 +66,13 @@ describe('ci.yml', () => {
     expect(jobs['windows']?.env).toEqual(jobs['checks']?.env);
   });
 
+  // without this job a test that reads the committed model.yaml or config.toml would only turn a fork's CI red
+  it("runs the suite as a fork with another provider, model and local project would", () => {
+    expect(commands(jobs['forker'])).toEqual(['node --import tsx tools/cli/src/forkerConfig.ts', 'pnpm test']);
+    expect(jobs['forker']?.steps.map((s) => s.uses)).toContain('./.github/actions/setup');
+    expect(jobs['forker']?.env).toEqual(jobs['checks']?.env);
+  });
+
   it('checks the database on Linux, where the runner has Docker', () => {
     expect(jobs['database']?.['runs-on']).toBe('ubuntu-latest');
     expect(commands(jobs['database'])).toEqual(['pnpm db:start', 'pnpm db:reset', 'pnpm db:test', 'pnpm test:integration']);

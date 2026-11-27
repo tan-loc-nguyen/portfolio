@@ -1,0 +1,25 @@
+# Test fixture: the keys of supabase/config.toml that the port checks read. A fork's own file never decides a test.
+project_id = "portfolio"
+
+[api]
+port = 55321
+
+[db]
+port = 55322
+shadow_port = 55320
+
+[db.pooler]
+port = 55329
+
+[studio]
+port = 55323
+
+[local_smtp]
+port = 55324
+# smtp_port = 54325
+
+[edge_runtime]
+inspector_port = 55328
+
+[analytics]
+port = 55327

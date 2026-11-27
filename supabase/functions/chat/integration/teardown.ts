@@ -11,6 +11,8 @@ export type Rig = {
   serve?: { pid?: number | undefined };
   fake?: { close(): Promise<void> };
   envDir?: string;
+  /** Puts the clone's own generated model config back; set once the test one is written. */
+  restoreModel?: () => void;
   /** Names of the bridge containers, set BEFORE each is started. */
   bridges?: string[];
 };
@@ -39,6 +41,8 @@ export function createTeardown(rig: Rig, ops: TeardownOps): () => Promise<void> 
       await attempt(() => ops.killInFlight());
       if (rig.bridges !== undefined) await attempt(() => ops.removeContainers(rig.bridges as string[]));
       if (rig.serve !== undefined) await attempt(() => ops.killServe(rig.serve as NonNullable<Rig['serve']>));
+      // after the function, which watches the files it was built from
+      if (rig.restoreModel !== undefined) await attempt(() => (rig.restoreModel as () => void)());
       if (rig.fake !== undefined) await attempt(() => (rig.fake as NonNullable<Rig['fake']>).close());
       if (rig.envDir !== undefined) await attempt(() => ops.removeDir(rig.envDir as string));
       if (rig.startedStack) await attempt(() => ops.stopStack());

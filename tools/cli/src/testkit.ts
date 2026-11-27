@@ -13,6 +13,7 @@ import type { Context, Prompts } from './step';
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, '__fixtures__', name), 'utf8');
 export const FIXTURE_LIST = (JSON.parse(fixture('openrouter-models.json')) as { data: OpenRouterModel[] }).data;
 export const MODEL_YAML = fixture('model.yaml');
+export const SUPABASE_TOML = readFileSync(join(import.meta.dirname, '../../platform/src/__fixtures__/supabase/config.toml'), 'utf8');
 
 /** Answers every request from `reply` (a value becomes a JSON reply); `calls` records what was sent. */
 export function fakeFetch(reply: (url: string) => unknown) {

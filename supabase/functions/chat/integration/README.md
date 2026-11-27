@@ -43,8 +43,13 @@ the `project_id` of `supabase/config.toml`):
 docker rm -f chat-it-model-portfolio chat-it-function-portfolio
 ```
 
-The suite fakes Anthropic only and gives the function only a fake Anthropic key, so it expects `chat.provider: anthropic` in
-`content/assistant/model.yaml`.
+## The model config
+
+The suite fakes Anthropic only, so it does not use your `content/assistant/model.yaml`. Before serving, it rebuilds the
+git-ignored generated modules with a Claude test config (`fixtureModel.ts`, the same one the unit tests see), and the teardown
+builds them from your own files again. No production code changes, and the `ANTHROPIC_BASE_URL` rules are the same. If a run
+is killed hard, run `pnpm content:build` before anything that reads the generated files by itself (a hand-run `functions serve`
+or `functions deploy`).
 
 Docker Desktop forwards `host.docker.internal` to the host's loopback. Linux does not, so there the fake binds to the stack
 network's gateway address (the host, as containers see it). Docker Desktop inside WSL is not covered.

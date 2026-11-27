@@ -95,8 +95,6 @@ Change it with the `provider` step (menu: Settings, or `npm run portfolio -- pro
 
 With `openrouter`, every request sends `provider.data_collection: deny` and `provider.max_price` (your input and output prices from `model.yaml`). OpenRouter then uses no dearer upstream, so **a price that is too low, or no upstream that meets the data rule, stops the chat**.
 
-**Known gap:** some tests still expect the shipped provider and model. After a change, `pnpm test` can fail, so CI on `main` goes red until those tests are updated. With `openai` or `openrouter` the integration suite fails too, because it only fakes Anthropic. A red CI never starts the Deploy workflow; a deploy started by hand does not wait for CI. A corpus release or rollback still rebuilds the site from `main` through the deploy hook even if CI is red (you only get a warning).
-
 ## Environment variables
 
 `.env.example` (committed) is a flat list of the names: live `NAME=` lines are required, `# NAME=` lines optional, blank is fine. **`.env.local` is for local work only.** Copy `.env.example` to the root `.env.local` (git-ignored). Quote values containing `#`, `$` or spaces. Never commit real values.
@@ -136,7 +134,7 @@ npm run env:check                      # template vs code; old and browser-expos
 
 | Workflow | When | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), JS budget, a Windows job (`pnpm test`), and a `database` job (pgTAP and the chat function integration suite on a local Supabase stack) | none |
+| `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), JS budget, a Windows job (`pnpm test`), a `forker` job (`pnpm test` again with a stand-in provider, models, `project_id` and ports, so no test depends on the shipped ones), and a `database` job (pgTAP and the chat function integration suite on a local Supabase stack) | none |
 | `secret-scan.yml` | PR, push to `main`, Mondays, manual | gitleaks over the full history (`.gitleaks.toml` allows the synthetic fixtures of a few test files) | none |
 | `deploy.yml` | after a green CI of the commit that is still the tip of `main`; manual | database migrations, the chat function, then (if a corpus is active) the site build and deploy with the Vercel CLI, then smoke tests | `production` environment |
 | `cron.yml` | daily, manual | database maintenance: purges old chats, settles stale reservations, fails if no corpus is active or the project cannot be reached (the daily traffic also helps keep a Free-plan project awake) | `production` environment |
@@ -153,7 +151,7 @@ Known gap: some pixel-exact e2e layout checks are skipped on CI (Linux draws 15 
 
 ## Local database (Supabase in Docker)
 
-Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs in Docker (Docker Desktop on macOS and Windows); the first start pulls the images. It uses this project's own ports (`supabase/config.toml`: API 55321, database 55322). Keep them off the CLI's default `5432x` ports: another local stack there can answer instead, and database commands then reach its database.
+Migrations are in `supabase/migrations/`, pgTAP tests in `supabase/tests/`. The local stack runs in Docker (Docker Desktop on macOS and Windows); the first start pulls the images. It uses this project's own ports (`supabase/config.toml`; as shipped, API 55321 and database 55322). Keep them off the CLI's default `5432x` ports: another local stack there can answer instead, and database commands then reach its database.
 
 **Check what listens first.** `db:start`, `db:reset`, `db:test`, `test:integration` and `record:sse` do not check whose database answers. Before you run them, look at what uses the ports (`lsof -nP -iTCP -sTCP:LISTEN` on macOS and Linux, `netstat -ano` on Windows, and `docker ps`): on 55321 and 55322 there should be nothing, or this project's containers. The chat preview and `db:seed-local` check this themselves (without `lsof` checks on Windows).
 
@@ -168,7 +166,7 @@ npx --no -- supabase status   # local URLs and keys (local only, never commit th
 
 Docker publishes these ports on all network interfaces, and the stack has a default password and well-known keys, so run `npm run db:stop` when you are done, above all on a network you do not trust.
 
-- **Two clones or forks that keep `project_id = "portfolio"` count as one project** for the local preview and share its containers. To run two at once, change `project_id` and the ports in `supabase/config.toml` of one of them. Do not commit that change: some tests expect the committed values.
+- **Two clones or forks that keep `project_id = "portfolio"` count as one project** for the local preview and share its containers. To run two at once, change `project_id` and the ports in `supabase/config.toml` of one of them (keep every port off `5432x`; a test checks that).
 - **Docker runtimes that forward ports over SSH** (for example Colima) are refused by the preview's port check, which accepts only Docker's own listeners.
 - `pnpm db:test:concurrency` (parallel spend reservations against a running stack) is a bash script for contributors: macOS, Linux or WSL.
 
@@ -219,6 +217,8 @@ pnpm record:sse         # re-records apps/web/e2e/fixtures/*.sse from the real f
 ```
 
 `pnpm test:integration` and `pnpm record:sse` need Docker and **erase the local database** (read "Check what listens first" above). They need no secrets and make no model calls.
+
+Tests do not depend on your choice of provider, model, `project_id` or ports. In Vitest, the generated model config is replaced by a Claude fixture (`packages/shared/vitest.fixture-model.ts`), and temp clones get fixture files; a test about your configuration reads your file itself.
 
 ## Web app (`apps/web`)
 

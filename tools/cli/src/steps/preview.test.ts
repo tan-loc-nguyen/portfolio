@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stackConfig } from '../localStack';
 import type { ProcessSpec, Running } from '../processes';
 import { IncompleteError, MissingFlagError } from '../step';
-import { failed, fakeContext, ok, removeTempRoots, tempRoot, type FakeOptions } from '../testkit';
+import { failed, fakeContext, MODEL_YAML, ok, removeTempRoots, SUPABASE_TOML, tempRoot, type FakeOptions } from '../testkit';
 import { previewAction, STOP_GRACE_MS } from './preview';
 
 afterEach(() => {
@@ -19,7 +19,7 @@ const LOCAL = { API_URL: 'http://127.0.0.1:55321', SERVICE_ROLE_KEY: 'sb_secret_
 const ENV_LOCAL = 'ANTHROPIC_API_KEY=sk-ant-SENTINELdev\nIP_HASH_SALT=SENTINELsalt-0123456789\nALLOWED_ORIGINS=http://localhost:5173\nSUPABASE_URL=http://127.0.0.1:54321\n';
 const OWN = ['supabase_kong_portfolio\t0.0.0.0:55321->8000/tcp, [::]:55321->8000/tcp', 'supabase_db_portfolio\t0.0.0.0:55322->5432/tcp'];
 
-/** A clone with what the previews read: the real configs, a dev .env.local and the two launchers. */
+/** A clone with what the previews read: fixture configs, package.json, a dev .env.local and the two launchers. */
 function clone(envLocal: string | null = ENV_LOCAL): string {
   const root = tempRoot();
   const copy = (path: string) => {
@@ -27,8 +27,10 @@ function clone(envLocal: string | null = ENV_LOCAL): string {
     copyFileSync(join(REPO, path), join(root, path));
   };
   copy('package.json');
-  copy('supabase/config.toml');
-  copy('content/assistant/model.yaml');
+  for (const [path, text] of [['supabase/config.toml', SUPABASE_TOML], ['content/assistant/model.yaml', MODEL_YAML]] as const) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
   cpSync(join(REPO, 'data/example/corpus'), join(root, 'data/personal/corpus'), { recursive: true });
   for (const [dir, name] of [['node_modules/supabase', 'supabase'], ['apps/web/node_modules/@react-router/dev', 'react-router']] as const) {
     mkdirSync(join(root, dir), { recursive: true });
@@ -404,7 +406,7 @@ describe('chat preview: what it does', () => {
     expect(error?.message).toContain('column eval_mode does not exist');
     expect(error?.message).toMatch(/never resets.*npm run db:reset.*erases/is);
     // the reset goes through the database port, which the proof of the API does not speak for
-    expect(error?.message).toContain(`first check who listens on port ${stackConfig(REPO).db}`);
+    expect(error?.message).toContain(`first check who listens on port ${stackConfig(result.ctx.root).db}`);
     expect(result.specs).toEqual([]);
   });
 

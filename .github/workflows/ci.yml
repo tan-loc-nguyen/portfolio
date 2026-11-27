@@ -46,6 +46,19 @@ jobs:
         shell: cmd
       - run: pnpm test
 
+  forker: # a fork picks its own provider, models, project_id and ports and must stay green: no test may depend on the shipped ones
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: https://placeholder.supabase.co # as in `checks`; never contacted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node --import tsx tools/cli/src/forkerConfig.ts # overwrites model.yaml and config.toml in this throwaway checkout
+      - run: pnpm test
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

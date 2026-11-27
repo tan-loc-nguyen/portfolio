@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { FIXTURE_MODEL_ALIAS } from '../../packages/shared/vitest.fixture-model.ts';
 
 // The Edge Function is Deno code that imports bare specifiers from supabase/functions/chat/deno.json. Mirror that import
 // map here so the same files run under Vitest (Node) without changes. The npm packages are resolved from this package's
@@ -13,12 +14,13 @@ export default defineConfig({
   // Keep Vite's cache in this package: no node_modules folder inside supabase/functions/chat.
   cacheDir: fileURLToPath(new URL('./node_modules/.vite', import.meta.url)),
   resolve: {
-    alias: {
-      '@portfolio/shared/chat': chatEntry,
-      '@ai-sdk/anthropic': require.resolve('@ai-sdk/anthropic'),
-      '@ai-sdk/openai': require.resolve('@ai-sdk/openai'),
-      '@supabase/supabase-js': require.resolve('@supabase/supabase-js'),
-    },
+    alias: [
+      FIXTURE_MODEL_ALIAS,
+      { find: '@portfolio/shared/chat', replacement: chatEntry },
+      { find: '@ai-sdk/anthropic', replacement: require.resolve('@ai-sdk/anthropic') },
+      { find: '@ai-sdk/openai', replacement: require.resolve('@ai-sdk/openai') },
+      { find: '@supabase/supabase-js', replacement: require.resolve('@supabase/supabase-js') },
+    ],
   },
   test: {
     environment: 'node',

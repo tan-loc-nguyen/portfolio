@@ -1,7 +1,9 @@
 // The Claude adapter against the ChatProvider contract; what it makes of each event is also covered by stream.test.ts.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import type { CorpusDoc } from '../../corpus/schema';
-import { MODEL_CONFIG } from '../../generated/model';
+import type { ModelConfig } from '../../model';
 import { CHAT_CONFIG } from '../config';
 import type { ChatConfig } from '../config';
 import { buildMessagesRequest, handoffTool, systemPrompt } from '../prompt';
@@ -240,7 +242,9 @@ describe('the wire request', () => {
     expect(Object.keys(sent.body).sort()).toEqual(['max_tokens', 'messages', 'model', 'stream', 'system', 'tools']);
   });
 
-  const anthropicModels = [MODEL_CONFIG.chat, MODEL_CONFIG.judge].filter((m) => m.provider === 'anthropic').map((m) => m.model);
+  // about the configuration, so read from the file itself: tests otherwise see the Claude fixture
+  const configured = parse(readFileSync(new URL('../../../../../content/assistant/model.yaml', import.meta.url), 'utf8')) as ModelConfig;
+  const anthropicModels = [configured.chat, configured.judge].filter((m) => m.provider === 'anthropic').map((m) => m.model);
 
   it.each([...new Set([...anthropicModels, 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-future-9'])])(
     'the SDK changes nothing silently for %s: no warning, same max_tokens and effort',

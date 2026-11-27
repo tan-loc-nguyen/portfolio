@@ -1,11 +1,10 @@
 // The eval key setting, on a throwaway clone: it writes only <PROVIDER>_EVAL_API_KEY into that clone's .env.local.
-import { cpSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { workspaceRoot } from '@portfolio/platform-tools/run';
 import { parseEnv } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IncompleteError, MissingFlagError, UsageError } from '../step';
-import { failed, fakeContext, fakeGit, removeTempRoots, tempRoot, type FakeOptions } from '../testkit';
+import { failed, fakeContext, fakeGit, MODEL_YAML, removeTempRoots, tempRoot, type FakeOptions } from '../testkit';
 import { evalKeyAction } from './evalKey';
 
 afterEach(removeTempRoots);
@@ -17,7 +16,7 @@ function context(options: FakeOptions & { file?: string | null } = {}) {
   const { file = null, ...rest } = options;
   const root = tempRoot();
   mkdirSync(join(root, 'content/assistant'), { recursive: true });
-  cpSync(join(workspaceRoot(), 'content/assistant/model.yaml'), join(root, 'content/assistant/model.yaml'));
+  writeFileSync(join(root, 'content/assistant/model.yaml'), MODEL_YAML);
   if (file !== null) writeFileSync(join(root, '.env.local'), file);
   return fakeContext({ root, ...rest });
 }

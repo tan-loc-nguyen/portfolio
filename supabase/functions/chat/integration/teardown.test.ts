@@ -62,6 +62,15 @@ describe('createTeardown', () => {
     expect(own.calls).toEqual(['killInFlight', 'removeContainers a,b', 'killServe', 'fake.close', 'removeDir', 'stopStack']);
   });
 
+  it("puts the generated model config back after the function is stopped, also when stopping it fails", async () => {
+    for (const failing of [[], ['killServe']]) {
+      const own = fakes({}, failing);
+      own.rig.restoreModel = () => void own.calls.push('restoreModel');
+      await createTeardown(own.rig, own.ops)();
+      expect(own.calls.indexOf('restoreModel')).toBeGreaterThan(own.calls.indexOf('killServe'));
+    }
+  });
+
   it('sees resources that are added to the rig after it was created', async () => {
     const { calls, rig, ops } = fakes();
     delete rig.envDir;
