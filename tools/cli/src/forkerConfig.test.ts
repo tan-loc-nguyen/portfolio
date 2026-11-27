@@ -15,7 +15,7 @@ const projectId = (toml: string) => /^project_id *= *"([\w-]+)"/m.exec(toml)?.[1
 
 describe('the model config tests see', () => {
   it('is the Claude fixture, not whatever content/assistant/model.yaml says', () => {
-    expect(MODEL_CONFIG).toEqual(CLAUDE);
+    expect(MODEL_CONFIG).toBe(CLAUDE); // the same object: equal values would pass on the shipped config without the alias
   });
 
   it('is the same in the YAML fixture that temp clones get', () => {
@@ -66,16 +66,16 @@ describe('the config of the stand-in fork', () => {
   };
 
   // it overwrites two committed files, so it must never run in someone's own clone
-  it.each([{}, { CI: '' }, { CI: 'false' }, { CI: '0' }])('is refused outside CI (%j), and nothing is written', (env) => {
+  it.each([{}, { CI: 'true' }, { CI: '1' }, { GITHUB_ACTIONS: '' }, { GITHUB_ACTIONS: 'false' }])('is refused outside GitHub Actions (%j), and nothing is written', (env) => {
     const { root, read } = clone();
-    expect(() => applyForkerConfig(root, env)).toThrow(/only runs in CI/);
+    expect(() => applyForkerConfig(root, env)).toThrow(/only runs in GitHub Actions/);
     expect(read('content/assistant/model.yaml')).toBe(MODEL_YAML);
     expect(read('supabase/config.toml')).toBe(SUPABASE_TOML);
   });
 
-  it('is written over both files in CI', () => {
+  it('is written over both files in GitHub Actions', () => {
     const { root, read } = clone();
-    applyForkerConfig(root, { CI: 'true' });
+    applyForkerConfig(root, { GITHUB_ACTIONS: 'true' });
     expect(read('content/assistant/model.yaml')).toBe(forkerModelYaml());
     expect(read('supabase/config.toml')).toBe(forkerSupabaseConfig(SUPABASE_TOML));
   });

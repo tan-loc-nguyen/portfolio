@@ -1,7 +1,7 @@
 # Sources for fun-facts.json (NOT shipped, not imported by any module)
 
 The OWNER must review the list before launch (Phase 11 checklist). One source per fact, same order as the JSON.
-Verified 2026-11-18 by fetching the page (quote in brackets) unless marked "own arithmetic".
+Verified by fetching the page (quote in brackets) unless marked "own arithmetic".
 
 1. Wombat cube poop: https://en.wikipedia.org/wiki/Wombat ["Wombats leave distinctive cube-shaped faeces"]
 2. Anglo-Zanzibar War: https://en.wikipedia.org/wiki/Anglo-Zanzibar_War [lasted 38 to 45 minutes, shortest recorded war]

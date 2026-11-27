@@ -1,7 +1,7 @@
 /** Platform-provided: code reads them, nobody sets them. */
 export const PLATFORM_PROVIDED = [
   'SB_REGION', 'SUPABASE_SECRET_KEYS', // Edge runtime
-  'CI', 'VERCEL', 'VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL',
+  'CI', 'GITHUB_ACTIONS', 'VERCEL', 'VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL',
   'NODE_ENV', 'DEV', 'PROD', 'MODE', 'SSR', 'BASE_URL', // Node / Vite built-ins
 ] as const;
 

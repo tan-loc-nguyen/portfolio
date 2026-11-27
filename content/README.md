@@ -4,7 +4,7 @@ The app's own text: how the assistant behaves, what the site and chat panel say,
 
 Text about a person is not here: that is `data/` (see `data/README.md`).
 
-`assistant/model.yaml` is yours to change: no test depends on it. **Known gap:** some tests still pin the shipped prompt and UI copy, so after you edit `system-prompt.md` or `ui-copy.yaml`, `pnpm test` can fail (and with it CI) until those tests are updated.
+`assistant/model.yaml` is yours to change: no test depends on which model you pick (tests still check that the file is valid). **Known gap:** some tests still pin the shipped prompt and UI copy, so after you edit `system-prompt.md` or `ui-copy.yaml`, `pnpm test` can fail (and with it CI) until those tests are updated.
 
 | File | Required? | Needed when |
 | --- | --- | --- |

@@ -30,7 +30,7 @@ const FILES: ReadonlyArray<[path: string, next: (text: string) => string]> = [
 ];
 
 export function applyForkerConfig(root: string, env: Readonly<Record<string, string | undefined>>): void {
-  if (/^(|0|false)$/i.test(env['CI'] ?? '')) throw new Error('forkerConfig overwrites model.yaml and supabase/config.toml, so it only runs in CI. Nothing was written.');
+  if (env['GITHUB_ACTIONS'] !== 'true') throw new Error('forkerConfig overwrites model.yaml and supabase/config.toml, so it only runs in GitHub Actions. Nothing was written.');
   for (const [path, next] of FILES) writeFileSync(join(root, path), next(readFileSync(join(root, path), 'utf8')));
 }
 

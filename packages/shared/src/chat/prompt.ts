@@ -62,7 +62,7 @@ export type ClaudeRequest = {
 
 const CACHE = { type: 'ephemeral' } as const;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-// Server-side refusal fallback exists for these Anthropic models only (2026-11-17): any other model sends none.
+// Server-side refusal fallback exists for these Anthropic models only: any other model sends none.
 const SERVER_FALLBACK_MODELS: ReadonlySet<string> = new Set(['claude-sonnet-5-5', 'claude-opus-5-5']);
 
 const bySlug = (a: CorpusDoc, b: CorpusDoc) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);

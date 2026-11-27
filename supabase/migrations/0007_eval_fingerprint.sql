@@ -1,4 +1,4 @@
--- D19 (amended 2026-11-20): an eval pass is recorded against a fingerprint = corpus content + prompt + model.
+-- D19 (amended): an eval pass is recorded against a fingerprint = corpus content + prompt + model.
 -- Additive: the 3-argument record_eval_pass stays (it never sets a fingerprint, so it can never satisfy the deploy check).
 
 alter table public.corpus_versions add column eval_fingerprint text;
