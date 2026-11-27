@@ -83,7 +83,9 @@ A run stops when it passes `--max-cost` (default 3 USD). That money is spent and
 
 A full eval (`--evals all` or `recheck`) is recorded with a fingerprint: the corpus content hash plus the chat provider and the request it sends (model, effort, prompt, tools, document format; `packages/shared/src/chat/fingerprint.ts`). Prices and the judge are not part of it. A `pick` run is recorded as partial, `none` as skipped.
 
-**Nothing blocks a deploy because of evals.** The CLI warns (stale fingerprint, skipped or partial evals, CI on `main` not passing) before a release, a rollback, a deploy and a site address change. `npm run portfolio -- check` shows the same warnings. A plain `git push` shows none, so run it before you push.
+**Nothing blocks a deploy because of evals.** The CLI warns (stale fingerprint, skipped or partial evals, CI on `main` not passing, GitHub's `main` differing from your clone) before a release, a rollback, a deploy and a site address change. `npm run portfolio -- check` shows the same warnings. A plain `git push` shows none, so run it before you push.
+
+**Deploy ships GitHub's `main`, not your clone**, and a release or rollback rebuilds the site from it, while the evals run on your clone's files. So the CLI fetches `main` (it moves no branch or ref) and compares it with your working tree, uncommitted files included, over what shapes the chat and its evals: `content/assistant`, `packages/shared/src`, `tools/content/src`, `supabase/config.toml`, `supabase/functions`, `supabase/migrations`, `vercel.json`, `.github/workflows/deploy.yml` and `.github/actions` (tests and fixtures left out; the list is in `tools/platform/src/shipped.ts`). A difference, or a comparison that cannot be made (offline, `origin` is not your saved repo), is a warning. A different `content/assistant/model.yaml` is more than that: **no command here starts the Deploy workflow** until `main` has your file.
 
 ## Chat provider and model
 
@@ -91,7 +93,13 @@ A full eval (`--evals all` or `recheck`) is recorded with a fingerprint: the cor
 
 Change it with the `provider` step (menu: Settings, or `npm run portfolio -- provider` with flags). `--refresh-prices` takes today's prices from OpenRouter's public list; it never lowers a price unless you add `--allow-lower`.
 
-**When you change the chat provider, set the new function secret BEFORE the commit is deployed**, or the live chat breaks: run the provider step, then the `secrets` step, then commit and push.
+**When you change the chat provider, set the new function secret BEFORE the commit is deployed**, or the live chat breaks: run the provider step, then the `secrets` step, then commit and push. Once the production secrets are set, a push to `main` that passes CI deploys by itself, so keep that order. The CLI never commits or pushes this for you. The guided setup asks you to do it when the `secrets` step has finished:
+
+```sh
+git add content/assistant/model.yaml
+git commit -m "chore: choose the chat model"
+git push origin HEAD:main            # the explicit target works whatever your local branch is called
+```
 
 With `openrouter`, every request sends `provider.data_collection: deny` and `provider.max_price` (your input and output prices from `model.yaml`). OpenRouter then uses no dearer upstream, so **a price that is too low, or no upstream that meets the data rule, stops the chat**.
 
@@ -143,7 +151,7 @@ npm run env:check                      # template vs code; old and browser-expos
 
 `vercel.json` turns Vercel's own Git deployments off, so there are no pull request preview deployments. You set no build settings in the Vercel dashboard.
 
-The first time, the database has no tables and no active corpus. A deploy creates the tables and the function and skips the site; then release your corpus and deploy again. The guided setup walks you through it (`npm run portfolio -- deploy --yes` starts a deploy by hand).
+The first time, the database has no tables and no active corpus. A deploy creates the tables and the function and skips the site; then release your corpus and deploy again. The guided setup walks you through it (`npm run portfolio -- deploy --yes` starts a deploy by hand). A deploy by hand takes `main` as GitHub has it: commit and push first (see "What is untested").
 
 **When a deploy goes wrong.** A red CI never starts the Deploy workflow. It does not stop a corpus release or rollback: those still rebuild the site from `main` through the deploy hook (you only get a warning, and `--yes` goes on). For a flaky CI job, use "Re-run failed jobs"; if no deploy follows, run **Deploy** by hand. A deploy run by hand skips CI on purpose. There is no automatic rollback: revert the commit and push, or run **Deploy** from an older tag. Migrations apply before the function, so keep each migration compatible with the previous function (add first, remove in a later change). A failed smoke test leaves what was already deployed in place.
 
@@ -181,7 +189,7 @@ The chat endpoint is the Edge Function in `supabase/functions/chat/` (Deno). Its
 - `ALLOWED_ORIGINS`: comma-separated exact origins (`https://www.example.com`), no wildcard, no trailing slash; `http://` only for `localhost`, `127.0.0.1` and `[::1]`.
 - `SUPABASE_URL` and the service key are provided by the platform (the function reads `SUPABASE_SECRET_KEYS`, falling back to `SUPABASE_SERVICE_ROLE_KEY`).
 - **Never set `ANTHROPIC_BASE_URL` in production** (it would redirect the paid key). Only the test harness sets it; the function accepts only loopback http URLs, refuses any non-empty value on the platform (`SB_REGION`), and treats an empty one as unset.
-- A missing or invalid variable does not crash the worker: the first request gets `503 {"error":"server_misconfigured"}` and the log has `chat.startup_error` naming the variable (never its value).
+- A missing or invalid variable does not crash the worker: the first request gets `503 {"error":"server_misconfigured"}` and the log has `chat.startup_error` naming the variable (never its value). A missing provider key can also mean that the deployed `model.yaml` (the one on `main`) names another provider than the one whose key you set.
 - `verify_jwt = false` comes from `supabase/config.toml`; the web app sends no Supabase key.
 
 **Runtime limits** (docs, hosted): worker wall clock 150 s free / 400 s paid, request idle timeout 150 s (504), CPU 2 s per request (async I/O excluded), memory 256 MB. The turn limits (`LIMITS`: 90 s in total, 30 s without output (75 s before the first text on `openai` and `openrouter`), in-flight lock 120 s, 5 s heartbeat) sit inside them.

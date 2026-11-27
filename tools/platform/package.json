@@ -8,10 +8,12 @@
     "./local-stack": "./src/localStack.ts",
     "./state": "./src/state.ts",
     "./run": "./src/run.ts",
+    "./shipped": "./src/shipped.ts",
     "./github": "./src/github.ts",
     "./supabase": "./src/supabase.ts",
     "./vercel": "./src/vercel.ts",
-    "./fakes": "./src/fakes.ts"
+    "./fakes": "./src/fakes.ts",
+    "./git-sandbox": "./src/gitSandbox.ts"
   },
   "scripts": {
     "test": "vitest run",

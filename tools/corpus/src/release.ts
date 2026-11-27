@@ -196,6 +196,20 @@ export async function evaluateDraft<R extends GateReport>(versionId: string, dep
   return { pass: true, report: evaluated };
 }
 
+type Activation = { db: CorpusDb; target: TargetKind; hook: () => Promise<void>; log: (message: string) => void };
+
+/** Activates a version whose result is recorded; a failure names the retry, so the same evals are not paid for twice. */
+export async function activateReady(versionId: string, { db, target, hook, log }: Activation, recorded: 'passed' | 'skipped'): Promise<void> {
+  try {
+    await activateVersion(versionId, db, hook, log);
+  } catch (error) {
+    if (error instanceof DeployHookError) throw error; // already says the version is active and how to retry the hook
+    const ready = recorded === 'passed' ? `the eval passed and version ${versionId} is ready` : `version ${versionId} is ready (recorded as skipped)`;
+    const paid = recorded === 'passed' ? ' Do not publish again: the pass is recorded, and new evals would be paid for.' : '';
+    throw new Error(`${ready}, but activation failed: ${error instanceof Error ? error.message : String(error)}. Run \`pnpm corpus activate ${versionId} --target ${target}\` to retry.${paid}`, { cause: error });
+  }
+}
+
 type ReleaseDeps<R extends GateReport> = EvaluateDeps<R> & {
   evals?: Exclude<EvalSelection, { mode: 'none' }>;
   /** Rebuilds the site after activation (D21). */
@@ -208,15 +222,7 @@ export async function releaseDraft<R extends GateReport>(versionId: string, deps
   const { pass, report } = await evaluateDraft(versionId, deps);
   const evaluated = report as R; // a run happened: a skip is not a release with evals
   if (!pass) return evaluated;
-  try {
-    await activateVersion(versionId, db, hook, log);
-  } catch (error) {
-    if (error instanceof DeployHookError) throw error; // already says the version is active and how to retry the hook
-    throw new Error(
-      `the eval passed and version ${versionId} is ready, but activation failed: ${error instanceof Error ? error.message : String(error)}. Run \`pnpm corpus activate ${versionId} --target ${deps.target}\` to retry.`,
-      { cause: error },
-    );
-  }
+  await activateReady(versionId, { db, target: deps.target, hook, log }, 'passed');
   return evaluated;
 }
 

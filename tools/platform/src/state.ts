@@ -25,6 +25,8 @@ export type State = {
     vercelTokenFor?: { repo: string; orgId: string; projectId: string };
     /** Names only: replacements asked for whose new value has not arrived, so the old one may still be there. */
     replacing?: string[];
+    /** Where each of those old values is: the repo (lowercase) of a GitHub secret, else the Supabase ref. */
+    replacingAt?: Record<string, string[]>;
     /** What a finished run set everything for. */
     setFor?: SetFor;
     /** `setFor` as it was while a change of the site address has not finished: only that change may go on from it. */

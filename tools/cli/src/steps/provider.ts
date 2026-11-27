@@ -320,7 +320,9 @@ function whatNext(ctx: Context, before: ModelConfig, after: ModelConfig): void {
     // also covers an earlier change of provider that is not deployed yet
     ctx.log(`Before you push: the chat function must have ${keyName}, the key of ${chat.provider}. If it was never set there, run ${secrets} first.`);
   }
-  ctx.log('This is a code change: commit it and push. It takes effect when that commit is deployed, not before.');
+  ctx.log(
+    `This is a code change, which takes effect when it is deployed. After the secrets step, commit it and push it yourself:\n  git add ${MODEL_FILE}\n  git commit -m "chore: choose the chat model"\n  git push origin HEAD:main\nOnce the production secrets are set, that push also deploys by itself after CI passes, which is why the secrets come first. Until GitHub's main has this file, no deploy starts from here. (The guided setup's secrets step asks for the push when it has finished.)`,
+  );
   const fingerprinted = chat.provider !== before.chat.provider || chat.model !== before.chat.model || chat.effort !== before.chat.effort;
   ctx.log(
     fingerprinted

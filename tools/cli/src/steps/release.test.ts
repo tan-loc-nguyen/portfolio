@@ -246,6 +246,20 @@ describe('release: publishing', () => {
     expect(result.evals.gates[0]).toMatchObject({ ran: true, choice: { mode: 'pick', categories: ['fact'] } });
   });
 
+  // running the release again would pay for the evals again
+  it.each([
+    ['all', { ANTHROPIC_EVAL_API_KEY: 'k' }],
+    ['none', {}],
+  ])('when activation fails after --evals %s, it prints the retry as a forker types it', async (evals, env) => {
+    const result = await release({ interactive: false, env });
+    result.db.failActivate = new Error('activate version: connection reset');
+    const error = await run(result, { evals, yes: true });
+    const [ready] = [...result.db.versions].find(([, version]) => version.status === 'ready')!;
+    expect(error).toBeInstanceOf(IncompleteError);
+    expect(error?.message).toContain(`npm run corpus -- activate ${ready} --target prod`);
+    expect(result.hooks).toEqual([]);
+  });
+
   it('a failing run publishes nothing', async () => {
     const result = await release({ evals: fakeEvals({ fails: true }), interactive: false, env: { ANTHROPIC_EVAL_API_KEY: 'k' } });
     const error = await run(result, { evals: 'all', yes: true });

@@ -137,14 +137,14 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('Do not raise weaknesses or growth areas in these answers unless the visitor asks about them; the gaps to state are only what the documents do not show.');
   });
 
-  it('a weakness or growth-area question is not a judgement question: no handoff for it (recheck eval, 2026-11-20)', () => {
+  it('a weakness or growth-area question is not a judgement question: no handoff for it (recheck eval)', () => {
     expect(SYSTEM_PROMPT).toContain('A weakness or growth-area question is not a judgement question');
     expect(SYSTEM_PROMPT).toContain("do not call offer_handoff('judgement') for it");
     expect(SYSTEM_PROMPT).toContain("only when that document does not cover it, say the decline sentence and call offer_handoff('not_in_corpus')");
     expect(SYSTEM_PROMPT.match(/A weakness or growth-area question is not a judgement question/g)).toHaveLength(1);
   });
 
-  it('no superlative in the reply, also about how to reach the owner (recheck eval, 2026-11-20)', () => {
+  it('no superlative in the reply, also about how to reach the owner (recheck eval)', () => {
     expect(SYSTEM_PROMPT).toContain('Never use the word "best" or any other superlative in your own words');
     expect(SYSTEM_PROMPT).toContain('also about how to contact Alex');
     expect(SYSTEM_PROMPT).toContain('write "a good way", not "the best way"');

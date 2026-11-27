@@ -95,7 +95,7 @@ export const checkAction: Action = {
   id: 'check',
   title: 'Check before push',
   async run(ctx) {
-    ctx.log("What is untested: this clone's prompt, config and model are compared with your live corpus, and CI is that of main as it is on GitHub now, not of what you have yet to push.");
+    ctx.log("What is untested: this clone's prompt, config and model are compared with your live corpus, its files with GitHub's main, and CI is that of main as it is on GitHub now, not of what you have yet to push.");
     printWarnings(ctx, (await untested(ctx)).reasons);
     ctx.log(PUSH_REMINDER);
   },

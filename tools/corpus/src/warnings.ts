@@ -29,6 +29,8 @@ export function untestedReasons({ active, currentFingerprint, mode, categories, 
 type Output = {
   /** CI on the tip of main; absent when no site rebuild follows. */
   ci?: () => Promise<CiState>;
+  /** How GitHub's main, which the rebuild takes, differs from this clone; absent when no site rebuild follows. */
+  main?: () => Promise<string[]>;
   log: (message: string) => void;
 };
 
@@ -36,7 +38,7 @@ type Subject = Pick<UntestedInput, 'mode' | 'categories'> & {
   compared: Pick<ActiveVersion, 'content_hash' | 'eval_full_fingerprint' | 'eval_cases'> | null;
 };
 
-async function warn({ compared, ...subject }: Subject, { ci, log }: Output): Promise<string[]> {
+async function warn({ compared, ...subject }: Subject, { ci, main, log }: Output): Promise<string[]> {
   let state: CiState | undefined;
   let ciUnknown = false;
   try {
@@ -51,6 +53,7 @@ async function warn({ compared, ...subject }: Subject, { ci, log }: Output): Pro
     ...(state !== undefined && { ci: state }),
   });
   if (ciUnknown) reasons.push('CI on main could not be checked');
+  reasons.push(...((await main?.().catch(() => ["what GitHub's main would deploy could not be compared with this clone"])) ?? []));
   for (const reason of reasons) log(`warning: ${reason}`);
   return reasons;
 }

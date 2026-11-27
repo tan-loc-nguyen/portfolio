@@ -4,7 +4,7 @@ import { FakeCorpusDb } from '@portfolio/corpus-tools/fake-db';
 import { evalFingerprint } from '@portfolio/shared/chat';
 import { writeState, type State } from '@portfolio/platform-tools/state';
 import { platforms, PROJECT, REF, REPO, SITE, type PlatformOptions } from './testPlatforms';
-import { fakeContext, ok, type FakeOptions } from './testkit';
+import { fakeContext, fakeGit, ok, type FakeOptions } from './testkit';
 
 const SET_FOR = { repo: REPO, ref: REF, projectId: PROJECT.projectId, siteUrl: SITE };
 /** Set up, with the production secrets set for these same projects. */
@@ -34,7 +34,9 @@ export type OnOptions = FakeOptions & { platform?: PlatformOptions; corpus?: Liv
 export async function onPlatforms({ platform, corpus = 'full', db: given, state = SAVED, ...rest }: OnOptions = {}) {
   const fake = platforms({ environment: true, ...platform });
   const db = given ?? (await liveCorpus(corpus));
-  const result = fakeContext({ run: fake.run, fetch: fake.fetch, corpusDb: () => db, node: async () => ok, ...rest });
+  // origin is the saved repo, and its main holds what the clone has
+  const { git } = fakeGit({ origin: `https://github.com/${REPO}.git` });
+  const result = fakeContext({ run: fake.run, fetch: fake.fetch, corpusDb: () => db, node: async () => ok, git, ...rest });
   writeState(result.ctx.root, state);
   return { ...result, fake, db };
 }

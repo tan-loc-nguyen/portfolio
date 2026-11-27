@@ -98,10 +98,13 @@ export function fakeGit(remotes: Record<string, string> = {}, replies: Record<st
       return ok;
     }
     if (command === 'push') return ok;
+    // main on GitHub holds what the clone has
+    if (command === 'ls-remote') return { ...ok, stdout: `${HEAD_COMMIT}\trefs/heads/main\n` };
+    if (command === 'cat-file' || command === 'diff' || command === 'merge-base') return ok;
     throw new Error(`unexpected git ${line}`);
   };
   /** The calls that change something. */
-  const changes = () => calls.map((c) => c.line).filter((line) => !/^(check-ignore|ls-files|--no-replace-objects log|symbolic-ref|rev-parse|config|remote get-url) /.test(line));
+  const changes = () => calls.map((c) => c.line).filter((line) => !/^(check-ignore|ls-files|--no-replace-objects log|symbolic-ref|rev-parse|config|remote get-url|ls-remote|cat-file|diff|merge-base) /.test(line));
   return { git, remotes, calls, changes };
 }
 

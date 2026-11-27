@@ -3,19 +3,23 @@ import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { forForker, portfolioCommand } from '@portfolio/platform-tools/commands';
 import type { CiState } from '@portfolio/platform-tools/github';
 import { redact } from '@portfolio/platform-tools/run';
+import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { readState } from '@portfolio/platform-tools/state';
 import { corpusTools } from './runtime';
-import type { Context } from './step';
+import { IncompleteError, type Context } from './step';
 
 export const PUSH_REMINDER = `A plain git push shows no warning, and no git hook is installed. A push to main that passes CI deploys by itself, so run \`${portfolioCommand('check')}\` before you push.`;
 
-/** `active` is whether the hosted project has a live corpus; undefined when that could not be read. */
-export type Untested = { reasons: string[]; active: boolean | undefined };
+/** `active` is whether the hosted project has a live corpus; undefined when that could not be read. `stop`: see MainCheck. */
+export type Untested = { reasons: string[]; active: boolean | undefined; stop: string | null };
 
 export async function untested(ctx: Context): Promise<Untested> {
   const tools = await corpusTools(ctx);
   const state = readState(ctx.root);
-  const unknown: string[] = [];
+  // Deploy and the site rebuild take GitHub's main, whatever this clone holds: how it differs, or that this is not known
+  const main = await compareWithMain(ctx.git, state.github?.repo);
+  const { stop } = main;
+  const unknown: string[] = [...main.warnings];
 
   let ci: CiState | undefined;
   try {
@@ -34,18 +38,44 @@ export async function untested(ctx: Context): Promise<Untested> {
     const live = await ctx.corpusDb(target.url, key).getActive();
     if (live === null) {
       const none = `there is no active corpus version, so Deploy skips the site build: publish one first (${portfolioCommand('release')})`;
-      return { reasons: [none, ...tools.untestedReasons(nothingKnown), ...unknown], active: false };
+      return { reasons: [none, ...tools.untestedReasons(nothingKnown), ...unknown], active: false, stop };
     }
     const currentFingerprint = live.content_hash ? await tools.evalFingerprint(live.content_hash) : '';
     const reasons = tools.untestedReasons({ active: live, currentFingerprint, mode: live.eval_mode, ...(ci !== undefined && { ci }) });
-    return { reasons: [...reasons, ...unknown], active: true };
+    return { reasons: [...reasons, ...unknown], active: true, stop };
   } catch (error) {
     const why = forForker(redact(error instanceof Error ? error.message : String(error), [key]));
-    return { reasons: [`the live corpus could not be checked (${why}), so what was evaluated is not known`, ...tools.untestedReasons(nothingKnown), ...unknown], active: undefined };
+    return { reasons: [`the live corpus could not be checked (${why}), so what was evaluated is not known`, ...tools.untestedReasons(nothingKnown), ...unknown], active: undefined, stop };
   }
 }
 
 export function printWarnings(ctx: Context, reasons: string[]): void {
   for (const reason of reasons) ctx.log(`warning: ${reason}`);
-  if (reasons.length === 0) ctx.log("Nothing untested found: the live corpus has a full eval for this clone's prompt, config and model, and CI on main passed.");
+  if (reasons.length === 0) ctx.log("Nothing untested found: the live corpus has a full eval for this clone's prompt, config and model, GitHub's main matches this clone in what shapes the chat, and CI on main passed.");
+}
+
+/** `look` again for as long as main has another model.yaml and a person at the terminal says they have dealt with it. */
+export async function waitForPush<T extends { stop: string | null }>(ctx: Context, look: () => Promise<T>): Promise<T> {
+  let found = await look();
+  while (found.stop !== null && ctx.interactive) {
+    ctx.log(found.stop);
+    if (!(await ctx.ui.confirm('Have you run that in another terminal? Yes checks again; No leaves it for later.', false))) break;
+    found = await look();
+  }
+  return found;
+}
+
+/** For every path that starts the Deploy workflow: nothing goes on while main has another model.yaml than this clone. */
+export async function requireModelOnMain<T extends { stop: string | null }>(ctx: Context, look: () => Promise<T>, nothing: string): Promise<T> {
+  const found = await waitForPush(ctx, look);
+  // at a terminal it has just been shown
+  if (found.stop !== null) throw new IncompleteError(`${ctx.interactive ? "GitHub's main still has another model.yaml (see above)." : found.stop}\n${nothing}`);
+  return found;
+}
+
+/** That, then what is untested. */
+export async function checkBeforeDeploy(ctx: Context, nothing: string): Promise<Untested> {
+  const found = await requireModelOnMain(ctx, () => untested(ctx), nothing);
+  printWarnings(ctx, found.reasons);
+  return found;
 }

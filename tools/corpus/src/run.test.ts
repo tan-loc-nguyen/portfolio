@@ -1,5 +1,9 @@
 // How the CLI resolves its target, confirms and wires eval modes: no real database, CLI or eval.
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LAYOUT, corpusDir } from '@portfolio/content-tools';
 import type { State } from '@portfolio/platform-tools/state';
 import { evalFingerprint } from '@portfolio/shared/chat';
 import { FakeCorpusDb } from './fake-db';
@@ -30,6 +34,7 @@ const deps = (over: Partial<RunDeps> = {}): RunDeps => ({
   },
   vercel: { deployHookUrl: vi.fn(async () => 'https://api.vercel.com/hook') },
   github: { mainTipCi: async () => 'success' },
+  mainWarnings: async () => [],
   makeDb: (url) => {
     events.push(`db:${url}`);
     return db;
@@ -286,6 +291,60 @@ describe('warnings before activate and release (spec 7.8)', () => {
     const error = await run(['release', 'v', '--target', 'prod', '--evals', 'none']).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(CliUsageError);
     expect(events).toEqual(['Target: hosted project my site (abc)']);
+  });
+});
+
+// the deploy hook rebuilds the site from GitHub's main, and the live function came from it
+describe('what main deploys is part of the warnings', () => {
+  const DIFFERS = "GitHub's main differs from this clone";
+  const mainWarnings = async () => [DIFFERS];
+  const refusing: Partial<RunDeps> = { interactive: true, ask: async () => 'n', mainWarnings };
+
+  it.each([
+    ['activate', async () => ['activate', await readyDraft()]],
+    ['release', async () => ['release', await readyDraft()]],
+  ])('%s shows it before it asks, and --yes still prints it', async (_name, argv) => {
+    await expect(run([...(await argv()), '--target', 'prod'], refusing)).rejects.toThrow(/cancelled/);
+    expect(events).toContain(`warning: ${DIFFERS}`);
+  });
+
+  it('publish shows it before it asks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-'));
+    cpSync(corpusDir(LAYOUT.example), join(dir, 'corpus'), { recursive: true });
+    // an example.com address is the fictional person, which never reaches a hosted database
+    const profile = join(dir, 'corpus/profile.md');
+    writeFileSync(profile, readFileSync(profile, 'utf8').replace(/@(?:[a-z0-9-]+\.)*example\.(?:com|net|org)/g, '@forker.dev'));
+    let atQuestion: string[] = [];
+    await run(['publish', '--target', 'prod', '--evals', 'none'], {
+      interactive: true,
+      ask: async () => ((atQuestion = [...events]), 'n'),
+      mainWarnings,
+      importDir: () => join(dir, 'corpus'),
+    });
+    expect(atQuestion).toContain(`warning: ${DIFFERS}`);
+  });
+
+  it('a comparison that throws is a warning, not silence', async () => {
+    const id = await readyDraft();
+    await run(['activate', id, '--target', 'prod', '--yes'], { mainWarnings: async () => Promise.reject(new Error('x')) });
+    expect(events.join('\n')).toMatch(/warning: what GitHub's main would deploy could not be compared/);
+  });
+
+  it('the local target has no site to rebuild, so it does not look', async () => {
+    const looked = vi.fn(mainWarnings);
+    await run(['activate', await readyDraft(), '--target', 'local', '--yes'], { mainWarnings: looked });
+    expect(looked).not.toHaveBeenCalled();
+  });
+});
+
+describe('release --evals none: a failed activation', () => {
+  it.each(['local', 'prod'] as const)('names the retry on %s', async (target) => {
+    const id = await db.createDraft('t');
+    await db.insertDocs(id, [{ slug: 'profile', type: 'profile', title: 'P', url: null, frontmatter: {}, body: 'b' } as never]);
+    db.failActivate = new Error('nope');
+    const error = await run(['release', id, '--target', target, '--evals', 'none', '--yes']).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/activation failed: nope/);
+    expect((error as Error).message).toContain(`\`pnpm corpus activate ${id} --target ${target}\``);
   });
 });
 

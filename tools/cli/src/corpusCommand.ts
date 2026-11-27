@@ -3,6 +3,7 @@ import { corpusDir, layout } from '@portfolio/content-tools/layout';
 import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';
 import { forForker } from '@portfolio/platform-tools/commands';
 import { redact } from '@portfolio/platform-tools/run';
+import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { readState } from '@portfolio/platform-tools/state';
 import type { corpusTools } from './runtime';
 import { CancelledError, IncompleteError, UsageError, type Context } from './step';
@@ -28,6 +29,7 @@ export async function runCorpusCommand(ctx: Context, tools: Tools, argv: string[
       supabase: ctx.supabase,
       vercel: ctx.vercel,
       github: ctx.github,
+      mainWarnings: async () => (await compareWithMain(ctx.git, readState(ctx.root).github?.repo)).warnings,
       makeDb: ctx.corpusDb,
       triggerHook: ctx.triggerHook,
       loadEvals: ctx.loadEvals,

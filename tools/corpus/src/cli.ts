@@ -8,8 +8,9 @@ import { CATEGORIES } from '@portfolio/content-tools/cases';
 import { CHAT_CONFIG } from '@portfolio/shared/chat';
 import type { CorpusDoc } from '@portfolio/shared';
 import { createGithub, type CiState, type Github } from '@portfolio/platform-tools/github';
-import { workspaceRoot } from '@portfolio/platform-tools/run';
+import { runProcess, workspaceRoot } from '@portfolio/platform-tools/run';
 import { readState, type State } from '@portfolio/platform-tools/state';
+import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { createSupabase } from '@portfolio/platform-tools/supabase';
 import { createVercel, type Vercel } from '@portfolio/platform-tools/vercel';
 import { activateVersion } from './activate';
@@ -23,7 +24,7 @@ import { assessMaintenance, runMaintenance } from './maintenance';
 import type { RecheckCommand } from './fingerprint';
 import { assertImportAllowed, importCorpus } from './import';
 import { publishCorpus } from './publish';
-import { RELEASE_COMMAND_URL, evaluateDraft, parseReleaseArgs } from './release';
+import { RELEASE_COMMAND_URL, activateReady, evaluateDraft, parseReleaseArgs } from './release';
 import type { EvalChoice, EvalSelection, GateReport, ReleaseArgs, ReleaseCommand } from './release';
 import { resolveTarget, type Target, type TargetDeps, type TargetKind } from './target';
 import { warnBeforeActivate, warnBeforeRelease } from './warnings';
@@ -204,6 +205,8 @@ export type RunDeps = {
   supabase: TargetDeps['supabase'];
   vercel: Pick<Vercel, 'deployHookUrl'>;
   github: Pick<Github, 'mainTipCi'>;
+  /** What the warnings say about GitHub's main against this clone (`compareWithMain`). */
+  mainWarnings: () => Promise<string[]>;
   makeDb: (url: string, serviceRoleKey: string) => CorpusDb;
   triggerHook: (url: string | null) => Promise<void>;
   loadEvals: () => Promise<EvalsEntry>;
@@ -253,10 +256,11 @@ function siteHook(target: Target, deps: RunDeps): (() => Promise<void>) | null {
   };
 }
 
-/** CI on the tip of main, asked only when a site rebuild follows (the prod target). */
-function siteCi(target: Target, deps: RunDeps): { ci?: () => Promise<CiState> } {
+/** What is asked about main, only when a site rebuild from it follows (the prod target): its CI, and its files. */
+function siteChecks(target: Target, deps: RunDeps): { ci?: () => Promise<CiState>; main?: () => Promise<string[]> } {
   if (target.kind === 'local') return {};
   return {
+    main: deps.mainWarnings,
     ci: async () => {
       const repo = deps.state().github?.repo;
       if (repo === undefined) throw new Error('no repo picked yet');
@@ -328,7 +332,7 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
     case 'activate': {
       const { target, db } = await open(true);
       const database = db();
-      await warnBeforeActivate(database, args.versionId, { ...siteCi(target, deps), log: deps.log });
+      await warnBeforeActivate(database, args.versionId, { ...siteChecks(target, deps), log: deps.log });
       // `activate` is also the roll back: what it does to the site is said whether or not it asks
       const effect = target.kind === 'prod' ? 'It makes this version live and rebuilds your production site.' : '';
       if (effect && args.yes) deps.log(effect);
@@ -343,12 +347,12 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
       checkReady(evals);
       const { target, db } = await open(true);
       const database = db();
-      await warnBeforeRelease(await database.getActive(), evals, { ...siteCi(target, deps), log: deps.log });
+      await warnBeforeRelease(await database.getActive(), evals, { ...siteChecks(target, deps), log: deps.log });
       await confirmOrStop(target);
       const hook = siteHook(target, deps) ?? (async () => deps.log('local target: no site rebuild'));
       if (evals.mode === 'none') {
         await evaluateDraft(args.draftId, { db: database, target: target.kind, evals, runEvals: () => Promise.reject(new Error('unused')), log: deps.log });
-        await activateVersion(args.draftId, database, hook, deps.log);
+        await activateReady(args.draftId, { db: database, target: target.kind, hook, log: deps.log }, 'skipped');
         return 0;
       }
       assertRepoCheckout('release');
@@ -384,7 +388,7 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
         targetUrl: target.url,
         evals: gate?.selection ?? { mode: 'none' },
         ...(gate && { runEvals: gate.run, onReport: (report: GateReport) => deps.log(gate.format(report)) }),
-        ...siteCi(target, deps),
+        ...siteChecks(target, deps),
         confirm: () => confirm(args, deps, 'Publish this corpus?'),
         hook,
         log: deps.log,
@@ -439,6 +443,10 @@ async function main(argv: string[]): Promise<void> {
     supabase: createSupabase(),
     vercel: createVercel(),
     github: createGithub(),
+    mainWarnings: async () => {
+      const root = workspaceRoot();
+      return (await compareWithMain((args, opts) => runProcess('git', args, { cwd: root, ...opts }, 'git'), readState(root).github?.repo)).warnings;
+    },
     makeDb: createSupabaseCorpusDb,
     triggerHook: (url) => triggerDeployHook(url),
     loadEvals: () => loadEvalsEntry(),

@@ -71,7 +71,7 @@ export type Context = {
   fetch: typeof fetch;
   corpusDb(url: string, serviceRoleKey: string): CorpusDb;
   /** git in the clone; `interactive` gives it the terminal, and then nothing is captured. */
-  git(args: string[], opts?: { interactive?: boolean; env?: Record<string, string> }): Promise<CliResult>;
+  git(args: string[], opts?: { interactive?: boolean; env?: Record<string, string>; timeoutMs?: number }): Promise<CliResult>;
   probe: Probe;
   /** True when a program of this name is on PATH. */
   has(command: string): boolean;

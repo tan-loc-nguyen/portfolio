@@ -1,10 +1,9 @@
 // `pnpm corpus publish` (spec 7.5): import, evaluate in the chosen mode, warn, confirm, activate, rebuild the site.
 import type { CorpusDoc } from '@portfolio/shared';
 import type { CiState } from '@portfolio/platform-tools/github';
-import { activateVersion } from './activate';
 import type { CorpusDb } from './db';
 import { assertImportAllowed, importCorpus } from './import';
-import { evaluateDraft, type EvalSelection, type GateReport } from './release';
+import { activateReady, evaluateDraft, type EvalSelection, type GateReport } from './release';
 import type { TargetKind } from './target';
 import { warnBeforeRelease } from './warnings';
 
@@ -20,6 +19,8 @@ export type PublishDeps<R extends GateReport> = {
   onReport?: (report: R) => void;
   /** CI on the tip of main; absent when no site rebuild follows. */
   ci?: () => Promise<CiState>;
+  /** How GitHub's main differs from this clone; absent when no site rebuild follows. */
+  main?: () => Promise<string[]>;
   /** Shown the warnings; false stops before activation. */
   confirm: (reasons: string[]) => Promise<boolean>;
   /** Rebuilds the site; null when there is nothing to rebuild (the local target). */
@@ -49,12 +50,13 @@ export async function publishCorpus<R extends GateReport>(deps: PublishDeps<R>):
     return { published: false, versionId };
   }
 
-  const reasons = await warnBeforeRelease(previous, evals, { ...(deps.ci && { ci: deps.ci }), log });
+  const reasons = await warnBeforeRelease(previous, evals, { ...(deps.ci && { ci: deps.ci }), ...(deps.main && { main: deps.main }), log });
 
   if (!(await deps.confirm(reasons))) {
     log(`not published: version ${versionId} is ready; activate it later with \`pnpm corpus activate ${versionId} --target ${deps.target}\``);
     return { published: false, versionId };
   }
-  await activateVersion(versionId, db, deps.hook ?? (async () => log('local target: no site rebuild')), log);
+  const hook = deps.hook ?? (async () => log('local target: no site rebuild'));
+  await activateReady(versionId, { db, target: deps.target, hook, log }, evals.mode === 'none' ? 'skipped' : 'passed');
   return { published: true, versionId };
 }

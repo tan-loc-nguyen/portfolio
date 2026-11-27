@@ -6,7 +6,8 @@ import type { Supabase } from '@portfolio/platform-tools/supabase';
 import type { VercelProject } from '@portfolio/platform-tools/vercel';
 import { syncSiteOrigin } from '../origin';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags } from '../step';
-import { printWarnings, untested } from '../untested';
+import { compareWithMain } from '@portfolio/platform-tools/shipped';
+import { checkBeforeDeploy, requireModelOnMain } from '../untested';
 import { assertSiteBuilt, deployTargets, runDeploy } from './deploy';
 import { paste } from './secrets';
 
@@ -127,8 +128,7 @@ type Targets = { repo: string; ref: string; project: VercelProject; management: 
 
 /** The warning before this deployment, then the three writes, then the redeploy. */
 async function switchSite(ctx: Context, flags: Flags, url: string, targets: Targets): Promise<void> {
-  const { reasons, active } = await untested(ctx);
-  printWarnings(ctx, reasons);
+  const { active } = await checkBeforeDeploy(ctx, 'The site address was not changed.');
   const question = `Switch your site to ${url}? This writes SITE_URL on GitHub and Vercel and ALLOWED_ORIGINS on the chat function (from then on the chat answers only ${url}), then starts the Deploy workflow.`;
   if (flags['yes'] === true) ctx.log(question);
   if (!(await confirmed(ctx, flags, question, false))) throw new IncompleteError('The site address was not changed.');
@@ -150,6 +150,8 @@ async function run(ctx: Context, flags: Flags, known: string[]): Promise<void> {
   const { repo, siteUrl } = await deployTargets(ctx, { finishingSwitch: true });
   const wanted = read.wanted ?? (await choose(ctx));
   if (!wanted) return;
+  // asked now too: not after a long wait for the DNS
+  await requireModelOnMain(ctx, () => compareWithMain(ctx.git, repo), 'Nothing was changed.');
   const project = await ctx.vercel.findProject(vercel.projectId, vercel.orgId);
   if (!project) throw new IncompleteError(`This login cannot see the Vercel project ${vercel.name}: run \`${portfolioCommand('vercel')}\`. Nothing was changed.`);
 

@@ -3,6 +3,7 @@ import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { githubSlug, type Repo, type Visibility } from '@portfolio/platform-tools/github';
+import { unattendedGitEnv } from '@portfolio/platform-tools/shipped';
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
 
@@ -149,16 +150,6 @@ async function confirmPush(ctx: Context, flags: Flags, target: { slug: string; v
   return approved;
 }
 
-/** Without a terminal git must fail rather than wait for a password, a credential window or a key passphrase. */
-async function unattendedEnv(ctx: Context): Promise<Record<string, string>> {
-  const env = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-  // GIT_SSH_COMMAND overrides git config, so the user's own command is carried into it
-  const own = process.env['GIT_SSH_COMMAND'] || (await ctx.git(['config', '--get', 'core.sshCommand'])).stdout.trim();
-  // a GIT_SSH program (plink, say) may not take ssh options
-  if (!own && process.env['GIT_SSH']) return env;
-  return { ...env, GIT_SSH_COMMAND: `${own || 'ssh'} -o BatchMode=yes` };
-}
-
 /** What GitHub says now: the yes was for this name, shown with this visibility, and an empty repo. */
 async function assertRepoAsApproved(ctx: Context, { slug, visibility }: Approved): Promise<void> {
   const now = await ctx.github.findRepo(slug);
@@ -183,7 +174,7 @@ async function assertPushesTo(ctx: Context, slug: string): Promise<void> {
 /** Pushes the approved commit, as main (CI, Deploy and the deploy hook run from it), to the approved repo and no other. */
 async function push(ctx: Context, approved: Approved): Promise<void> {
   const { slug, branch, commit } = approved;
-  const options = ctx.interactive ? { interactive: true } : { env: await unattendedEnv(ctx) };
+  const options = ctx.interactive ? { interactive: true } : { env: await unattendedGitEnv(ctx.git) };
   // after the last prompt, and after gh: the network look first, so the local ones are the latest
   await assertRepoAsApproved(ctx, approved);
   await assertSameHead(ctx, approved);

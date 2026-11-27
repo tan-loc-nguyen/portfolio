@@ -319,7 +319,7 @@ describe('secrets step: keep or replace', () => {
     const error = await run(result);
     expect(error).toBeInstanceOf(IncompleteError);
     expect(fake.writes).toEqual([]);
-    expect(readState(result.ctx.root).secrets).toEqual({ replacing: ['VERCEL_TOKEN'] });
+    expect(readState(result.ctx.root).secrets).toEqual({ replacing: ['VERCEL_TOKEN'], replacingAt: { VERCEL_TOKEN: [REPO] } });
   });
 
   it('cancelling at a prompt writes nothing', async () => {
@@ -979,6 +979,97 @@ describe('secrets step: a replacement is remembered when the run stops before th
     expect(await run(result)).toBeInstanceOf(CancelledError);
     expect(readState(root).secrets?.replacing).toBeUndefined();
     expect(await secretsStep.detect(result.ctx)).toBe('done');
+  });
+});
+
+// the old value, which may be the leaked one, is still where the replacement was asked for
+describe('secrets step: an unfinished replacement and a switch of project or repo', () => {
+  const OTHER = 'otherref';
+  const projectB = { supabase: { ref: OTHER, name: 'new db', orgId: 'o1' } };
+  const projectA = { supabase: SAVED.supabase! };
+
+  /** Finished on project A and its repo, then a replacement of `name` that stopped before anything was written. */
+  async function stopped(name: string) {
+    const options: PlatformOptions = { ...EXISTING };
+    const fake = platforms(options);
+    const first = scripted(fake);
+    await secretsStep.run(first.ctx, { yes: true });
+    const root = first.ctx.root;
+    // without --yes it stops at the summary, before any write
+    const error = await run(scripted(fake, { root, state: {} }), { replace: name });
+    expect(error).toBeInstanceOf(MissingFlagError);
+    return { fake, options, root };
+  }
+
+  async function expectStillOutstanding(fake: Fake, root: string, name: string) {
+    const back = scripted(fake, { root, state: {} });
+    expect(await secretsStep.detect(back.ctx)).toBe('partial');
+    expect(readState(root).secrets?.replacing).toContain(name);
+    // the password may have been replaced for the other project meanwhile
+    expect((await run(back, { yes: true, replace: 'SUPABASE_DB_PASSWORD' }))?.message).toContain(`${name} was NOT replaced`);
+  }
+
+  it.each(['ANTHROPIC_API_KEY', 'IP_HASH_SALT'])('a run on another Supabase project that stops does not drop %s: back on the first, it is not done', async (name) => {
+    const { fake, root } = await stopped(name);
+    writeState(root, projectB);
+    // the new project's function lists nothing, and the run stops at the database password
+    expect(await run(scripted(fake, { root, state: {}, env: { SUPABASE_ACCESS_TOKEN: SENT.access } }), { yes: true })).toBeInstanceOf(UsageError);
+    writeState(root, projectA);
+    await expectStillOutstanding(fake, root, name);
+  });
+
+  it('a finished run on another project does not settle it either: it says so, and back on the first it is not done', async () => {
+    const { fake, root } = await stopped('ANTHROPIC_API_KEY');
+    writeState(root, projectB);
+    const onB = scripted(fake, { root, state: {} });
+    await secretsStep.run(onB.ctx, { yes: true, replace: 'SUPABASE_DB_PASSWORD' });
+    expect(fake.functionsOf(OTHER).get('ANTHROPIC_API_KEY')).toBe(SENT.provider);
+    expect(onB.output()).toMatch(/WARNING: .*ANTHROPIC_API_KEY.*abcdefgh.*old value may still be there/);
+    // the new project is complete
+    expect(await secretsStep.detect(onB.ctx)).toBe('done');
+    writeState(root, projectA);
+    expect(await secretsStep.detect(onB.ctx)).toBe('partial');
+    // set for A again without replacing it: the step must not finish
+    await expectStillOutstanding(fake, root, 'ANTHROPIC_API_KEY');
+    expect(fake.functionsOf(REF).get('ANTHROPIC_API_KEY')).toBe('old-provider');
+
+    const flagged = scripted(fake, { root, state: {} });
+    await secretsStep.run(flagged.ctx, { yes: true, replace: 'ANTHROPIC_API_KEY,SUPABASE_DB_PASSWORD' });
+    expect(readState(root).secrets?.replacing).toBeUndefined();
+    expect(readState(root).secrets?.replacingAt).toBeUndefined();
+    expect(await secretsStep.detect(flagged.ctx)).toBe('done');
+  });
+
+  it('asked for on both projects, each one has to be settled', async () => {
+    const { fake, root } = await stopped('ANTHROPIC_API_KEY');
+    writeState(root, projectB);
+    await run(scripted(fake, { root, state: {}, env: { SUPABASE_ACCESS_TOKEN: SENT.access } }), { yes: true, replace: 'ANTHROPIC_API_KEY' });
+    await secretsStep.run(scripted(fake, { root, state: {} }).ctx, { yes: true, replace: 'ANTHROPIC_API_KEY,SUPABASE_DB_PASSWORD' });
+    writeState(root, projectA);
+    await expectStillOutstanding(fake, root, 'ANTHROPIC_API_KEY');
+  });
+
+  it('a run on another repo that lists no such secret does not drop it', async () => {
+    const { fake, options, root } = await stopped('VERCEL_TOKEN');
+    const old = new Map(fake.state.github);
+    writeState(root, { github: { repo: 'me/other' } });
+    options.renamedTo = 'me/other';
+    fake.state.github.clear();
+    expect(await run(scripted(fake, { root, state: {}, env: { SUPABASE_ACCESS_TOKEN: SENT.access } }), { yes: true })).toBeInstanceOf(UsageError);
+    delete options.renamedTo;
+    old.forEach((value, name) => fake.state.github.set(name, value));
+    writeState(root, { github: { repo: REPO } });
+    await expectStillOutstanding(fake, root, 'VERCEL_TOKEN');
+    expect(fake.state.github.get('VERCEL_TOKEN')).toBe('old-VERCEL_TOKEN');
+  });
+
+  // the same GitHub secret, whichever Supabase project is picked
+  it('a GitHub secret stays outstanding after switching only the Supabase project', async () => {
+    const { fake, root } = await stopped('VERCEL_TOKEN');
+    writeState(root, projectB);
+    const error = await run(scripted(fake, { root, state: {} }), { yes: true, replace: 'SUPABASE_DB_PASSWORD' });
+    expect(error?.message).toContain('VERCEL_TOKEN was NOT replaced');
+    expect(fake.state.github.get('VERCEL_TOKEN')).toBe('old-VERCEL_TOKEN');
   });
 });
 

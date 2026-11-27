@@ -15,7 +15,7 @@ import { parseCorpusDir } from '@portfolio/shared/node';
 import { keysIn, runCorpusCommand } from '../corpusCommand';
 import { corpusTools } from '../runtime';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags, type Step, type StepStatus } from '../step';
-import { printWarnings, untested } from '../untested';
+import { checkBeforeDeploy } from '../untested';
 import { deployTargets, runDeploy, secretsMismatch } from './deploy';
 
 type Tools = Awaited<ReturnType<typeof corpusTools>>;
@@ -79,7 +79,7 @@ async function ensureTables(ctx: Context, db: CorpusDb, key: string): Promise<vo
     throw new IncompleteError(`Run \`${portfolioCommand('deploy', '--yes')}\` first (it ends by saying the site was not built, which is expected here), then release again. Nothing was published.`);
   }
   const { repo } = await deployTargets(ctx);
-  printWarnings(ctx, (await untested(ctx)).reasons);
+  await checkBeforeDeploy(ctx, 'Nothing was deployed or published.');
   if (!(await ctx.ui.confirm('Run the Deploy workflow now to create them? It changes your production project.', false))) throw new IncompleteError('Nothing was deployed or published.');
   await runDeploy(ctx, repo);
   if (!(await hasTables())) throw new IncompleteError('The tables are still not there after the Deploy run: open the run above and look at the step that applies the migrations. Nothing was published.');

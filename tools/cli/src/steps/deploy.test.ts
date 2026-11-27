@@ -69,6 +69,8 @@ describe('deploy now', () => {
     expect(error?.message).toContain(RUN_URL);
     expect(error?.message).toMatch(/FAILED/);
     expect(error?.message).toMatch(/function secrets are missing.*npm run portfolio -- secrets/s);
+    // the other cause: main's function asks for another provider's key
+    expect(error?.message).toMatch(/content\/assistant\/model\.yaml on GitHub's main names another provider.*git push origin HEAD:main/s);
     // the log is searched, never shown
     expect(`${result.output()}${error?.message}`).not.toContain('SENTINEL');
     expect(result.output()).not.toContain('Live:');

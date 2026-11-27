@@ -4,9 +4,11 @@ import { randomBytes } from 'node:crypto';
 import { providerKeyName } from '@portfolio/env-tools/sync';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { redact, ToolMissingError } from '@portfolio/platform-tools/run';
+import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { readState, writeState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName, assertSiteOrigin, siteOriginWrites, writeInOrder, type Write } from '../origin';
 import { confirmed, IncompleteError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
+import { waitForPush } from '../untested';
 
 const ENVIRONMENT = 'production';
 export const GITHUB_SECRETS = [
@@ -29,8 +31,42 @@ const notReplaced = (name: string) => `${name} was NOT replaced: run again with 
 /** A record counts only for the repo it was made in: another repo's secrets are other values. */
 const ofRepo = <T extends { repo: string }>(record: T | undefined, repo: string) => (record && sameText(record.repo, repo) ? record : undefined);
 
-/** Replacements that were asked for and have not arrived; a name the setup no longer uses is dropped. */
-const unfinished = (secrets: State['secrets'], providerKey: string) => (secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name));
+const ON_GITHUB = ['SUPABASE_ACCESS_TOKEN', 'VERCEL_TOKEN', 'SUPABASE_DB_PASSWORD'];
+/** Where `name`'s value is in the clone's setup as it is now. */
+const placeOf = (name: string, { github, supabase }: State) => (ON_GITHUB.includes(name) ? github?.repo.toLowerCase() : supabase?.ref);
+
+/** Whether the replacement asked for concerns the projects picked now; with no place on record, it counts everywhere. */
+function concerns(name: string, state: State): boolean {
+  const at = state.secrets?.replacingAt?.[name] ?? [];
+  const place = placeOf(name, state);
+  return at.length === 0 || place === undefined || at.includes(place);
+}
+
+const used = (state: State, providerKey: string) => (state.secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name));
+
+/** Replacements asked for here that have not arrived; a name the setup no longer uses is dropped. */
+const unfinished = (state: State, providerKey: string) => used(state, providerKey).filter((name) => concerns(name, state));
+
+/** The record once `pending` is what is outstanding here: one asked for on another repo or project stays as it was. */
+function outstandingAfter(state: State, providerKey: string, pending: ReadonlySet<string>): Pick<Secrets, 'replacing' | 'replacingAt'> {
+  const names: string[] = [];
+  const places: Record<string, string[]> = {};
+  for (const name of new Set([...used(state, providerKey), ...pending])) {
+    const before = state.secrets?.replacingAt?.[name] ?? [];
+    const place = placeOf(name, state);
+    const elsewhere = before.filter((other) => other !== place);
+    let at: string[] | undefined;
+    if (pending.has(name)) at = place === undefined ? before : [...elsewhere, place];
+    else if (!concerns(name, state)) at = before;
+    // settled here; it may still be asked for somewhere else
+    else if (elsewhere.length > 0 && place !== undefined) at = elsewhere;
+    if (at === undefined) continue;
+    names.push(name);
+    if (at.length > 0) places[name] = at;
+  }
+  // an undefined value is left out of the JSON, which removes the key
+  return { replacing: names.length > 0 ? names : undefined, replacingAt: Object.keys(places).length > 0 ? places : undefined } as Pick<Secrets, 'replacing' | 'replacingAt'>;
+}
 
 type Rule = { read(raw: string): string; valid(value: string): boolean; text: string };
 const TOKEN: Rule = { read: (raw) => raw.trim(), valid: (value) => /^[\x21-\x7e]+$/.test(value), text: 'it must be one line without spaces' };
@@ -127,14 +163,15 @@ async function databasePassword(
 type Secrets = NonNullable<State['secrets']>;
 type Records = Pick<Secrets, 'dbPasswordFor' | 'accessTokenFor' | 'vercelTokenFor'>;
 
-function remember(ctx: Context, patch: Records & { replacing?: string[] | undefined; setFor?: SetFor | undefined; switching?: undefined }): void {
+function remember(ctx: Context, patch: Records & Pick<Secrets, 'replacing' | 'replacingAt'> & { setFor?: SetFor | undefined; switching?: undefined }): void {
   // an undefined value is left out of the JSON, which removes the key
   writeState(ctx.root, { secrets: { ...readState(ctx.root).secrets, ...patch } as Secrets });
 }
 
 /** Saved as soon as a replacement is asked for: a run that stops anywhere after this must not forget it. It only adds. */
 function noteReplacing(ctx: Context, providerKey: string, names: Iterable<string>): void {
-  remember(ctx, { replacing: [...new Set([...unfinished(readState(ctx.root).secrets, providerKey), ...names])] });
+  const state = readState(ctx.root);
+  remember(ctx, outstandingAfter(state, providerKey, new Set([...unfinished(state, providerKey), ...names])));
 }
 
 /** The names on the GitHub environment, which is made here if missing: so a repo that cannot have one stops before any paste. */
@@ -181,10 +218,14 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   // the one write before the summary: it holds nothing yet
   const onGithub = await openEnvironment(ctx, flags, repo, isPrivate);
 
-  const waiting = unfinished(readState(ctx.root).secrets, providerKey);
+  const atStart = readState(ctx.root);
+  const waiting = unfinished(atStart, providerKey);
   const stillSet = waiting.filter((name) => onGithub.includes(name) || onFunction.includes(name));
-  // nothing old can be kept under a name no platform lists
-  if (stillSet.length < waiting.length) remember(ctx, { replacing: stillSet.length > 0 ? stillSet : undefined });
+  // nothing old can be kept under a name no platform lists: said only of the repo and project it was asked for on
+  if (stillSet.length < waiting.length) remember(ctx, outstandingAfter(atStart, providerKey, new Set(stillSet)));
+  for (const name of used(atStart, providerKey).filter((other) => !concerns(other, atStart))) {
+    ctx.log(`WARNING: a replacement of ${name} asked for on ${atStart.secrets?.replacingAt?.[name]?.join(', ')} did not finish, so the old value may still be there. Revoke it where it was made. It stays on record until a run of this step on that repo or project settles it.`);
+  }
 
   report(ctx, `GitHub secrets (${repo}, environment ${ENVIRONMENT}):`, GITHUB_SECRETS, onGithub);
   report(ctx, `Vercel variables (${project.name}, production):`, VERCEL_VARIABLES, onVercel);
@@ -216,8 +257,8 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
 
   const replaced: string[] = [];
   const kept: string[] = [];
-  const pending = new Set(unfinished(records, providerKey));
-  const outstanding = () => (pending.size > 0 ? [...pending] : undefined);
+  const pending = new Set(unfinished(readState(ctx.root), providerKey));
+  const outstanding = () => outstandingAfter(readState(ctx.root), providerKey, pending);
   let vouched: Records = {};
   const before = (name: string) => (pending.has(name) ? `An earlier replacement of ${name} did not finish, so the old value may still be there. ` : '');
   /** Notes what happens to a secret that was already set. Only a person's Keep settles an unfinished replacement. */
@@ -263,7 +304,7 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   if (!(await confirmed(ctx, flags, `${plan} Write them?`, false))) throw new IncompleteError('No secret or variable was written.');
 
   // from here the platforms can hold a mix, so no earlier finished run describes them any more
-  remember(ctx, { ...vouched, replacing: outstanding(), setFor: undefined, switching: undefined });
+  remember(ctx, { ...vouched, ...outstanding(), setFor: undefined, switching: undefined });
 
   /** A write of secrets that a later run may keep: once it arrives, their replacement is settled and recorded. */
   const arriving = ({ what, run }: Write, names: string[]): Write => ({
@@ -272,7 +313,7 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
       await run();
       for (const name of names) {
         pending.delete(name);
-        remember(ctx, { ...isFor[name], replacing: outstanding() });
+        remember(ctx, { ...isFor[name], ...outstanding() });
       }
     },
   });
@@ -320,6 +361,9 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   // kept without a person saying so: the step is not done while a replacement they asked for is outstanding
   if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced).join('\n')}`);
   ctx.log('Your production settings are written. Vercel uses its new values from the next deployment.');
+  // only now is a changed model.yaml safe to push: the function has its provider's key
+  const main = await waitForPush(ctx, () => compareWithMain(ctx.git, repo));
+  if (main.stop !== null && !ctx.interactive) ctx.log(main.stop);
 }
 
 /** The names a finished run set that a platform no longer lists. */
@@ -342,7 +386,7 @@ export const secretsStep: Step = {
     // a platform lists names only, so without a finished run on record nothing says which project a value is for
     if (!secrets?.setFor) return secrets ? 'partial' : 'todo';
     const { setFor } = secrets;
-    const waiting = unfinished(secrets, providerKeyName(ctx.root));
+    const waiting = unfinished(readState(ctx.root), providerKeyName(ctx.root));
     if (waiting.length > 0) {
       ctx.log(`Secrets: the replacement of ${waiting.join(', ')} did not finish.`);
       return 'partial';

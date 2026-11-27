@@ -172,6 +172,7 @@ describe.skipIf(process.platform === 'win32')('deploy.yml scripts', () => {
     const result = smoke('503');
     expect(result.status).not.toBe(0);
     expect(result.log).toContain(HINT);
+    expect(result.log).toMatch(/content\/assistant\/model\.yaml on main.*another provider/);
   });
 
   it.each([['403', 0], ['500', 1]])('HTTP %s exits %i without the hint', (status, code) => {

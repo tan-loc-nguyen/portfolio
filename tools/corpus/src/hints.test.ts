@@ -61,6 +61,23 @@ describe.each(['local', 'prod'] as const)('suggested commands on the %s target',
     expectRunnable(await messageOf(releaseDraft(id, releaseDeps())), target);
   });
 
+  // without it the user runs publish again, and pays for the evals again
+  it.each([
+    ['after the evals passed', { mode: 'all' } as const, /eval passed.*is ready.*activation failed.*nope.*Do not publish again/s],
+    ['with the evals skipped', { mode: 'none' } as const, /is ready.*recorded as skipped.*activation failed.*nope/s],
+  ])('a failed activation inside publish, %s', async (_when, evals, said) => {
+    db.failActivate = new Error('nope');
+    const dir = join(mkdtempSync(join(tmpdir(), 'hints-')), 'corpus');
+    cpSync(corpusDir(LAYOUT.example), dir, { recursive: true });
+    const message = await messageOf(
+      publishCorpus({ db, target, dir, note: 'n', targetUrl: 'http://127.0.0.1:1', evals, runEvals: async (_d, h) => report(h), confirm: async () => true, hook: null, log: () => {} }),
+    );
+    expect(message).toMatch(said);
+    const ready = [...db.versions.keys()].at(-1)!;
+    expect(message).toContain(`\`pnpm corpus activate ${ready} --target ${target}\``);
+    expectRunnable(message, target);
+  });
+
   it('every fingerprint check failure that suggests a command', async () => {
     const reasons: string[] = [];
     const check = async () => reasons.push((await checkFingerprint(db, target)).reason as string);

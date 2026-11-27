@@ -233,6 +233,9 @@ describe('what it says after a change', () => {
     // read in order: nobody is told to push before they are told about the key
     expect(out.indexOf('CRITICAL')).toBeLessThan(out.indexOf('commit'));
     expect(out).toMatch(/code change.*commit.*push.*deploy/is);
+    // the commands, which only the user runs, after the secrets
+    expect(out).toMatch(/After the secrets step.*git add content\/assistant\/model\.yaml.*git commit -m "chore: choose the chat model".*git push origin HEAD:main/s);
+    expect(out).toMatch(/production secrets are set.*push also deploys by itself.*CI/is);
     expect(out).toMatch(/eval fingerprint changes.*warns.*until a full eval.*plain git push shows no warning.*before you push: npm run portfolio -- check/is);
     // the judge stayed on anthropic
     expect(out).toContain('ANTHROPIC_EVAL_API_KEY');

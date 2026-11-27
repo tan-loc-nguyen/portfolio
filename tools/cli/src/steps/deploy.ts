@@ -6,7 +6,7 @@ import { redact } from '@portfolio/platform-tools/run';
 import { readState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName } from '../origin';
 import { confirmed, IncompleteError, type Context, type Step } from '../step';
-import { printWarnings, untested } from '../untested';
+import { checkBeforeDeploy } from '../untested';
 
 const WORKFLOW = 'deploy.yml';
 /** The job of deploy.yml that deploys; its gate skips it when the production environment misses something. */
@@ -16,7 +16,7 @@ const secretsCommand = () => portfolioCommand('secrets');
 
 /** The hint belongs only to a smoke test that got a 503. The log is searched, never shown: it holds whatever the run printed. */
 async function failureHint(ctx: Context, repo: string, id: number): Promise<string> {
-  const means = `the chat function secrets are missing or invalid: run \`${secretsCommand()}\`, then deploy again.`;
+  const means = `the chat function secrets are missing or invalid: run \`${secretsCommand()}\`, then deploy again. It can also be that content/assistant/model.yaml on GitHub's main names another provider than the one whose key you set, so the function asks for a key it does not have: make main's model.yaml the one you mean (commit it, then \`git push origin HEAD:main\`).`;
   try {
     // the response line only: the step's own script is in the log too, and names 503
     return /\bHTTP 503\b/.test(await ctx.github.failedLog(repo, id)) ? `\nThe smoke test got HTTP 503: ${means}` : '';
@@ -107,8 +107,7 @@ export const deployStep: Step = {
   async run(ctx, flags) {
     const { repo, siteUrl } = await deployTargets(ctx);
     ctx.log(`Deploy runs on ${repo} and puts main, as GitHub has it, into production: the database migrations, the chat function and the site. Changes you have not pushed are not deployed. A run started by hand does not wait for CI.`);
-    const { reasons, active } = await untested(ctx);
-    printWarnings(ctx, reasons);
+    const { active } = await checkBeforeDeploy(ctx, 'Nothing was deployed.');
     if (!(await confirmed(ctx, flags, 'Start the Deploy workflow now? It changes your production site.', false))) throw new IncompleteError('Nothing was deployed.');
     const run = await runDeploy(ctx, repo);
     await assertSiteBuilt(ctx, active, run);

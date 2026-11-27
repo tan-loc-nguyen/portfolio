@@ -130,7 +130,7 @@ jobs:
             -H 'content-type: application/json' -H 'Origin: https://not-allowed.invalid' \
             -d '{"sessionId":"00000000-0000-4000-8000-000000000000","message":"hi"}')
           echo "HTTP $status"
-          if [ "$status" = "503" ]; then echo "::error::function secrets missing or invalid: run npm run portfolio -- secrets"; fi
+          if [ "$status" = "503" ]; then echo "::error::function secrets missing or invalid: run npm run portfolio -- secrets (or content/assistant/model.yaml on main names another provider than the one whose key is set)"; fi
           test "$status" = "403"
       - name: Smoke test (the site origin must be allowed, or the chat silently breaks)
         if: vars.SITE_URL != ''
