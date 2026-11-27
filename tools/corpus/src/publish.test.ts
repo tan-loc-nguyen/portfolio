@@ -139,6 +139,13 @@ describe('publishCorpus', () => {
     expect(lines.join('\n')).toMatch(/no site rebuild/);
   });
 
+  it('a failed activation names the retry and says the paid pass is kept', async () => {
+    db.failActivate = new Error('nope');
+    const error = (await publishCorpus(deps({ target: 'prod' })).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(/the eval passed and version [\w-]+ is ready, but activation failed: nope/);
+    expect(error.message).toMatch(/Run `pnpm corpus activate [\w-]+ --target prod` to retry\. Do not publish again/);
+  });
+
   it('refuses example content for a hosted database before any write', async () => {
     await expect(publishCorpus(deps({ targetUrl: 'https://abc.supabase.co' }))).rejects.toThrow(/fixture content/);
     expect(db.versions.size).toBe(0);

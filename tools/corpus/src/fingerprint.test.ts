@@ -54,7 +54,7 @@ beforeEach(() => {
   log = vi.fn();
 });
 
-describe('checkFingerprint (the free deploy check)', () => {
+describe('checkFingerprint (the free check of the active version)', () => {
   it('passes when the recorded fingerprint is the current one', async () => {
     await activeVersion('current');
     expect(await checkFingerprint(db, 'local')).toEqual({ ok: true, mode: 'full' });

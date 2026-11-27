@@ -201,6 +201,10 @@ describe('formatReport', () => {
     expect(out).not.toContain('SMOKE RUN');
   });
 
+  it('says that a failed call, such as a judge 429 that is retried, is charged at its worst-case price', () => {
+    expect(out).toContain('cost: $0.0123 (chat + judge; a failed call, retried or not, counts at its worst-case price)');
+  });
+
   it('says when the cost is incomplete', () => {
     expect(formatReport({ ...report, costComplete: false, unpricedCalls: 2 })).toContain('cost incomplete');
   });

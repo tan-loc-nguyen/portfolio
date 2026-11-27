@@ -303,9 +303,18 @@ describe('what main deploys is part of the warnings', () => {
   it.each([
     ['activate', async () => ['activate', await readyDraft()]],
     ['release', async () => ['release', await readyDraft()]],
-  ])('%s shows it before it asks, and --yes still prints it', async (_name, argv) => {
+    ['recheck', async () => ['recheck']],
+  ])('%s shows it before it asks', async (_name, argv) => {
     await expect(run([...(await argv()), '--target', 'prod'], refusing)).rejects.toThrow(/cancelled/);
     expect(events).toContain(`warning: ${DIFFERS}`);
+  });
+
+  it('recheck prints it with --yes too, and nothing else (it records no version, and no site is rebuilt)', async () => {
+    const recheckCommand = async () => (events.push('recheck'), { pass: true });
+    const loadEvals = async () => ({ recheckCommand }) as unknown as Awaited<ReturnType<RunDeps['loadEvals']>>;
+    await run(['recheck', '--target', 'prod', '--yes'], { mainWarnings, loadEvals });
+    expect(events.filter((e) => e.startsWith('warning:'))).toEqual([`warning: ${DIFFERS}`]);
+    expect(events.indexOf(`warning: ${DIFFERS}`)).toBeLessThan(events.indexOf('recheck'));
   });
 
   it('publish shows it before it asks', async () => {
@@ -333,6 +342,13 @@ describe('what main deploys is part of the warnings', () => {
   it('the local target has no site to rebuild, so it does not look', async () => {
     const looked = vi.fn(mainWarnings);
     await run(['activate', await readyDraft(), '--target', 'local', '--yes'], { mainWarnings: looked });
+    expect(looked).not.toHaveBeenCalled();
+  });
+
+  it('a recheck on the local target does not look either', async () => {
+    const looked = vi.fn(mainWarnings);
+    const loadEvals = async () => ({ recheckCommand: async () => ({ pass: true }) }) as unknown as Awaited<ReturnType<RunDeps['loadEvals']>>;
+    await run(['recheck', '--target', 'local', '--yes'], { mainWarnings: looked, loadEvals });
     expect(looked).not.toHaveBeenCalled();
   });
 });

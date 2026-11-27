@@ -149,7 +149,7 @@ export function formatReport(report: EvalReport): string {
   if (failures.length > 0) out.push(`\nfailures:\n${failures.join('\n')}`);
   out.push(
     `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), RAG TODO at ~${RAG_TODO_TOKENS} (D14)`,
-    `cost: $${report.costUsd.toFixed(4)} (chat + judge)${report.costComplete ? '' : `, cost incomplete: ${report.unpricedCalls} call(s) had unknown or non-final usage and are charged at their worst case; the report fails`}`,
+    `cost: $${report.costUsd.toFixed(4)} (chat + judge; a failed call, retried or not, counts at its worst-case price)${report.costComplete ? '' : `, cost incomplete: ${report.unpricedCalls} call(s) had unknown or non-final usage and are charged at their worst case; the report fails`}`,
   );
   const { cited, expected } = report.citationRate;
   out.push(

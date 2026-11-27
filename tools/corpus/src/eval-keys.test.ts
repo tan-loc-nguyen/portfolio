@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { evalKeyEnv, loadEvalKeys } from './cli';
+import { evalKeyEnv, loadEvalKeys, main, runCorpus } from './cli';
 
 const roots: string[] = [];
 const rootWith = (envLocal?: string) => {
@@ -85,5 +85,26 @@ describe('loadEvalKeys', () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => vi.spyOn(console, name));
     loadEvalKeys(rootWith(FILE), {});
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('main hands the commands the env of evalKeyEnv', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('the eval keys of .env.local, no database from it, and not process.env itself', async () => {
+    for (const name of ['ANTHROPIC_EVAL_API_KEY', 'ANTHROPIC_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) vi.stubEnv(name, undefined);
+    const exitCode = process.exitCode;
+    const run = vi.fn<typeof runCorpus>(async () => 0);
+    try {
+      await main(['maintenance'], { run, root: rootWith(FILE) });
+    } finally {
+      process.exitCode = exitCode;
+    }
+    const env = run.mock.calls[0]?.[1].env as NodeJS.ProcessEnv;
+    expect([env['ANTHROPIC_EVAL_API_KEY'], env['ANTHROPIC_API_KEY']]).toEqual(['eval-from-file', 'prod-from-file']);
+    expect(env).not.toHaveProperty('SUPABASE_URL');
+    expect(env).not.toHaveProperty('SUPABASE_SERVICE_ROLE_KEY');
+    expect(env).not.toBe(process.env);
+    expect(process.env['ANTHROPIC_EVAL_API_KEY']).toBeUndefined();
   });
 });

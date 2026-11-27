@@ -78,7 +78,7 @@ select lives_ok(
 select is(
   (select eval_full_fingerprint from public.corpus_versions where id = '00000000-0000-0000-0000-0000000000b1'),
   null,
-  'and it leaves the full fingerprint null (so it can never satisfy the deploy check)'
+  'and it leaves the full fingerprint null (so it can never satisfy the fingerprint check)'
 );
 
 -- ---------------------------------------------------------------- record_active_eval_pass

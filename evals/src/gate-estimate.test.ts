@@ -7,7 +7,7 @@ import { loadCases } from './cases';
 import { createGate, estimateGate, projectGateCost } from './release-command';
 import { estimateCorpusTokens } from './runner';
 
-const mocked = vi.hoisted(() => ({ printed: [] as string[], runs: [] as number[] }));
+const mocked = vi.hoisted(() => ({ printed: [] as string[], runs: [] as number[], dirsFor: vi.fn() }));
 vi.mock('./runner', async (original) => ({
   ...(await original<object>()),
   runEvals: async (options: { cases: unknown[] }) => {
@@ -19,7 +19,8 @@ vi.mock('./clients', () => ({ evalClients: () => ({}) }));
 // createGate picks its own case directories: the committed ones here too, never data/personal
 vi.mock('./sources', async () => {
   const { checksDir, LAYOUT } = await import('@portfolio/content-tools');
-  return { caseDirsFor: () => [LAYOUT.genericChecks, checksDir(LAYOUT.example)] };
+  mocked.dirsFor.mockImplementation(() => [LAYOUT.genericChecks, checksDir(LAYOUT.example)]);
+  return { caseDirsFor: mocked.dirsFor };
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -57,5 +58,31 @@ describe('before any paid call', () => {
     // printed already when the runner was called
     expect(mocked.runs).toEqual([1]);
     expect(mocked.printed[0]).toMatch(new RegExp(`^${gate.cases} case\\(s\\) x 3 run\\(s\\);.*at most \\$\\d+\\.\\d\\d.*stops above \\$7\\.00`));
+  });
+});
+
+describe('createGate picks its cases by the choice', () => {
+  const env = { ANTHROPIC_EVAL_API_KEY: 'k', OPENAI_EVAL_API_KEY: 'k', OPENROUTER_EVAL_API_KEY: 'k' };
+  const gateOf = (choice: Parameters<typeof createGate>[0]['choice']) => createGate({ env, choice, model: CHAT_CONFIG.model, maxCostUsd: undefined });
+
+  it('a pick runs only the cases of its categories, makes the checks of data/personal optional, and names the case ids', async () => {
+    mocked.dirsFor.mockClear();
+    const gate = await gateOf({ mode: 'pick', categories: ['attack', 'trap'] });
+    const picked = loadCases(dirs).filter((c) => c.category === 'attack' || c.category === 'trap');
+    expect(mocked.dirsFor).toHaveBeenCalledWith({ kind: 'active' }, { ownOptional: true });
+    expect(gate.cases).toBe(picked.length);
+    expect(gate.selection).toEqual({ mode: 'pick', categories: ['attack', 'trap'], caseIds: picked.map((c) => c.id) });
+  });
+
+  it('all runs every case and requires the checks of data/personal', async () => {
+    mocked.dirsFor.mockClear();
+    const gate = await gateOf({ mode: 'all' });
+    expect(mocked.dirsFor).toHaveBeenCalledWith({ kind: 'active' }, { ownOptional: false });
+    expect(gate.cases).toBe(loadCases(dirs).length);
+    expect(gate.selection).toEqual({ mode: 'all' });
+  });
+
+  it('a pick of a category without a case is refused, naming it', async () => {
+    await expect(gateOf({ mode: 'pick', categories: ['attack', 'nothing'] })).rejects.toThrow(/no eval case for: nothing/);
   });
 });

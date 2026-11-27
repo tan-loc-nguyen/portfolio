@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { layout } from '@portfolio/content-tools';
 import { EXAMPLE_CORPUS_DIR, activeRowsToDocs, caseDirsFor, loadCorpusDir, loadSource } from './sources';
 
 describe('loadCorpusDir', () => {
@@ -41,6 +42,26 @@ describe('personal and example sources', () => {
     const dirs = caseDirsFor({ kind: 'example' });
     expect(dirs[0]).toMatch(/content[/\\]assistant[/\\]checks$/);
     expect(dirs[1]).toMatch(/data[/\\]example[/\\]checks$/);
+  });
+});
+
+describe('caseDirsFor with --evals pick (the checks of data/personal are optional)', () => {
+  const rootWith = (checks?: string[]) => {
+    const root = mkdtempSync(join(tmpdir(), 'cd-'));
+    if (checks !== undefined) {
+      mkdirSync(join(root, 'data/personal/checks'), { recursive: true });
+      for (const name of checks) writeFileSync(join(root, 'data/personal/checks', name), '- id: a\n');
+    }
+    return layout(root);
+  };
+
+  it('uses the generic cases alone when the directory is missing or holds no case file, as `content:check` does', () => {
+    for (const l of [rootWith(), rootWith([]), rootWith(['notes.txt'])]) expect(caseDirsFor({ kind: 'active' }, { ownOptional: true, layout: l })).toEqual([l.genericChecks]);
+  });
+
+  it('adds the own cases once there is a case file', () => {
+    const l = rootWith(['mine.yaml']);
+    expect(caseDirsFor({ kind: 'active' }, { ownOptional: true, layout: l })).toEqual([l.genericChecks, join(l.personal, 'checks')]);
   });
 });
 

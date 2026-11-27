@@ -70,3 +70,8 @@ export async function warnBeforeActivate(db: CorpusDb, versionId: string, output
   const compared = version.eval_full_fingerprint !== null ? version : await db.getActive();
   return warn({ compared, mode: version.eval_mode, categories: version.eval_cases ?? [] }, output);
 }
+
+/** For `recheck`: it records no version and rebuilds no site, so only how GitHub's main differs from this clone is shown. */
+export function warnBeforeRecheck(output: Pick<Output, 'main' | 'log'>): Promise<string[]> {
+  return warn({ compared: null, mode: null }, output);
+}

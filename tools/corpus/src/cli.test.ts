@@ -72,6 +72,28 @@ describe('assertReleaseReady (the full content check, personal data and its chec
     rmSync(join(root, 'data/personal/checks'), { recursive: true });
     expect(() => assertReleaseReady(layout(root))).toThrow(/data\/personal\/checks\/ has no \.yaml/);
   });
+
+  describe('by eval mode, without data/personal/checks', () => {
+    const withoutChecks = () => {
+      const root = mkdtempSync(join(tmpdir(), 'repo-'));
+      cpSync(LAYOUT.content, join(root, 'content'), { recursive: true });
+      cpSync(LAYOUT.example, join(root, 'data/personal'), { recursive: true });
+      rmSync(join(root, 'data/personal/checks'), { recursive: true });
+      return layout(root);
+    };
+
+    it('all needs them, none does not', () => {
+      const l = withoutChecks();
+      expect(() => assertReleaseReady(l, { mode: 'all' })).toThrow(/data\/personal\/checks\/ has no \.yaml/);
+      expect(() => assertReleaseReady(l, { mode: 'none' })).not.toThrow();
+    });
+
+    it('pick needs a case for each picked category, and a generic one counts', () => {
+      const l = withoutChecks();
+      expect(() => assertReleaseReady(l, { mode: 'pick', categories: ['attack', 'off_topic'] })).not.toThrow();
+      expect(() => assertReleaseReady(l, { mode: 'pick', categories: ['attack', 'fact'] })).toThrow(/no eval case for the picked category: fact/);
+    });
+  });
 });
 
 describe('readConfig', () => {

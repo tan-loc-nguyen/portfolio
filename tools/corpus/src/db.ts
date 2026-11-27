@@ -88,8 +88,18 @@ function fail(action: string, error: { message: string }): never {
 }
 
 /** CorpusDb over PostgREST with the service-role key. Never log `url`'s credentials or `serviceRoleKey`. */
-export function createSupabaseCorpusDb(url: string, serviceRoleKey: string): CorpusDb {
-  const client = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+export function createSupabaseCorpusDb(url: string, serviceRoleKey: string, { timeoutMs }: { timeoutMs?: number } = {}): CorpusDb {
+  // the global fetch is read per call, so a test can replace it
+  const limited = (ms: number) => ({
+    fetch: (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
+      const limit = AbortSignal.timeout(ms);
+      return fetch(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
+    },
+  });
+  const client = createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    ...(timeoutMs !== undefined && { global: limited(timeoutMs) }),
+  });
 
   return {
     async createDraft(note) {

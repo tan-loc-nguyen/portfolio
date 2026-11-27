@@ -146,7 +146,7 @@ describe('idempotency marker', () => {
 const rpcCalls = (requests: Request[]) =>
   requests.filter((r) => r.url.includes('/rpc/')).map((r) => ({ rpc: r.url.split('/rpc/')[1], body: JSON.parse(r.body) as unknown }));
 
-type Request = { url: string; method: string; headers: Record<string, string>; body: string };
+type Request = { url: string; method: string; headers: Record<string, string>; body: string; signal: AbortSignal | null | undefined };
 
 const VERSION = '11111111-1111-1111-1111-111111111111';
 
@@ -156,7 +156,7 @@ function fakePostgrest(fail?: string) {
   vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
     const url = String(input);
     const method = init.method ?? 'GET';
-    requests.push({ url, method, headers: Object.fromEntries(new Headers(init.headers)), body: typeof init.body === 'string' ? init.body : '' });
+    requests.push({ url, method, headers: Object.fromEntries(new Headers(init.headers)), body: typeof init.body === 'string' ? init.body : '', signal: init.signal });
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (url.includes('/rpc/')) return new Response(null, { status: 204 });
     if (url.includes('/corpus_documents')) return fail === undefined ? new Response(null, { status: 201 }) : json({ message: fail }, 400);
@@ -213,6 +213,13 @@ describe('seedFixtureCorpus (imports in process, with the URL and key it was giv
       { rpc: 'record_eval_skip', body: { p_version: VERSION, p_hash: 'h' } },
       { rpc: 'activate_corpus_version', body: { p_version: VERSION } },
     ]);
+  });
+
+  it('gives every request a timeout, so a stalled local API fails the seed instead of hanging it', async () => {
+    const requests = fakePostgrest();
+    await seed('data/example/corpus');
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(request.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('a failed import reports the head of the error with the key scrubbed, even when the key straddles the cut', async () => {

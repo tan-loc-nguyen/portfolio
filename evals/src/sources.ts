@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LAYOUT, PERSONAL_HINT, checksDir, corpusDir } from '@portfolio/content-tools';
+import type { Layout } from '@portfolio/content-tools';
 import { activeRowsToDocs as rowsToDocs, readActiveRows } from '@portfolio/corpus-tools/active';
 import type { ActiveRow } from '@portfolio/corpus-tools/active';
 import { createSupabaseCorpusDb } from '@portfolio/corpus-tools/db';
@@ -21,12 +22,13 @@ export type SourceSpec = { kind: 'example' } | { kind: 'personal' } | { kind: 'a
  * The case directories for a source: the generic cases of content/assistant/checks plus the checks that go with the data
  * (data/example/checks for `example`, data/personal/checks for everything else: the database holds the owner's corpus).
  */
-export function caseDirsFor(spec: SourceSpec, { ownOptional = false }: { ownOptional?: boolean } = {}): string[] {
-  const data = spec.kind === 'example' ? LAYOUT.example : LAYOUT.personal;
+export function caseDirsFor(spec: SourceSpec, { ownOptional = false, layout = LAYOUT }: { ownOptional?: boolean; layout?: Layout } = {}): string[] {
+  const data = spec.kind === 'example' ? layout.example : layout.personal;
   const own = checksDir(data);
-  if (!existsSync(own) && ownOptional) return [LAYOUT.genericChecks];
+  // an own directory without a case file counts as none, as in `content:check`
+  if (ownOptional && (!existsSync(own) || !readdirSync(own).some((name) => name.endsWith('.yaml')))) return [layout.genericChecks];
   if (!existsSync(own)) throw new Error(`${own} is missing: it holds the eval cases that go with your corpus. ${PERSONAL_HINT}`);
-  return [LAYOUT.genericChecks, own];
+  return [layout.genericChecks, own];
 }
 
 function assertValid(docs: CorpusDoc[], where: string): void {

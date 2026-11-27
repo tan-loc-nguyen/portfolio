@@ -14,8 +14,14 @@ const steps = readdirSync(workflows).flatMap((file) =>
   ),
 );
 // a literal echo only prints text (a notice may name a command for the owner to run); any other line can run one
-const runs = (script: string) => script.split('\n').filter((line) => !/^\s*echo\s+"[^"$`\\]*"\s*$/.test(line)).join('\n');
-const corpusCommands = (script: string) => [...runs(script).matchAll(/pnpm corpus ([\w-]+)/g)].map((m) => m[1] as string);
+const runs = (script: string) =>
+  script
+    .replaceAll(/\\\r?\n/g, ' ') // a line continued with a backslash is one command
+    .split('\n')
+    .filter((line) => !/^\s*echo\s+"[^"$`\\]*"\s*$/.test(line))
+    .join('\n');
+// pnpm or npm, with its own flags and `run`, then `corpus`, an optional `--`, and the command
+const corpusCommands = (script: string) => [...runs(script).matchAll(/\b(?:pnpm|npm)(?:\s+(?:-\S+|run))*\s+corpus(?:\s+--)?\s+([\w-]+)/g)].map((m) => m[1] as string);
 const corpusSteps = steps.flatMap((step) => corpusCommands(step.run).map((command) => ({ ...step, command })));
 
 describe('pnpm corpus in the workflows', () => {
@@ -27,8 +33,20 @@ describe('pnpm corpus in the workflows', () => {
     ['echo go && pnpm corpus import x', 'import'],
     ['echo "$(pnpm corpus publish)"', 'publish'],
     ['echo y | pnpm corpus activate <id>', 'activate'],
-  ])('still sees a command that an echo line runs: %s', (line, command) => {
+    ['pnpm -s corpus import x', 'import'],
+    ['pnpm --silent corpus publish', 'publish'],
+    ['pnpm run corpus activate <id>', 'activate'],
+    ['pnpm run corpus -- release <id>', 'release'],
+    ['npm run corpus -- recheck', 'recheck'],
+    ['pnpm corpus \\\n    import x', 'import'],
+    ['pnpm \\\n  corpus \\\n  --  \\\n  publish', 'publish'],
+  ])('sees the command however it is written (echo, flags, run, npm, a continued line): %s', (line, command) => {
     expect(corpusCommands(`  ${line}`)).toEqual([command]);
+  });
+
+  it('sees nothing in a script that never runs the tool, and counts each command of a multi-line script', () => {
+    expect(corpusCommands('  pnpm test\n  pnpm run build\n  echo corpus import')).toEqual([]);
+    expect(corpusCommands('  pnpm corpus maintenance\n  pnpm -s corpus \\\n    import x')).toEqual(['maintenance', 'import']);
   });
 
   it('does not count a command that a literal notice only names', () => {

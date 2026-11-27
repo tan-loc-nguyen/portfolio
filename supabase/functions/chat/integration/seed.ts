@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { createSupabaseCorpusDb } from '../../../../tools/corpus/src/db.ts';
 import { importCorpus } from '../../../../tools/corpus/src/import.ts';
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 /** Thrown for anything but the local stack. */
 export class NonLocalDatabaseError extends Error {
   constructor() {
@@ -37,7 +39,7 @@ export async function seedFixtureCorpus(o: {
   assertLocalSupabaseUrl(o.apiUrl);
 
   // in process, not through the CLI: only the URL asserted above is used, and nothing loads .env.local
-  const db = createSupabaseCorpusDb(o.apiUrl, o.serviceKey);
+  const db = createSupabaseCorpusDb(o.apiUrl, o.serviceKey, { timeoutMs: REQUEST_TIMEOUT_MS });
   try {
     const { versionId, contentHash } = await importCorpus(resolve(o.repoRoot, o.corpusDir), db, o.note ?? 'TEST ONLY: fixture corpus for the chat integration suite');
     await db.recordEvalSkip(versionId, contentHash);

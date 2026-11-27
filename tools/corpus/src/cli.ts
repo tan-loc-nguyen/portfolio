@@ -27,7 +27,7 @@ import { publishCorpus } from './publish';
 import { RELEASE_COMMAND_URL, activateReady, evaluateDraft, parseReleaseArgs } from './release';
 import type { EvalChoice, EvalSelection, GateReport, ReleaseArgs, ReleaseCommand } from './release';
 import { resolveTarget, type Target, type TargetDeps, type TargetKind } from './target';
-import { warnBeforeActivate, warnBeforeRelease } from './warnings';
+import { warnBeforeActivate, warnBeforeRecheck, warnBeforeRelease } from './warnings';
 
 const USAGE = `usage:
   pnpm corpus publish --target local|prod --evals all|none|pick [--categories a,b] [--max-cost <usd>] [--yes]
@@ -362,6 +362,7 @@ export async function runCorpus(args: Command, deps: RunDeps): Promise<number> {
     }
     case 'recheck': {
       const { target, db } = await open(true);
+      await warnBeforeRecheck({ ...(target.kind === 'prod' && { main: deps.mainWarnings }), log: deps.log });
       await confirmOrStop(target);
       assertRepoCheckout('recheck');
       const { recheckCommand } = await deps.loadEvals();
@@ -422,11 +423,11 @@ export async function loadEvalsEntry(guard: () => void = guardEvalProcess): Prom
   return (await import(RELEASE_COMMAND_URL.href)) as EvalsEntry;
 }
 
-async function main(argv: string[]): Promise<void> {
+export async function main(argv: string[], { run = runCorpus, root = workspaceRoot() }: { run?: typeof runCorpus; root?: string } = {}): Promise<void> {
   const args = parseArgs(argv);
-  const env = evalKeyEnv(workspaceRoot());
+  const env = evalKeyEnv(root);
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  process.exitCode = await runCorpus(args, {
+  process.exitCode = await run(args, {
     env,
     log: (message) => console.log(message),
     interactive,
@@ -439,14 +440,11 @@ async function main(argv: string[]): Promise<void> {
         terminal.close();
       }
     },
-    state: () => readState(workspaceRoot()),
+    state: () => readState(root),
     supabase: createSupabase(),
     vercel: createVercel(),
     github: createGithub(),
-    mainWarnings: async () => {
-      const root = workspaceRoot();
-      return (await compareWithMain((args, opts) => runProcess('git', args, { cwd: root, ...opts }, 'git'), readState(root).github?.repo)).warnings;
-    },
+    mainWarnings: async () => (await compareWithMain((args, opts) => runProcess('git', args, { cwd: root, ...opts }, 'git'), readState(root).github?.repo)).warnings,
     makeDb: createSupabaseCorpusDb,
     triggerHook: (url) => triggerDeployHook(url),
     loadEvals: () => loadEvalsEntry(),
