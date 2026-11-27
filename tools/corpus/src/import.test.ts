@@ -157,6 +157,12 @@ describe('assertImportAllowed (fixtures never reach production, D29)', () => {
     expect(() => assertImportAllowed('/home/me/corpus.local', docs, PROD)).toThrow(/example\.com/);
   });
 
+  it('the refusal names --target local, not an environment variable the CLI no longer reads', async () => {
+    const docs = await fixtureDocs();
+    expect(() => assertImportAllowed(FIXTURES, docs, PROD)).toThrow(/--target local/);
+    expect(() => assertImportAllowed(FIXTURES, docs, PROD)).not.toThrow(/SUPABASE_URL/);
+  });
+
   it('refuses when SUPABASE_URL is missing or unparseable (cannot prove it is local)', async () => {
     const docs = await fixtureDocs();
     expect(() => assertImportAllowed(FIXTURES, docs, undefined)).toThrow();

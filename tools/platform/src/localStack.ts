@@ -1,4 +1,4 @@
-// Whether the local stack a write would reach is this clone's own: another project's database was once written to by this repo.
+// Whether the local stack a write would reach is this clone's own: another project's database can answer on these ports.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -8,7 +8,7 @@ export const PLATFORM_PROVIDED = [
 /** Test and build-mode knobs, never in .env.local. */
 export const TOOLING_ONLY = [
   'UI_SHOWCASE', 'GAME_SHOT_DIR', 'CHAT_SHOT_DIR', 'UI_SHOT_DIR',
-  'API_URL', 'SERVICE_ROLE_KEY', // `supabase status --env` output
+  'API_URL', 'SERVICE_ROLE_KEY', // keys of `supabase status` JSON output
   'ANTHROPIC_BASE_URL', // only tests set it
   'GIT_SSH_COMMAND', 'GIT_SSH', // git's own: `pnpm portfolio` keeps the user's ssh command when it pushes
 ] as const;

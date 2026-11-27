@@ -121,7 +121,7 @@ export function assertImportAllowed(dir: string, docs: readonly CorpusDoc[], sup
   if (reasons.length > 0 && !isLocalUrl(supabaseUrl)) {
     throw new Error(
       `Refusing to import fixture content into a non-local database: ${reasons.join('; ')}. ` +
-        'Fixtures are fictional and must never reach production (D29). Point SUPABASE_URL at the local stack (localhost / 127.0.0.1), ' +
+        'Fixtures are fictional and must never reach production (D29). Use --target local, ' +
         'or import your real corpus directory instead.',
     );
   }

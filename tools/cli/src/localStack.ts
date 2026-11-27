@@ -1,4 +1,4 @@
-// Is the local stack safe to start or write to? Anything not shown to be this project's stops everything (an incident).
+// Is the local stack safe to start or write to? Another project's database can answer on these ports, so any doubt stops.
 import { assertOnlyDockerListens, LocalIdentityError, proveOwnDatabase, stackConfig as readStackConfig, type StackConfig } from '@portfolio/platform-tools/local-stack';
 import { IncompleteError, type Context } from './step';
 

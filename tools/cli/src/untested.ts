@@ -1,4 +1,4 @@
-// What is untested right now (spec 7.8): shown by Deploy now, the domain switch, Status and "Check before push".
+// What is untested right now (spec 7.8): shown by Deploy, the domain switch and "Check before push".
 import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { forForker, portfolioCommand } from '@portfolio/platform-tools/commands';
 import type { CiState } from '@portfolio/platform-tools/github';

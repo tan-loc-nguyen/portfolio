@@ -117,7 +117,7 @@ async function loadFromActive(deps: LoadDeps, env: NodeJS.ProcessEnv): Promise<S
     } catch (error) {
       throw new SafeError(`could not read the active corpus (${describeError(error)})`);
     }
-    if (rows.length === 0) throw new SafeError('deploy build: no active corpus version (release one with `pnpm corpus`)');
+    if (rows.length === 0) throw new SafeError('deploy build: no active corpus version (publish one with `npm run corpus -- publish --target prod --evals all|none|pick`)');
     return docsToContent(activeRowsToDocs(rows), rows[0]?.version_id ?? null, 'the active corpus');
   } finally {
     controller.abort();

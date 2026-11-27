@@ -90,7 +90,7 @@ jobs:
           pnpm corpus active-version || code=$?
           if [ "$code" = 3 ]; then
             echo "active=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::no active corpus: run pnpm corpus publish; the site build was skipped"
+            echo "::notice::no active corpus: run npm run corpus -- publish --target prod --evals <all|none|pick>; the site build was skipped"
           elif [ "$code" = 0 ]; then
             echo "active=true" >> "$GITHUB_OUTPUT"
           else
@@ -130,7 +130,7 @@ jobs:
             -H 'content-type: application/json' -H 'Origin: https://not-allowed.invalid' \
             -d '{"sessionId":"00000000-0000-4000-8000-000000000000","message":"hi"}')
           echo "HTTP $status"
-          if [ "$status" = "503" ]; then echo "::error::function secrets missing or invalid: run pnpm portfolio secrets"; fi
+          if [ "$status" = "503" ]; then echo "::error::function secrets missing or invalid: run npm run portfolio -- secrets"; fi
           test "$status" = "403"
       - name: Smoke test (the site origin must be allowed, or the chat silently breaks)
         if: vars.SITE_URL != ''

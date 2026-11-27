@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writ
 import { dirname, join } from 'node:path';
 import { workspaceRoot, type Runner } from '@portfolio/platform-tools/run';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stackConfig } from '../localStack';
 import type { ProcessSpec, Running } from '../processes';
 import { IncompleteError, MissingFlagError } from '../step';
 import { failed, fakeContext, ok, removeTempRoots, tempRoot, type FakeOptions } from '../testkit';
@@ -402,6 +403,8 @@ describe('chat preview: what it does', () => {
     const error = await chat(result);
     expect(error?.message).toContain('column eval_mode does not exist');
     expect(error?.message).toMatch(/never resets.*npm run db:reset.*erases/is);
+    // the reset goes through the database port, which the proof of the API does not speak for
+    expect(error?.message).toContain(`first check who listens on port ${stackConfig(REPO).db}`);
     expect(result.specs).toEqual([]);
   });
 

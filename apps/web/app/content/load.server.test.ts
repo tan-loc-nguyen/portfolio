@@ -161,6 +161,10 @@ describe('deploy build: the active corpus or a failed build (spec 7.6)', () => {
     await expect(loadReal({ read: fakeRead([]), warn: quiet(), env: DEPLOY, personalDir: personalCorpus() })).rejects.toThrow(/no active corpus version/);
   });
 
+  it('deploy build with no active rows names the publish command with its flags', async () => {
+    await expect(loadReal({ read: fakeRead([]), warn: quiet(), env: DEPLOY, personalDir: personalCorpus() })).rejects.toThrow('npm run corpus -- publish --target prod --evals all|none|pick');
+  });
+
   it('maps the rows through the shared validators, sorted, with the version id', async () => {
     const warn = quiet();
     const content = await loadSiteContent({ read: fakeRead(goodRows), warn, env: DEPLOY });

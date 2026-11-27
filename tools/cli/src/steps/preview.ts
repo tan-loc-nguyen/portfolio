@@ -123,14 +123,14 @@ async function ownStack(ctx: Context, config: StackConfig): Promise<{ url: strin
   return local;
 }
 
-async function seed(ctx: Context, prove: () => Promise<void>): Promise<void> {
+async function seed(ctx: Context, dbPort: number, prove: () => Promise<void>): Promise<void> {
   // it takes the address and key from `supabase status` itself, proves the database as above, and records the evals as skipped
   const result = await ctx.node(['--import', 'tsx', join(ctx.root, 'supabase', 'functions', 'chat', 'integration', 'seed-local.ts'), '--personal']);
   if (result.code !== 0) {
     // a reset is only ever named for a database still shown to be ours; if it is not, what the seed said is dropped too
     await prove();
     throw new IncompleteError(
-      `Adding your corpus to the local database failed:\n${(result.stderr || result.stdout).trim()}\nThis never resets a database. If the local database is behind the migrations, \`npm run db:reset\` rebuilds it, and erases everything in the local database: run it yourself only if you want that.`,
+      `Adding your corpus to the local database failed:\n${(result.stderr || result.stdout).trim()}\nThis never resets a database. If the local database is behind the migrations, \`npm run db:reset\` rebuilds it, and erases everything in the local database. It uses port ${dbPort}: first check who listens on port ${dbPort} (only this project's Docker containers should), and run it yourself only if you want that.`,
     );
   }
   // its last line points at the manual steps, which this preview does itself
@@ -159,7 +159,7 @@ async function chatPreview(ctx: Context, flags: Flags): Promise<void> {
   const config = stackConfig(ctx.root);
   const local = await ownStack(ctx, config);
   const prove = () => proveStack(ctx, config, local, 'The page and the chat were not started.');
-  await seed(ctx, prove);
+  await seed(ctx, config.db, prove);
   // again: the seed took a while, and from here the page passes chat questions to that address
   await prove();
   // the one writer of the local function env, from .env.local

@@ -11,6 +11,7 @@ vi.mock('./proc.ts', async (importOriginal) => ({ ...(await importOriginal<typeo
 
 import { alreadySeededId, parseSeedArgs, parseStackEnv, readCorpusFiles, readLocalStack, seedLocal, seedNote } from './seed-local.ts';
 import { NonLocalDatabaseError, assertLocalSupabaseUrl, seedFixtureCorpus } from './seed.ts';
+import { stackConfig } from '../../../../tools/platform/src/localStack.ts';
 
 describe('parseStackEnv', () => {
   it('reads API_URL and SERVICE_ROLE_KEY, ignoring surrounding text', () => {
@@ -292,6 +293,8 @@ describe('seedLocal: nothing before the database is proven to be this project\'s
     const made = deps({ read: () => new Response('{}', { status: 404 }) });
     const error = await run(made);
     expect(error?.message).toMatch(/HTTP 404.*db:reset.*erases/s);
+    // the reset goes through the database port, which the proof of the API does not speak for
+    expect(error?.message).toContain(`first check who listens on port ${stackConfig(REPO).db}`);
     expect(through(made)).toEqual([`prove ${STACK.apiUrl}`, `read ${STACK.apiUrl}`, `prove ${STACK.apiUrl}`]);
   });
 

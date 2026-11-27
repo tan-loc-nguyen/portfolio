@@ -126,7 +126,8 @@ describe.skipIf(process.platform === 'win32')('deploy.yml scripts', () => {
   // the pre-hook prints before the CLI does, so only the exit code may decide
   const pnpmExits = (code: number) => `pnpm() { echo 'content:build: up to date'; echo 'no active corpus version'; return ${code}; }`;
   const corpusScript = () => step('pnpm corpus active-version').run as string;
-  const NOTICE = '::notice::no active corpus: run pnpm corpus publish; the site build was skipped';
+  // a forker has no pnpm on PATH, and publish needs both flags
+  const NOTICE = '::notice::no active corpus: run npm run corpus -- publish --target prod --evals <all|none|pick>; the site build was skipped';
 
   it('exit 0 builds the site', () => {
     const result = run(corpusScript(), {}, pnpmExits(0));
@@ -164,7 +165,7 @@ describe.skipIf(process.platform === 'win32')('deploy.yml scripts', () => {
     expect(result.log).not.toContain('ran:');
   });
 
-  const HINT = 'function secrets missing or invalid: run pnpm portfolio secrets';
+  const HINT = 'function secrets missing or invalid: run npm run portfolio -- secrets';
   const smoke = (status: string) => run(step('https://not-allowed.invalid').run as string, { SUPABASE_URL: 'https://example.invalid' }, `curl() { printf ${status}; }`);
 
   it('a 503 from the smoke test names the fix and fails', () => {

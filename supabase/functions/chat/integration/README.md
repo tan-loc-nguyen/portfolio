@@ -10,6 +10,10 @@ in config.toml are added, and there are none). Do not import from here in functi
 
 ## Run
 
+Both commands are for contributors and need Docker and `pnpm` on your PATH (the harness calls it; see "Development" in the root
+README). **They erase the local database, and they do not check whose database answers:** first look at what listens on ports
+55321 and 55322 (`lsof -nP -iTCP -sTCP:LISTEN`, and `docker ps`). There should be nothing, or this project's containers.
+
 ```
 pnpm test:integration   # only integration.test.ts; vitest.integration.config.ts opts in, so plain `pnpm test` skips it
 pnpm record:sse         # rewrites apps/web/e2e/fixtures/{cited-answer,handoff,session-limit}.sse (deterministic or it fails)
@@ -32,6 +36,16 @@ already has, each running a few lines of Perl that forward TCP, make the suite s
 - **function:** a free loopback port on the host, forwarded to the edge runtime itself. Kong's `cors` plugin would replace
   the function's CORS headers with `*` (the hosted gateway does not), so the suite goes past it.
 
+A run that was killed hard can leave its bridges behind. The next run replaces them; to remove them yourself (the names end in
+the `project_id` of `supabase/config.toml`):
+
+```
+docker rm -f chat-it-model-portfolio chat-it-function-portfolio
+```
+
+The suite fakes Anthropic only and gives the function only a fake Anthropic key, so it expects `chat.provider: anthropic` in
+`content/assistant/model.yaml`.
+
 Docker Desktop forwards `host.docker.internal` to the host's loopback. Linux does not, so there the fake binds to the stack
 network's gateway address (the host, as containers see it). Docker Desktop inside WSL is not covered.
 
@@ -40,7 +54,7 @@ Secrets (the local service key) are read with `supabase status` and never printe
 ## CI
 
 The `database` job runs on `ubuntu-latest`, which has Docker. It needs Node 26 and `pnpm install` (brings the pinned
-`supabase` CLI), network for the image pulls, and a job timeout of 15 to 20 minutes (the suite is ~80 s warm). The
+`supabase` CLI), network for the image pulls, and a generous job timeout (`ci.yml` uses 25 minutes; the suite is ~80 s warm). The
 harness's own limits: 10 min for `db:start`, 3 min for other commands, 2.5 min for the function to answer.
 
 ## Teardown

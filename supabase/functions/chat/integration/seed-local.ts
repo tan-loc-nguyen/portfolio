@@ -139,7 +139,8 @@ export async function seedLocal(argv: string[], deps: SeedDeps = REAL): Promise<
   if (!response.ok) {
     // a reset is only named for a database that is still proven to be this project's
     await deps.prove(stack);
-    throw new Error(`could not read corpus_versions (HTTP ${response.status}): is the local database migrated? \`pnpm db:reset\` rebuilds it, and erases everything in it.`);
+    const port = stackConfig(deps.root).db;
+    throw new Error(`could not read corpus_versions (HTTP ${response.status}): is the local database migrated? \`npm run db:reset\` rebuilds it, and erases everything in it. It uses port ${port}: first check who listens on port ${port}; only this project's Docker containers should.`);
   }
   const existing = alreadySeededId((await response.json()) as Array<{ id: string; note: string | null }>, note);
   if (existing !== null) {
@@ -148,7 +149,7 @@ export async function seedLocal(argv: string[], deps: SeedDeps = REAL): Promise<
     const { versionId } = await deps.seed({ apiUrl, serviceKey, repoRoot: deps.root, corpusDir: dir, note });
     deps.log(`Seeded ${label} and activated version ${versionId} (evals recorded as skipped). A previously active version, if any, is now archived.`);
   }
-  deps.log('Next: serve the function with a real key (README, "Local real-AI run" step 2-3), then start the web app against this stack.');
+  deps.log('Next: serve the function with a real key (README, "Local real-AI run"), then start the web app against this stack.');
 }
 
 // Run only as a script, not when a test imports the pure parts above.
