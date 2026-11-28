@@ -156,7 +156,8 @@ async function viaHandler(wire: Wire, history: StoredTurn[], lastUsage: Extract<
     events,
     ledger,
     saved: db.calls.filter((c) => c.method === 'saveTurn').map((c) => c.args[1]),
-    unanswered: db.calls.filter((c) => c.method === 'logUnanswered').map((c) => c.args),
+    // in the shape the golden files were written in: the sure gaps, without the context saved with them since (turn.test.ts covers that)
+    unanswered: db.calls.filter((c) => c.method === 'logUnanswered' && (c.args[3] as { source: string }).source === 'not_in_corpus').map((c) => c.args.slice(0, 3)),
   };
 }
 

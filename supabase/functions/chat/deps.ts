@@ -228,12 +228,15 @@ export function createChatDb(client: DbClient, limits: typeof LIMITS = LIMITS): 
       await rpc('release', 'release_spend', { p_id: id });
     },
 
-    async logUnanswered(session, question, versionId) {
-      const data = await rpc('log_unanswered', 'log_unanswered', {
+    async logUnanswered(session, question, versionId, gap) {
+      const data = await rpc('log_unanswered', 'record_question', {
         p_session: session,
         p_question: question,
         p_version: versionId,
         p_max: limits.unansweredPerSession,
+        p_source: gap.source,
+        p_previous: gap.previousQuestion,
+        p_reply: gap.reply,
       });
       return data === true;
     },

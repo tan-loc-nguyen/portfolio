@@ -53,6 +53,7 @@ function fakeClient(reply: Reply | (() => Reply) = {}) {
   return { client, calls };
 }
 
+const CONTEXT = { source: 'not_in_corpus', previousQuestion: null, reply: 'r' } as const;
 const DOC_ROW = { slug: 'profile', type: 'profile', title: 'Profile', url: null, frontmatter: { type: 'profile' }, body: 'Hello' };
 const ADMITTED_JSON = { allowed: true, visitor_messages: 3, nudge: false, version_id: VERSION, history: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }, { role: 'assistant', content: [{ type: 'text', text: 'yo' }] }] };
 
@@ -85,7 +86,7 @@ describe('RPC names and parameters (exact)', () => {
     await db.release('res-1');
     await db.finish(SESSION);
     const unanswered = fakeClient({ data: true });
-    await createChatDb(unanswered.client).logUnanswered(SESSION, 'q?', VERSION);
+    await createChatDb(unanswered.client).logUnanswered(SESSION, 'q?', VERSION, { source: 'judgement', previousQuestion: 'before', reply: 'a reply' });
     expect(calls).toEqual([
       { kind: 'rpc', fn: 'reserve_spend', args: { p_amount: 0.05, p_cap: LIMITS.spendCapUsd } },
       { kind: 'rpc', fn: 'settle_spend', args: { p_id: 'res-1', p_actual: 0.01 } },
@@ -93,7 +94,7 @@ describe('RPC names and parameters (exact)', () => {
       { kind: 'rpc', fn: 'finish_message', args: { p_session: SESSION } },
     ]);
     expect(unanswered.calls).toEqual([
-      { kind: 'rpc', fn: 'log_unanswered', args: { p_session: SESSION, p_question: 'q?', p_version: VERSION, p_max: LIMITS.unansweredPerSession } },
+      { kind: 'rpc', fn: 'record_question', args: { p_session: SESSION, p_question: 'q?', p_version: VERSION, p_max: LIMITS.unansweredPerSession, p_source: 'judgement', p_previous: 'before', p_reply: 'a reply' } },
     ]);
   });
   it('docs reads corpus_documents of one version ordered by slug', async () => {
@@ -156,9 +157,9 @@ describe('results', () => {
     }
   });
   it('logUnanswered returns true only for a literal true', async () => {
-    expect(await createChatDb(fakeClient({ data: true }).client).logUnanswered(SESSION, 'q', VERSION)).toBe(true);
-    expect(await createChatDb(fakeClient({ data: false }).client).logUnanswered(SESSION, 'q', VERSION)).toBe(false);
-    expect(await createChatDb(fakeClient({ data: null }).client).logUnanswered(SESSION, 'q', VERSION)).toBe(false);
+    expect(await createChatDb(fakeClient({ data: true }).client).logUnanswered(SESSION, 'q', VERSION, CONTEXT)).toBe(true);
+    expect(await createChatDb(fakeClient({ data: false }).client).logUnanswered(SESSION, 'q', VERSION, CONTEXT)).toBe(false);
+    expect(await createChatDb(fakeClient({ data: null }).client).logUnanswered(SESSION, 'q', VERSION, CONTEXT)).toBe(false);
   });
   it('docs maps rows to CorpusDoc', async () => {
     const docs = await createChatDb(fakeClient({ data: [DOC_ROW, { ...DOC_ROW, slug: 'b', url: 'https://x.dev' }] }).client).docs(VERSION);
@@ -209,7 +210,7 @@ describe('errors carry no payload', () => {
     ['reserve', (db) => db.reserve(1, 10)],
     ['settle', (db) => db.settle('r', 1)],
     ['release', (db) => db.release('r')],
-    ['logUnanswered', (db) => db.logUnanswered(SESSION, 'visitor secret question', VERSION)],
+    ['logUnanswered', (db) => db.logUnanswered(SESSION, 'visitor secret question', VERSION, CONTEXT)],
     ['finish', (db) => db.finish(SESSION)],
   ];
 

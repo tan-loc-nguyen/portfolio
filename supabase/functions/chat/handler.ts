@@ -12,6 +12,12 @@ export type BeginTurnResult =
   | { allowed: true; visitorMessages: number; nudge: boolean; versionId: string; history: StoredTurn[] }
   | { allowed: false; notice: 'session_limit' | 'rate_limited' | 'busy' | 'not_ready' };
 
+/** Why a question may be one the documents cannot answer: the model said so, judged a fit, or cited nothing. */
+export type GapSource = 'not_in_corpus' | 'judgement' | 'no_sources';
+
+/** What is kept with such a question, for the owner's review. Already redacted. */
+export type SavedGap = { source: GapSource; previousQuestion: string | null; reply: string };
+
 /** Everything needed from the database; deps.ts passes LIMITS to the SQL functions. */
 export interface ChatDb {
   beginTurn(session: string, ipHash: string): Promise<BeginTurnResult>;
@@ -20,7 +26,7 @@ export interface ChatDb {
   reserve(amount: number, cap: number): Promise<string | null>;
   settle(id: string, usd: number): Promise<void>;
   release(id: string): Promise<void>;
-  logUnanswered(session: string, question: string, versionId: string): Promise<boolean>;
+  logUnanswered(session: string, question: string, versionId: string, gap: SavedGap): Promise<boolean>;
   finish(session: string): Promise<void>;
 }
 
@@ -58,7 +64,7 @@ export function withDocsCache(db: ChatDb): ChatDb {
     reserve: (amount, cap) => db.reserve(amount, cap),
     settle: (id, usd) => db.settle(id, usd),
     release: (id) => db.release(id),
-    logUnanswered: (session, question, versionId) => db.logUnanswered(session, question, versionId),
+    logUnanswered: (session, question, versionId, gap) => db.logUnanswered(session, question, versionId, gap),
     finish: (session) => db.finish(session),
   };
 }

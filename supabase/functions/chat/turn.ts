@@ -2,7 +2,7 @@
 // Owns the in-flight lock: `db.finish` once on every path before `done` (sent once, last).
 import { CHAT_CONFIG, LIMITS, log, redactPii, runChatTurn } from '@portfolio/shared/chat';
 import type { CorpusDoc, TurnResult } from '@portfolio/shared/chat';
-import type { AdmittedTurn, ChatDb, TurnRunner } from './handler.ts';
+import type { AdmittedTurn, GapSource, ChatDb, TurnRunner } from './handler.ts';
 import { knownCostUsd, reservationUsd, withSpendReservation } from './spend.ts';
 import { errorKind } from './util.ts';
 
@@ -126,7 +126,8 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   if (signal.aborted) log('chat.client_abort', { step: 'during_model' });
 
   await persist(ctx, turn, complete);
-  if (turn?.handoff === 'not_in_corpus') await logUnanswered(ctx);
+  const source = gapSource(turn);
+  if (source !== null) await logUnanswered(ctx, source, turn);
 
   log('chat.done', {
     versionId: ctx.versionId,
@@ -162,11 +163,30 @@ async function persist(ctx: AdmittedTurn, turn: TurnResult | null, complete: boo
   }
 }
 
-/** The `not_in_corpus` question, redacted then cut to the message limit (redaction can lengthen it). */
-async function logUnanswered(ctx: AdmittedTurn): Promise<void> {
+/** Whether the owner should review this question: sure when the model says so, otherwise only after a finished answer. */
+function gapSource(turn: TurnResult | null): GapSource | null {
+  if (turn?.handoff === 'not_in_corpus') return 'not_in_corpus';
+  if (!turn?.complete) return null;
+  if (turn.handoff === 'judgement') return 'judgement';
+  // nothing cited and nothing handed off: a missed gap, or small talk the review sorts out
+  return turn.handoff === null && turn.citations === 0 ? 'no_sources' : null;
+}
+
+const textOfBlocks = (content: unknown): string => (Array.isArray(content) ? content.map((block) => (block as { text?: unknown } | null)?.text).filter((text) => typeof text === 'string').join('') : '');
+
+/** Redacted, then cut: redaction can lengthen a text. */
+const kept = (text: string, max: number) => [...redactPii(text)].slice(0, max).join('');
+
+/** The question, with what is needed to understand it later: the one before it and the reply. */
+async function logUnanswered(ctx: AdmittedTurn, source: GapSource, turn: TurnResult | null): Promise<void> {
   try {
-    const question = [...redactPii(ctx.message)].slice(0, LIMITS.maxMessageChars).join('');
-    await ctx.db.logUnanswered(ctx.sessionId, question, ctx.versionId);
+    const before = [...ctx.history].reverse().find((entry) => entry.role === 'user');
+    const previous = before ? kept(textOfBlocks(before.content), LIMITS.maxMessageChars) : '';
+    await ctx.db.logUnanswered(ctx.sessionId, kept(ctx.message, LIMITS.maxMessageChars), ctx.versionId, {
+      source,
+      previousQuestion: previous === '' ? null : previous,
+      reply: kept(textOfBlocks(turn?.assistantContent), LIMITS.savedReplyChars),
+    });
   } catch (err) {
     log('chat.db_error', { step: 'log_unanswered', kind: errorKind(err) });
   }

@@ -39,6 +39,11 @@ const textOf = (events: ChatEvent[]) => events.flatMap((e) => (e.type === 'text'
 const doneOf = (events: ChatEvent[]) => events.at(-1) as Extract<ChatEvent, { type: 'done' }>;
 const methods = (db: FakeDb) => db.calls.map((c) => c.method);
 const saved = (db: FakeDb) => db.calls.filter((c) => c.method === 'saveTurn').map((c) => c.args[1] as StoredTurn & { versionId: string; complete: boolean });
+/** What was saved for the owner to review, with the question. */
+const savedGap = (db: FakeDb) => {
+  const [, question, , context] = db.calls.find((c) => c.method === 'logUnanswered')?.args ?? [];
+  return { question, ...(context as object) } as { question: string; source: string; previousQuestion: string | null; reply: string };
+};
 const settleArgs = (db: FakeDb) => db.calls.filter((c) => c.method === 'settle').map((c) => c.args as [string, number]);
 const reservedAmount = (db: FakeDb) => db.calls.find((c) => c.method === 'reserve')?.args[0] as number;
 
@@ -182,11 +187,11 @@ describe('a successful turn', () => {
     expect(full).toBeGreaterThan(half);
   });
 
-  it('a safety-net handoff (a finished answer with no citation) reaches the client and does not log an unanswered question', async () => {
+  it('a safety-net handoff (a finished answer with no citation) reaches the client and saves the question as a possible gap', async () => {
     const { handler, db } = setup({ steps: rawAnswer({ text: ['Hello! Ask me about Tan.'] }) });
     const { events } = await readEvents(await handler(chatRequest()));
     expect(shape(events)).toEqual(['text', 'handoff:safety_net', 'done']);
-    expect(db.count('logUnanswered')).toBe(0);
+    expect(savedGap(db)).toMatchObject({ source: 'no_sources', reply: 'Hello! Ask me about Tan.', previousQuestion: null });
   });
 });
 
@@ -213,7 +218,8 @@ describe('persistence and the unanswered log', () => {
     const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: 'Did Alex work at Google? Mail me: dan@example.com' })));
     expect(events.some((e) => e.type === 'handoff' && e.reason === 'not_in_corpus')).toBe(true);
     expect(methods(db)).toEqual(['beginTurn', 'docs', 'reserve', 'settle', 'saveTurn', 'saveTurn', 'logUnanswered', 'finish']);
-    expect(db.calls.find((c) => c.method === 'logUnanswered')?.args).toEqual([SESSION, 'Did Alex work at Google? Mail me: [email]', VERSION]);
+    expect(db.calls.find((c) => c.method === 'logUnanswered')?.args.slice(0, 3)).toEqual([SESSION, 'Did Alex work at Google? Mail me: [email]', VERSION]);
+    expect(savedGap(db)).toMatchObject({ source: 'not_in_corpus', previousQuestion: null });
     expectLedgerOnce(db);
   });
 
@@ -229,15 +235,36 @@ describe('persistence and the unanswered log', () => {
   });
 
   it.each([
-    ['judgement', rawAnswer({ cite: 0, handoff: 'judgement' })],
     ['contact_request', rawAnswer({ cite: 0, handoff: 'contact_request' })],
-    ['safety_net', rawAnswer({ text: ['Hi'] })],
-    ['no handoff', rawAnswer({ cite: 0 })],
+    ['an uncited contact_request', rawAnswer({ text: ['Reach Alex directly.'], handoff: 'contact_request' })],
+    ['a cited answer with no handoff', rawAnswer({ cite: 0 })],
   ])('%s: nothing is logged as unanswered', async (_n, steps) => {
     const { handler, db } = setup({ steps });
     await (await handler(chatRequest())).text();
     expect(db.count('logUnanswered')).toBe(0);
   });
+
+  it('a judgement answer saves its question too: what the notes do not show may be a gap', async () => {
+    const { handler, db } = setup({ steps: rawAnswer({ cite: 0, handoff: 'judgement' }) });
+    await (await handler(chatRequest({ sessionId: SESSION, message: 'Is Alex a good fit to lead?' }))).text();
+    expect(savedGap(db)).toMatchObject({ question: 'Is Alex a good fit to lead?', source: 'judgement' });
+  });
+
+  it('saves the question before this one and the reply, both redacted, and cuts a long reply', async () => {
+    const history: StoredTurn[] = [
+      { role: 'user', content: [{ type: 'text', text: 'an older question' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'an older answer' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Where did Alex work? I am eve@example.com' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'At Acme.' }] },
+    ];
+    const { handler, db } = setup({ begin: { ...ADMIT, history }, steps: rawAnswer({ text: [`Write to bob@example.com. ${'word '.repeat(LIMITS.savedReplyChars)}`] }) });
+    await (await handler(chatRequest({ sessionId: SESSION, message: 'And what about there?' }))).text();
+    const gap = savedGap(db);
+    expect(gap.previousQuestion).toBe('Where did Alex work? I am [email]');
+    expect(gap.reply.startsWith('Write to [email].')).toBe(true);
+    expect([...gap.reply].length).toBe(LIMITS.savedReplyChars);
+  });
+
 
   it('an incomplete answer is saved with complete:false (partial text) and a finished answer with complete:true', async () => {
     const events = rawAnswer({ text: ['partial ', 'text'] });

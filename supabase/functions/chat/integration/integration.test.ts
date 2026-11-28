@@ -160,11 +160,13 @@ describe.runIf(process.env['SUPABASE_INTEGRATION'])('chat function (integration,
     expect(events).toContainEqual({ type: 'handoff', reason: 'not_in_corpus' });
     expect(doneOf(events)).toMatchObject({ complete: true });
 
-    const unanswered = await sql<{ question: string; status: string; corpus_version_id: string }>(
-      `select question, status, corpus_version_id from public.unanswered_questions where session_id = '${session}'`,
+    const unanswered = await sql<{ question: string; status: string; corpus_version_id: string; source: string; reply: string; times: number }>(
+      `select question, status, corpus_version_id, source, reply, times from public.unanswered_questions where session_id = '${session}'`,
     );
     expect(unanswered).toHaveLength(1);
     expect(unanswered[0]?.status).toBe('new');
+    expect(unanswered[0]).toMatchObject({ source: 'not_in_corpus', times: 1 });
+    expect(unanswered[0]?.reply.length).toBeGreaterThan(0);
     expect(unanswered[0]?.corpus_version_id).toBe(h.versionId);
     expect(unanswered[0]?.question).toContain('[email]');
     expect(unanswered[0]?.question).toContain('[phone]');

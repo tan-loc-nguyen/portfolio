@@ -13,6 +13,8 @@ describe('LIMITS', () => {
       historyTurns: 24, // stored history sent to the model
       spendCapUsd: 10, // per calendar month, UTC
       unansweredPerSession: 3, // max logged unanswered questions per session
+      questionRetentionDays: 90, // saved questions, reviewed or not
+      savedReplyChars: 2000, // of the reply kept with a saved question
       retentionDays: 7, // conversation history retention
       staleReservationMinutes: 10, // stale spend reservations settled by cron
       heartbeatMs: 5000, // SSE heartbeat

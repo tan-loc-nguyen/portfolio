@@ -9,6 +9,8 @@ export const LIMITS = {
   historyTurns: 24, // stored turns sent to the model
   spendCapUsd: 10, // per calendar month, UTC
   unansweredPerSession: 3, // max unanswered questions logged per session
+  questionRetentionDays: 90, // saved questions, reviewed or not
+  savedReplyChars: 2000, // of the reply kept with a saved question
   retentionDays: 7, // conversation history retention
   staleReservationMinutes: 10, // older open reservations are settled by the daily cron
   heartbeatMs: 5000, // SSE heartbeat interval
