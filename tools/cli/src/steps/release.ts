@@ -15,6 +15,7 @@ import { parseCorpusDir } from '@portfolio/shared/node';
 import { keysIn, runCorpusCommand } from '../corpusCommand';
 import { corpusTools } from '../runtime';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags, type Step, type StepStatus } from '../step';
+import { explainKey } from '../keyHelp';
 import { checkBeforeDeploy } from '../untested';
 import { deployTargets, runDeploy, secretsMismatch } from './deploy';
 
@@ -132,6 +133,7 @@ async function evalEnv(ctx: Context, tools: Tools): Promise<NodeJS.ProcessEnv> {
     if (!ctx.interactive) {
       throw new UsageError(`no eval key for ${provider}: set ${names.eval} (or ${names.chat}) in your shell or in .env.local, or save one with \`${portfolioCommand('eval-key')}\`. Nothing was done.`);
     }
+    explainKey(ctx, names.eval);
     const pasted = (await ctx.ui.password(`${names.eval}: paste a ${provider} key for this eval run (hidden; used for this run only and not saved. Settings, Eval key saves one)`)).trim();
     if (pasted === '') throw new IncompleteError('No eval key, so nothing was published. To publish without evals, choose None (recorded as skipped).');
     env[names.eval] = pasted;

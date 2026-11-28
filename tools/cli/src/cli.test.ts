@@ -1,7 +1,7 @@
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { main } from './cli';
-import { CancelledError, type Action, type Step } from './step';
+import { CancelledError, MissingFlagError, type Action, type Step } from './step';
 import { ACTIONS, STEPS } from './steps';
 import { fakeContext, fakeGit, removeTempRoots, type FakeOptions } from './testkit';
 
@@ -193,5 +193,21 @@ describe('help', () => {
     for (const command of [...STEPS, ...ACTIONS]) expect(result.output).toContain(command.id);
     // a forker has no pnpm on PATH after setup
     expect(result.output).not.toContain('pnpm ');
+  });
+});
+
+describe('a one-command form that stops for want of an answer', () => {
+  const needsFlag: Action = { id: 'domain', title: 'Site address', run: async () => { throw new MissingFlagError('--yes', 'needed to confirm'); } };
+
+  it('at a terminal says that this form never asks, and where setup does', async () => {
+    const result = await portfolio(['domain'], { actions: [needsFlag], tty: true });
+    expect(result.output).toMatch(/This form never asks.*npm run portfolio.*menu/s);
+  });
+
+  it('in a script, or with --yes, adds nothing', async () => {
+    for (const [args, tty] of [[['domain'], false], [['domain', '--yes'], true]] as const) {
+      const result = await portfolio([...args], { actions: [needsFlag], tty });
+      expect(result.output).not.toContain('This form never asks');
+    }
   });
 });

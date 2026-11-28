@@ -13,6 +13,7 @@ import {
   type OpenRouterModel, type Role,
 } from '../prices';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
+import { explainKey } from '../keyHelp';
 
 type PriceKey = keyof Prices;
 const PRICE_FLAGS: Record<PriceKey, string> = { input: 'input', output: 'output', cacheRead: 'cache-read', cacheWrite: 'cache-write' };
@@ -90,6 +91,7 @@ async function listingKey({ ctx, keys }: Session, role: Role, provider: Provider
   }
   const kept = keys.get(provider);
   if (kept !== undefined) return kept;
+  explainKey(ctx, names.chat);
   const pasted = (await ctx.ui.password(`${names.chat}: paste your key to list the ${provider} models (hidden, used only for that, not saved). Enter skips: you type the id.`)).trim();
   keys.set(provider, pasted);
   return pasted;

@@ -152,7 +152,7 @@ async function waitForDns(ctx: Context, project: VercelProject, domain: string, 
     }
     if (look >= looks) {
       throw new IncompleteError(
-        `${domain} is not verified yet.${failure} Nothing else was changed: your site still uses ${siteUrl}. When the DNS records are in place (that can take hours), run \`${portfolioCommand('domain', '--domain', domain)}\` again.`,
+        `${domain} is not verified yet.${failure} Nothing else was changed: your site still uses ${siteUrl}. When the DNS records are in place (that can take hours), ${ctx.interactive ? 'choose Settings, Domain, again' : `run \`${portfolioCommand('domain', '--domain', domain)}\` again`}.`,
       );
     }
     if (look === 0) ctx.log(`Add the records above at your DNS provider (DNS only, no proxy). Looking again every ${LOOK_MS / 1000} s for up to ${minutes} min. Ctrl+C stops; running this again carries on and adds nothing twice.`);

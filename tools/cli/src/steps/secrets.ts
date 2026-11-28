@@ -8,6 +8,7 @@ import { redact, ToolMissingError } from '@portfolio/platform-tools/run';
 import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { readState, writeState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName, assertSiteOrigin, siteOriginWrites, writeInOrder, type Write } from '../origin';
+import { explainKey } from '../keyHelp';
 import { confirmed, IncompleteError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
 import { printWarnings, waitForPush } from '../untested';
 
@@ -94,11 +95,14 @@ export async function paste(ctx: Context, known: string[], name: string, what: s
   };
   if (!ctx.interactive) {
     const value = rule.read(ctx.env[name] ?? '');
-    if (value.trim() === '') throw new UsageError(`missing the environment variable ${name}: without a terminal it is read from there, never from a flag. It is the ${what}. No secret or variable was written.`);
+    if (value.trim() === '') {
+      throw new UsageError(`missing the environment variable ${name}: this command never asks, even in a terminal, so it reads it from there, never from a flag. To paste it at a hidden prompt instead, run \`${portfolioCommand()}\` and use the menu. It is the ${what}. No secret or variable was written.`);
+    }
     if (!rule.valid(value)) throw new UsageError(`the environment variable ${name} cannot be used: ${rule.text}. Its value is not shown. No secret or variable was written.`);
     ctx.log(`${name}: taken from your environment.`);
     return take(value);
   }
+  explainKey(ctx, name);
   for (;;) {
     const value = rule.read(await ctx.ui.password(`${name}: paste the ${what} (hidden)`));
     if (rule.valid(value)) return take(value);

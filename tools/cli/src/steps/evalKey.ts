@@ -6,6 +6,7 @@ import { formatEnvLine } from '@portfolio/env-tools/sync';
 import { PROVIDERS, type Provider } from '@portfolio/shared';
 import { readModelFile } from '../prices';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags } from '../step';
+import { explainKey } from '../keyHelp';
 
 const FILE = '.env.local';
 // what the providers' keys are made of: nothing that could end the line or the quotes
@@ -51,6 +52,7 @@ async function run(ctx: Context, flags: Flags): Promise<void> {
   const name = PROVIDER_KEY_NAMES[provider].eval;
   ctx.log(`This saves ${name} in ${FILE} on this machine, for evals only. Use a key made for evals, not the key your live chat uses: that is a production secret, and no production secret is written to disk.`);
 
+  explainKey(ctx, name);
   const value = (ctx.interactive ? await ctx.ui.password(`${name}: paste the ${provider} eval key (hidden)`) : (ctx.env[name] ?? '')).trim();
   if (!ctx.interactive && value === '') throw new UsageError(`missing the environment variable ${name}: without a terminal the key is read from there, never from a flag. Nothing was saved.`);
   if (!KEY.test(value)) {

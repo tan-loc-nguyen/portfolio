@@ -235,6 +235,18 @@ describe('back to *.vercel.app', () => {
 });
 
 describe('domain: what it needs', () => {
+  it('at a terminal says what the token needs before asking for it', async () => {
+    const result = await domain({ interactive: true, answers: [TOKEN, false] });
+    result.ctx.env = {};
+    await run(result, { domain: DOMAIN });
+    expect(result.output()).toContain('Edge Function Secrets: Read-write');
+  });
+
+  it('without a pasted token says the one-command form never asks, and where it does', async () => {
+    const result = await domain({ env: {} });
+    expect((await run(result))?.message).toMatch(/never asks, even in a terminal.*npm run portfolio`.*menu/s);
+  });
+
   it.each([
     [{ domain: 'https://SENTINEL.com' }],
     [{ domain: 'SENTINEL' }],
@@ -314,7 +326,7 @@ describe('domain: honest about the site, and only on what the secrets were set f
     await run(result);
     expect(readState(result.ctx.root).secrets?.setFor).toBeUndefined();
     const deploy = await deployStep.run(result.ctx, { yes: true }).then(() => undefined, (e: unknown) => e as Error);
-    expect(deploy?.message).toMatch(/address switch did not finish.*npm run portfolio -- domain/is);
+    expect(deploy?.message).toMatch(/address switch did not finish.*npm run portfolio`, then Settings, Domain/is);
     expect(result.fake.writes).not.toContain('dispatch deploy.yml');
 
     // run again, it finishes, and the record is back with the new address

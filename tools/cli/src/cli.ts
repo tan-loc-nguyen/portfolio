@@ -69,9 +69,12 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     return 0;
   }
   const single = args[0] !== undefined && !args[0].startsWith('-');
+  /** Set once a one-command form is running at a terminal, where a person may expect to be asked. */
+  let neverAsksHere = false;
   try {
     if (single) {
       const { command, flags } = parseCommand(args, deps);
+      neverAsksHere = deps.tty && flags['yes'] !== true;
       const ctx = deps.context(false);
       if (isStep(command)) await runStep(command, ctx, flags);
       else await command.run(ctx, flags);
@@ -91,6 +94,7 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
       return 130;
     }
     deps.error(error instanceof Error ? error.message : String(error));
+    if (neverAsksHere && error instanceof UsageError) deps.error(`This form never asks, because it is made for scripts. To be asked instead, run \`${portfolioCommand()}\` and use the menu.`);
     if (error instanceof UsageError) return 2;
     if (!single) deps.error(`Run \`${portfolioCommand()}\` again to carry on: finished steps are skipped.`);
     return 1;

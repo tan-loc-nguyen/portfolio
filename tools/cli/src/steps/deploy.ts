@@ -69,7 +69,7 @@ export async function assertSiteBuilt(ctx: Context, activeBefore: boolean | unde
 export function secretsMismatch({ github, supabase, vercel, siteUrl, secrets }: State, setFor: SetFor | undefined = secrets?.setFor): string | null {
   if (!setFor) {
     return secrets?.switching
-      ? `an address switch did not finish, so the production settings may name two addresses: run \`${portfolioCommand('domain')}\` again, or the secrets step`
+      ? `an address switch did not finish, so the production settings may name two addresses: run \`${portfolioCommand()}\`, then Settings, Domain, again, or the secrets step`
       : "no finished run of the secrets step is on record, so which projects GitHub's production secrets name is not known";
   }
   const differs = [
