@@ -35,6 +35,7 @@ Visitors don't just read your portfolio, they **ask it things**. The assistant a
 | 💬 **Answers with citations** | The assistant is instructed to answer only from your documents. When they don't cover a question, it says so and shows how to contact you instead of guessing. |
 | 🧙 **Guided setup** | One script checks your tools, then walks you through accounts, projects, secrets and the first deploy. Every step also runs as a single command. |
 | 🔀 **Your choice of model** | Anthropic, OpenAI or OpenRouter. |
+| 🔁 **Learns what it's missing** | Questions your documents may not answer are saved. One menu command groups them, drafts an update from your answer, adds a test and publishes after you approve. |
 | 🗂️ **Versioned content** | The documents the chat answers from go live as a release, and you can roll back to an earlier one. |
 | 🧪 **Tests for the answers** | A release can run test questions against your documents before it goes live (evals: paid model calls, which you can skip). |
 | 🛡️ **Spending limits** | A monthly cap on the chat, and limits per visitor: 5 questions per chat session, 10 an hour and 20 a day. |

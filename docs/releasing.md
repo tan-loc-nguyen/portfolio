@@ -23,6 +23,17 @@ npm run corpus -- recheck --target prod                       # paid: full eval 
 
 `publish` needs `--evals` (at a terminal it asks). **`release` without `--evals` runs every eval.** Without a terminal, a command that writes also needs `--yes`. After a release to `prod`, the tool calls your Vercel project's deploy hook (`corpus-release`) to rebuild the site.
 
+## Review saved questions
+
+The chat saves questions your documents may not answer, so you can close the gaps. Run `npm run portfolio` and choose **Review questions**; the menu shows how many are new. It runs only in the menu, because it asks about every change.
+
+1. A model (the eval judge in `content/assistant/model.yaml`, with that provider's key) groups the questions that ask the same thing and sorts out greetings and off-topic ones. You see the highest cost first, and greetings are ignored only after you agree.
+2. For each group, most asked first, you **answer** it in your own words, **ignore** it or leave it for **later**. Your answer becomes a draft: text added to one document in `data/personal/corpus`, and a test in `data/personal/checks/review.yaml`. If a document already answers it, only the test is offered.
+3. Nothing is written until you approve the shown change. The draft is told to use only the facts in your answer, so read it. If the content check fails afterwards, the files are put back.
+4. At the end, **test and publish** runs the usual release, with its eval choices and costs. It publishes everything in `data/personal` as it is, other edits included. A question is marked answered only after that. If you publish later, choose **Review questions** again.
+
+**What is saved, and for how long.** A question is saved when the assistant says your documents do not cover it, when it asks for a judgement about fit, or when the reply cites nothing (this also catches greetings, which the review sorts out). With it are kept the visitor's previous question, up to 2,000 characters of the reply, a count of repeats, and the corpus version. Email addresses and phone numbers are replaced before saving, as far as the pattern finds them; names and other personal details stay. Each chat session can save up to 3 sure gaps and 3 of the other two kinds. The daily maintenance job deletes a saved question 90 days after it was first asked, reviewed or not. Tell your visitors what you keep, in the way the law that applies to you asks. Grouping and drafting send the saved text and your documents to the judge's provider.
+
 ## Evals are paid
 
 Evals are real model calls, for the chat model and for the judge. For each provider the key is taken from `<PROVIDER>_EVAL_API_KEY`, else from the chat key `<PROVIDER>_API_KEY` (`ANTHROPIC_`, `OPENAI_` or `OPENROUTER_`), in your shell or `.env.local`.

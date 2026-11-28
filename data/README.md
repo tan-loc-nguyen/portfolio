@@ -10,6 +10,8 @@ data/
   example/         committed, fictional "Alex Example" (same shape): CI, e2e, the build when there is no personal/, `npm run eval -- --source example`, `npm run db:seed-local`
 ```
 
+**Gaps visitors find** come back through the menu (`npm run portfolio`, Review questions): it adds your answers here, with a test for each in `personal/checks/review.yaml` ([how it works](../docs/releasing.md#review-saved-questions)).
+
 Edit `data/personal`, never `data/example`. The `data` step copies the example once and never writes over your files. Replace the example text with yours and run `npm run content:check`: it lists every missing or invalid file and the fix. (After setup `pnpm` is not on your PATH, so the commands here use `npm`.)
 
 | File | Required? | Needed when |

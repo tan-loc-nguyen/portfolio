@@ -9,7 +9,7 @@ For the site's owner: the GitHub Actions workflows, what to do when a deploy goe
 | `ci.yml` | every PR, push to `main` | lint, typecheck, `pnpm test`, Deno check, e2e (builds the example site, no database), JS budget, a Windows job (`pnpm test`), a `forker` job (`pnpm test` again with a stand-in provider, models, `project_id` and ports, so no test depends on the shipped ones), and a `database` job (pgTAP and the chat function integration suite on a local Supabase stack) | none |
 | `secret-scan.yml` | PR, push to `main`, Mondays, manual | gitleaks over the full history (`.gitleaks.toml` allows the synthetic fixtures of a few test files) | none |
 | `deploy.yml` | after a green CI of the commit that is still the tip of `main`; manual | database migrations, the chat function, then (if a corpus is active) the site build and deploy with the Vercel CLI, then smoke tests | `production` environment |
-| `cron.yml` | daily, manual | database maintenance: purges old chats, settles stale reservations, fails if no corpus is active or the project cannot be reached (the daily traffic also helps keep a Free-plan project awake) | `production` environment |
+| `cron.yml` | daily, manual | database maintenance: purges old chats and saved questions past their 90 days, settles stale reservations, fails if no corpus is active or the project cannot be reached (the daily traffic also helps keep a Free-plan project awake) | `production` environment |
 
 `deploy.yml` and `cron.yml` skip, with a notice, while the secrets they need are missing, so a fresh copy stays green. **Once all the GitHub secrets and `SUPABASE_POOLER_HOST` are set, every push to `main` that passes CI deploys to production.**
 
