@@ -121,8 +121,8 @@ async function assertSameHead(ctx: Context, approved: Approved): Promise<void> {
   }
 }
 
-/** The one gate before a push, passed before any remote changes. `first` is what happens before the push. */
-async function confirmPush(ctx: Context, flags: Flags, target: { slug: string; visibility: string }, first: string[] = []): Promise<Approved> {
+/** The one gate before a push, passed before any remote changes. `first` is what happens before the push, `note` what else the yes covers. */
+async function confirmPush(ctx: Context, flags: Flags, target: { slug: string; visibility: string }, first: string[] = [], note = ''): Promise<Approved> {
   const { slug } = target;
   const visibility = target.visibility.toLowerCase();
   const asked = flags['visibility'];
@@ -143,7 +143,7 @@ async function confirmPush(ctx: Context, flags: Flags, target: { slug: string; v
     throw new MissingFlagError('--visibility public', `${slug} is public, so anyone can read what is pushed`);
   }
   const warning = visibility === 'public' ? ' Anyone will be able to read it.' : visibility === 'private' ? ` Note: ${PRIVATE_NOTE}.` : '';
-  const plan = `This will ${[...first, `push your branch ${approved.branch} to the ${visibility} repo ${slug} as main`].join(', ')}.${warning}`;
+  const plan = `This will ${[...first, `push your branch ${approved.branch} to the ${visibility} repo ${slug} as main`].join(', ')}.${warning}${note}`;
   if (flags['yes'] === true) ctx.log(plan);
   // it writes to a real account, so Enter alone is a no
   if (!(await confirmed(ctx, flags, `${plan} Continue?`, false))) throw new IncompleteError('Nothing was changed or pushed.');
@@ -237,11 +237,14 @@ async function createOwn(ctx: Context, flags: Flags, me: string): Promise<void> 
   }
   const name = await chooseName(ctx, flags);
   const slug = `${me}/${name}`;
-  const existing = await ctx.github.findRepo(slug);
-  // GitHub answers for a repo's old name with the repo it became
-  if (existing && existing.nameWithOwner.toLowerCase() !== slug.toLowerCase()) {
-    throw new IncompleteError(`${slug} now leads to ${existing.nameWithOwner}, a repo that was renamed or moved, so nothing was changed. Choose another name (--name). If ${existing.nameWithOwner} is your copy of this project, make it origin yourself and run this step again.`);
-  }
+  const answer = await ctx.github.findRepo(slug);
+  // GitHub answers for a repo's old name with the repo it became: no repo has this name now, so one can be created
+  const movedTo = answer && answer.nameWithOwner.toLowerCase() !== slug.toLowerCase() ? answer.nameWithOwner : null;
+  const existing = movedTo === null ? answer : null;
+  const forwarding =
+    movedTo === null
+      ? ''
+      : ` Note: ${slug} now forwards to ${movedTo}, which was renamed or moved. You can create ${slug} again, but that forwarding stops: any clone or link still using ${slug} will reach the new repo, so first point old clones at ${movedTo} (\`git remote set-url\`).`;
   if (existing && !existing.empty) {
     throw new IncompleteError(`${slug} already exists and has commits. Choose another name (--name). If it already is your copy of this project, point origin at ${existing.url} yourself and run this step again.`);
   }
@@ -249,7 +252,7 @@ async function createOwn(ctx: Context, flags: Flags, me: string): Promise<void> 
   const approved = await confirmPush(ctx, flags, { slug, visibility }, [
     ...(origin === null ? [] : ['rename the remote origin to upstream']),
     existing ? `connect the empty repo ${slug} as origin` : `create the ${visibility} repo ${slug}`,
-  ]);
+  ], forwarding);
 
   if (origin !== null) await gitOk(ctx, ['remote', 'rename', 'origin', 'upstream']);
   let created: Repo;

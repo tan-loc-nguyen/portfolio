@@ -532,13 +532,37 @@ describe('github step: the push goes to the repo that was approved, and no other
     expect(readState(t.root).github).toEqual({ repo: 'me/site' });
   });
 
-  // GitHub answers for a repo's old name with the repo it became
-  it.each([{ isEmpty: true }, { isEmpty: false }])('stops before asking when the chosen name now leads to a renamed repo (%j)', async (over) => {
-    const renamed = { ...view('me/kept', { ...over, visibility: 'PUBLIC' }), args: viewArgs('me/site') };
-    const t = clone({ origin: THEIRS }, [ME, view('someone/site'), renamed], { answers: [''] });
-    await expect(githubStep.run(t.ctx, {})).rejects.toThrow(/me\/site.*me\/kept.*renamed/s);
-    expect(t.asked.map((a) => a.kind)).toEqual(['text']);
+  // GitHub answers for a repo's old name with the repo it became, but the name is free for a new repo
+  const forwards = (isEmpty: boolean): FakeCall => ({ ...view('me/kept', { isEmpty, visibility: 'PUBLIC' }), args: viewArgs('me/site') });
+
+  it.each([true, false])('creates a repo under a renamed repo’s old name, after saying the forwarding ends (renamed repo empty: %j)', async (isEmpty) => {
+    const t = clone({ origin: THEIRS }, [ME, view('someone/site'), forwards(isEmpty), create(), made(), made()], { answers: ['', 'private', true] });
+    await githubStep.run(t.ctx, {});
+    t.gh.done();
+    expect(t.asked.map((a) => a.kind)).toEqual(['text', 'select', 'confirm']);
+    expect(t.asked[2]?.message).toMatch(/create the private repo me\/site.*me\/site now forwards to me\/kept.*forwarding stops.*git remote set-url/s);
+    expect(t.git.changes()).toEqual(['remote rename origin upstream', ...PUSHED]);
+    expect(readState(t.root).github).toEqual({ repo: 'me/site' });
+  });
+
+  it('keeps the forwarding when the user says no', async () => {
+    const t = clone({}, [ME, forwards(false)], { answers: ['', 'private', false] });
+    await expect(githubStep.run(t.ctx, {})).rejects.toThrow(IncompleteError);
+    t.gh.done();
     expect(t.git.changes()).toEqual([]);
+  });
+
+  it('prints that the forwarding ends when --yes accepts it', async () => {
+    const t = clone({}, [ME, forwards(false), create(), made(), made()], { interactive: false });
+    await githubStep.run(t.ctx, { visibility: 'private', yes: true });
+    expect(t.output()).toMatch(/me\/site now forwards to me\/kept/);
+  });
+
+  it('pushes nothing if the name still forwards after the create', async () => {
+    const t = clone({}, [ME, forwards(false), create(), made(), forwards(true)], { interactive: false });
+    await expect(githubStep.run(t.ctx, { visibility: 'private', yes: true })).rejects.toThrow(/me\/site now leads to me\/kept.*Nothing was pushed/s);
+    expect(t.git.changes()).not.toContain(PUSH);
+    expect(readState(t.root).github).toBeUndefined();
   });
 });
 
