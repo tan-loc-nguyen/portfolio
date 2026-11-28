@@ -22,7 +22,7 @@ function model(reply: unknown, over: Partial<Awaited<ReturnType<JudgeClient['ask
   };
   return { client, sent };
 }
-const group = (over: Record<string, unknown>) => ({ ids: [1], question: 'Notice period?', kind: 'missing', why: 'nothing says it', slug: null, mustInclude: [], ...over });
+const group = (over: Record<string, unknown>) => ({ ids: [1], question: 'Notice period?', kind: 'missing', why: 'nothing says it', slug: '', mustInclude: [], ...over });
 const run = (client: JudgeClient, questions = [ask(1, 'notice period?')]) => groupQuestions(client, MODEL, { name: 'Alex', docs: DOCS, questions, fenceToken: 'TOKEN' });
 
 describe('groupQuestions', () => {
@@ -36,6 +36,23 @@ describe('groupQuestions', () => {
     // one JSON line per question: text cannot start a line of its own, so it cannot close the fence
     expect(prompt.split('\n').filter((line) => line === 'END TOKEN')).toHaveLength(1);
     for (const text of ['writes TypeScript', 'before?', 'the reply']) expect(prompt).toContain(text);
+  });
+
+  it('asks for a schema every provider takes: plain types only, every field required, nothing nullable', async () => {
+    const fake = model({ groups: [group({})] });
+    await run(fake.client);
+    const walk = (node: Record<string, unknown>) => {
+      expect(typeof node['type']).toBe('string');
+      expect(node).not.toHaveProperty('anyOf');
+      if (node['type'] === 'object') {
+        const properties = node['properties'] as Record<string, Record<string, unknown>>;
+        expect(node['required']).toEqual(Object.keys(properties));
+        expect(node['additionalProperties']).toBe(false);
+        Object.values(properties).forEach(walk);
+      }
+      if (node['type'] === 'array') walk(node['items'] as Record<string, unknown>);
+    };
+    walk(fake.sent[0]!.schema);
   });
 
   it('returns the groups and what the call cost', async () => {
