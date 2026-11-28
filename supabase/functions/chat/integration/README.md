@@ -11,7 +11,7 @@ in config.toml are added, and there are none). Do not import from here in functi
 ## Run
 
 Both commands are for contributors and need Docker and `pnpm` on your PATH (the harness calls it; see
-[Contributor commands](../../../../guides/development.md#contributor-commands)). **They erase the local database, and they do not
+[Contributor commands](../../../../docs/development.md#contributor-commands)). **They erase the local database, and they do not
 check whose database answers:** first look at what listens on ports 55321 and 55322 (`lsof -nP -iTCP -sTCP:LISTEN`, and
 `docker ps`). There should be nothing, or this project's containers.
 

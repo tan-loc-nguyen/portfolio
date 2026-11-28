@@ -18,7 +18,7 @@
 
 <br>
 
-<img src="guides/images/example-site.png" alt="The example site: the page of the fictional Alex Example, with the chat panel open on a cited answer" width="900">
+<img src="docs/images/example-site.png" alt="The example site: the page of the fictional Alex Example, with the chat panel open on a cited answer" width="900">
 
 <sub>Screenshots show the fictional "Alex Example" that ships with the repository. Yours shows you.</sub>
 
@@ -43,8 +43,8 @@ Visitors don't just read your portfolio, they **ask it things**. The assistant a
 
 <table>
 <tr>
-<td width="50%"><img src="guides/images/dark-mode.png" alt="The example site in dark mode, with suggested questions under the ask box"></td>
-<td width="50%"><img src="guides/images/slime-game.png" alt="The slime game: the slime jumping across the page, with a gem to collect"></td>
+<td width="50%"><img src="docs/images/dark-mode.png" alt="The example site in dark mode, with suggested questions under the ask box"></td>
+<td width="50%"><img src="docs/images/slime-game.png" alt="The slime game: the slime jumping across the page, with a gem to collect"></td>
 </tr>
 <tr>
 <td align="center"><sub>🌙 Light and dark themes</sub></td>
@@ -63,7 +63,7 @@ cd portfolio
 ./setup.ps1     # Windows, in PowerShell
 ```
 
-You don't need GitHub's **Fork** button: the setup creates a new repository on your account, private or public, and keeps this one as the remote `upstream`. Finished steps are skipped, so you can stop and come back. If Windows blocks the script, or to only check your tools, see [Setup and the portfolio CLI](guides/setup.md#start-here).
+You don't need GitHub's **Fork** button: the setup creates a new repository on your account, private or public, and keeps this one as the remote `upstream`. Finished steps are skipped, so you can stop and come back. If Windows blocks the script, or to only check your tools, see [Setup and the portfolio CLI](docs/setup.md#start-here).
 
 <details>
 <summary><b>What the setup does, step by step</b></summary>
@@ -97,7 +97,7 @@ npm run portfolio -- check                  # what is untested, before you push
 </details>
 
 > [!IMPORTANT]
-> On GitHub Free, a private repository has no environments, which is where the deploy secrets live. To deploy, make your repository public (first check that no private data or key is anywhere in its history), or use GitHub Pro or Team. See [GitHub plan](guides/setup.md#github-plan).
+> On GitHub Free, a private repository has no environments, which is where the deploy secrets live. To deploy, make your repository public (first check that no private data or key is anywhere in its history), or use GitHub Pro or Team. See [GitHub plan](docs/setup.md#github-plan).
 
 ## 🧩 How it works
 
@@ -139,11 +139,11 @@ The code is yours to use under the MIT License. The personal content in this rep
 
 | Guide | What's in it |
 |---|---|
-| [Setup and the portfolio CLI](guides/setup.md) | The setup script, the `portfolio` commands, the GitHub plan limit, and the two content folders |
-| [Releasing your corpus](guides/releasing.md) | How your text goes live, rollbacks, what evals cost, and what the warnings before a deploy mean |
-| [Chat provider and model](guides/providers.md) | Changing the provider or the model, prices, and the order to do it in |
-| [Deploying](guides/deploying.md) | The GitHub Actions workflows, failed deploys, secrets and environment variables, and your site's address |
-| [Development](guides/development.md) | The local database, the chat function, a local run with a real model, the web app and the tests |
+| [Setup and the portfolio CLI](docs/setup.md) | The setup script, the `portfolio` commands, the GitHub plan limit, and the two content folders |
+| [Releasing your corpus](docs/releasing.md) | How your text goes live, rollbacks, what evals cost, and what the warnings before a deploy mean |
+| [Chat provider and model](docs/providers.md) | Changing the provider or the model, prices, and the order to do it in |
+| [Deploying](docs/deploying.md) | The GitHub Actions workflows, failed deploys, secrets and environment variables, and your site's address |
+| [Development](docs/development.md) | The local database, the chat function, a local run with a real model, the web app and the tests |
 
 ## 👋 Author
 

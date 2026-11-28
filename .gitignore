@@ -1,6 +1,6 @@
 .env.local
 
-docs/*
+local/
 .playwright-mcp/*
 .superpowers/*
 

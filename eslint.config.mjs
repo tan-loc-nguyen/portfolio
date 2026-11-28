@@ -18,7 +18,7 @@ export default defineConfig(
       '**/build-showcase/**',
       '.superpowers/**',
       '.playwright-mcp/**',
-      'docs/**',
+      'local/**',
       'corpus.local/**',
       '**/.react-router/**',
       '**/generated/**',
