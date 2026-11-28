@@ -1,6 +1,6 @@
 # Setup and the portfolio CLI
 
-For someone who has forked the repository and wants their own site: the setup script, the `portfolio` commands and where your text goes.
+For someone who wants their own site from this repository: the setup script, the `portfolio` commands and where your text goes.
 
 ## Start here
 

@@ -1,6 +1,6 @@
 # Portfolio
 
-A personal portfolio site with a chat assistant that answers questions about its owner. The answers come only from the owner's own versioned content, and each one cites the passage it is based on.
+A personal portfolio site with a chat assistant that answers visitors' questions about you. It answers only from documents you write, and factual answers cite the passage they come from. The site can run on free hosting plans; each chat question is a paid call to a model provider, stopped by a monthly cap (10 USD as shipped).
 
 ![The example site: the page of the fictional Alex Example, with the chat panel open on a cited answer](guides/images/example-site.png)
 
@@ -8,13 +8,13 @@ The screenshot shows the example content that ships with the repository (the fic
 
 ## Features
 
-- **Grounded answers with citations.** The assistant answers from your documents and nothing else. When they do not cover a question it says so and shows your contact options instead of guessing.
+- **Grounded answers with citations.** The assistant is instructed to answer only from your documents. When they do not cover a question it says so and shows your contact options instead of guessing.
 - **A setup wizard.** One script checks your tools, then walks you through the accounts, the projects, the secrets and the first deploy. Every step also runs as a single command with flags.
 - **Your choice of model provider:** Anthropic, OpenAI or OpenRouter.
-- **Versioned content.** Your text goes live as a release, and you can roll back to an earlier version.
-- **Evals before a release.** A release can run a set of test questions against your content before it goes live. They are paid model calls, and you can skip them.
-- **A monthly spending cap** on the chat, with limits per visitor and per session.
-- **A fast static page.** The site is prerendered to static HTML, and CI checks its JavaScript against a size budget. The chat code is a separate chunk, loaded on first use.
+- **Versioned content.** Your corpus (the documents the chat answers from) goes live as a release, and you can roll back to an earlier version.
+- **Tests for the answers (evals).** A release can run a set of test questions against your documents before it goes live. They are paid model calls, and you can skip them.
+- **A monthly spending cap** on the chat, and limits on its use: 5 questions per chat session, 10 an hour and 20 a day per visitor.
+- **A fast static page.** The site is built to static HTML. The chat's code loads only when a visitor opens the chat, and the automated checks fail if the page's JavaScript grows past a set size.
 - **A small game.** A slime that uses the page as its level.
 
 ## What you need and what it costs
@@ -23,11 +23,11 @@ The screenshot shows the example content that ships with the repository (the fic
 - Accounts on GitHub, Supabase and Vercel, and an API key for one model provider.
 - Docker, only for the local database and the chat preview.
 
-Cost: for a personal site, the hosting (Vercel) and the database (Supabase) fit their free tiers. The model is pay-per-use. The chat stops when the month's model cost reaches the built-in cap: `spendCapUsd` in `packages/shared/src/limits.ts` (10 USD per calendar month as shipped), counted with the prices in `content/assistant/model.yaml`.
+Cost: the setup uses Supabase's Free plan and Vercel's Hobby plan (check their current limits and terms for your use). Every chat question is a paid model call on your API key. The chat stops when the month's cost, as the app counts it with the prices in `content/assistant/model.yaml`, reaches `spendCapUsd` in `packages/shared/src/limits.ts` (10 USD per calendar month, UTC, as shipped). Evals and the local chat preview are paid too and do not count toward that cap (an eval run has its own `--max-cost`), so also set a spending limit at your provider.
 
 ## Make it yours
 
-Fork the repository, clone your fork, and run the setup script in it:
+Clone the repository and run the setup script in it. You do not need GitHub's Fork button: the setup creates a new repository on your account, private or public, and keeps this one as the remote `upstream`.
 
 ```sh
 ./setup.sh      # macOS and Linux
@@ -37,11 +37,11 @@ Fork the repository, clone your fork, and run the setup script in it:
 The script checks your tools, installs the dependencies and starts the guided setup. If Windows blocks the script, or to check your tools only, see [Setup and the portfolio CLI](guides/setup.md#start-here). The setup then:
 
 1. Tells you which accounts to create and logs you in to GitHub, Supabase and Vercel.
-2. Sets up your GitHub repository, your Supabase project and your Vercel project.
+2. Creates your own GitHub repository, your Supabase project and your Vercel project.
 3. Asks which model provider and model the chat uses.
 4. Sets the secrets straight on the platforms. You keep no production value in a file.
-5. Creates `data/personal`, a git-ignored copy of the example where you write your own content.
-6. Releases your content and deploys the site.
+5. Creates `data/personal`, a git-ignored copy of the example, and asks you to replace it with your own text. It can show the page while you edit.
+6. Releases your corpus and deploys the site.
 
 Finished steps are skipped, so you can stop and come back. Setup does not put `pnpm` on your PATH, so use these forms afterwards:
 
@@ -53,9 +53,9 @@ npm run portfolio -- preview --chat --yes   # page and chat on a local database 
 npm run portfolio -- check                  # what is untested, before you push
 ```
 
-**GitHub plan:** on GitHub Free, a private repository has no environments, and the deploy secrets live in one. To deploy, make your repository public (first check that no private data or key is anywhere in its history), or use GitHub Pro or Team. See [GitHub plan](guides/setup.md#github-plan).
+**GitHub plan:** on GitHub Free, a private repository has no environments (GitHub's place for deploy secrets). To deploy, make your repository public (first check that no private data or key is anywhere in its history), or use GitHub Pro or Team. See [GitHub plan](guides/setup.md#github-plan).
 
-## Forking
+## Replace the personal content
 
 The code is yours to use under the MIT License. The personal content in this repository is not (see [Licence](#licence)), so replace it with your own:
 
