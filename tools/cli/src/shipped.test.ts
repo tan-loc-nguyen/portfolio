@@ -197,7 +197,8 @@ describe('the other paths that start Deploy', () => {
     const result = await domain({ platform: { dnsLooks: 1 }, sleep: async () => result.repo.write({ [MODEL]: OPENAI }) });
     const error = await move(result);
     expect(error?.message).toContain('git push origin HEAD:main');
-    expect(result.fake.writes).toEqual(['vercel domain add www.example.com']);
+    // the domain and its redirect are added before the wait; nothing is switched
+    expect(result.fake.writes).toEqual(['vercel domain add www.example.com', 'vercel redirect example.com -> www.example.com (308)']);
   });
 
   it.each([

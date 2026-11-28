@@ -5,13 +5,14 @@ import { onPlatforms, outputAtQuestion, SAVED, type OnOptions } from '../testLiv
 import { PROJECT, REF, REPO, SITE, type PlatformOptions } from '../testPlatforms';
 import { removeTempRoots } from '../testkit';
 import { deployStep } from './deploy';
-import { domainAction } from './domain';
+import { counterpart, domainAction } from './domain';
 
 afterEach(removeTempRoots);
 
 const TOKEN = 'sbp_SENTINELaccess';
 const DOMAIN = 'www.example.com';
 const URL_ = `https://${DOMAIN}`;
+const REDIRECT = `vercel redirect example.com -> ${DOMAIN} (308)`;
 const ORIGIN_WRITES = ['github variable SITE_URL', 'vercel SITE_URL', 'function ALLOWED_ORIGINS'];
 const SWITCH = /Switch your site to/;
 const ADD = /Add www\.example\.com to the Vercel project/;
@@ -40,8 +41,8 @@ describe('custom domain', () => {
     expect(await run(result)).toBeUndefined();
     // three failed looks, and nothing but the domain was added while they failed
     expect(atSleep.length).toBeGreaterThanOrEqual(3);
-    for (const writes of atSleep.slice(0, 3)) expect(writes).toEqual([`vercel domain add ${DOMAIN}`]);
-    expect(result.fake.writes).toEqual([`vercel domain add ${DOMAIN}`, ...ORIGIN_WRITES, 'dispatch deploy.yml']);
+    for (const writes of atSleep.slice(0, 3)) expect(writes).toEqual([`vercel domain add ${DOMAIN}`, REDIRECT]);
+    expect(result.fake.writes).toEqual([`vercel domain add ${DOMAIN}`, REDIRECT, ...ORIGIN_WRITES, 'dispatch deploy.yml']);
     expect(result.fake.state.variables.get('SITE_URL')).toBe(URL_);
     expect(result.fake.functionsOf(REF).get('ALLOWED_ORIGINS')).toBe(URL_);
     expect(result.output()).toContain(`Live: ${URL_}`);
@@ -109,11 +110,11 @@ describe('custom domain', () => {
   });
 
   it('shows what is untested and asks before it switches, with No as the default', async () => {
-    const result = await domain({ interactive: true, corpus: 'skipped', answers: [TOKEN, true, false] });
+    const result = await domain({ interactive: true, corpus: 'skipped', answers: [TOKEN, true, true, false] });
     const atQuestion = outputAtQuestion(result, SWITCH);
     const error = await run(result, { domain: DOMAIN });
     expect(atQuestion()).toContain('warning: evals were skipped for this corpus');
-    expect(result.asked.map((a) => [a.kind, a.initial])).toEqual([['password', undefined], ['confirm', false], ['confirm', false]]);
+    expect(result.asked.map((a) => [a.kind, a.initial])).toEqual([['password', undefined], ['confirm', false], ['confirm', false], ['confirm', false]]);
     expect(error).toBeInstanceOf(IncompleteError);
     expect(switched(result)).toBe(false);
     expect(readState(result.ctx.root).siteUrl).toBe(SITE);
@@ -142,6 +143,69 @@ describe('custom domain', () => {
     expect(await run(result)).toBeUndefined();
     expect(adds(result)).toHaveLength(1);
     expect(result.fake.functionsOf(REF).get('ALLOWED_ORIGINS')).toBe(URL_);
+  });
+});
+
+describe('the redirect between www and the address without it', () => {
+  const redirects = (result: Result) => result.fake.writes.filter((write) => write.startsWith('vercel redirect'));
+  const OFFER = /Also add example\.com, redirecting permanently \(308\) to www\.example\.com/;
+
+  it.each([
+    ['www.example.com', 'example.com'],
+    ['example.com', 'www.example.com'],
+    ['www.example.com.au', 'example.com.au'],
+    ['example.co.uk', 'www.example.co.uk'],
+  ])('pairs %s with %s', (given, other) => expect(counterpart(given)).toBe(other));
+
+  it.each(['blog.example.com', 'a.b.example.org', 'www.com'])('offers none for %s', (name) => expect(counterpart(name)).toBeNull());
+
+  it('asks first, and No adds nothing while the switch goes on', async () => {
+    const result = await domain({ interactive: true, answers: [TOKEN, true, false, true] });
+    expect(await run(result, { domain: DOMAIN })).toBeUndefined();
+    expect(result.asked[2]?.message).toMatch(OFFER);
+    expect(result.asked[2]?.initial).toBe(false);
+    expect(redirects(result)).toEqual([]);
+    expect(switched(result)).toBe(true);
+    expect(result.output()).toMatch(/example\.com was not added.*redirect/is);
+  });
+
+  it('adds nothing twice when the other name already redirects', async () => {
+    const domains = [{ name: 'site.vercel.app' }, { name: DOMAIN, verified: true }, { name: 'example.com', verified: true, redirect: DOMAIN }];
+    const result = await domain({ platform: { domains } });
+    expect(await run(result)).toBeUndefined();
+    expect(redirects(result)).toEqual([]);
+    expect(result.output()).toMatch(/example\.com already redirects to www\.example\.com/);
+  });
+
+  it('leaves another setup of the other name alone, and says what to change', async () => {
+    const domains = [{ name: 'site.vercel.app' }, { name: DOMAIN, verified: true }, { name: 'example.com', verified: true }];
+    const result = await domain({ platform: { domains } });
+    expect(await run(result)).toBeUndefined();
+    expect(redirects(result)).toEqual([]);
+    expect(result.levels.some(([level, line]) => level === 'warn' && /example\.com is on the project .* does not redirect to www\.example\.com/.test(line))).toBe(true);
+    expect(switched(result)).toBe(true);
+  });
+
+  it('a redirect that cannot be added does not stop the switch', async () => {
+    const result = await domain();
+    result.fake.failOnce(REDIRECT);
+    expect(await run(result)).toBeUndefined();
+    expect(result.output()).toMatch(/redirect for example\.com could not be set up.*Settings, Domains/is);
+    expect(switched(result)).toBe(true);
+  });
+
+  it('before adding anything says what to do on the provider dashboards', async () => {
+    const result = await domain({ interactive: true, answers: [TOKEN, false] });
+    result.ctx.env = {};
+    const atQuestion = outputAtQuestion(result, ADD);
+    await run(result, { domain: DOMAIN });
+    expect(atQuestion()).toMatch(/Vercel.*Settings, Domains.*example\.com.*DNS provider.*DNS only/is);
+  });
+
+  it('afterwards says what to check and how to go back', async () => {
+    const result = await domain();
+    await run(result);
+    expect(result.output()).toMatch(/Check both addresses.*https:\/\/example\.com.*To go back/is);
   });
 });
 

@@ -332,6 +332,25 @@ describe('vercel: domains', () => {
     await expect(createVercel({ run: broken }).hasDomain(PROJECT, 'example.com')).rejects.toThrow(/no network/);
   });
 
+  it('addRedirect attaches the name as a permanent redirect, through the API', async () => {
+    const args = ['api', '/v10/projects/prj_1/domains?teamId=team_9', '-X', 'POST', '-f', 'name=example.com', '-f', 'redirect=www.example.com', '-F', 'redirectStatusCode=308', '--raw'];
+    const run = fakeRunner([{ tool: 'vercel', args, stdout: JSON.stringify({ name: 'example.com' }) }]);
+    await createVercel({ run }).addRedirect(PROJECT, 'example.com', 'www.example.com');
+    run.done();
+  });
+
+  it('addRedirect throws what the API refused with', async () => {
+    const run = async () => ({ stdout: JSON.stringify({ error: { code: 'domain_already_in_use', message: 'example.com is already in use' } }), stderr: '', code: 1 });
+    await expect(createVercel({ run }).addRedirect(PROJECT, 'example.com', 'www.example.com')).rejects.toThrow(/already in use/);
+  });
+
+  it('domainEntry says where an attached name redirects, and null for one that is not attached', async () => {
+    const on = fakeRunner([get(path, { name: 'example.com', redirect: 'www.example.com' })]);
+    expect(await createVercel({ run: on }).domainEntry(PROJECT, 'example.com')).toEqual({ redirect: 'www.example.com' });
+    const missing = fakeRunner([{ tool: 'vercel', args: ['api', path, '--raw'], stderr: 'Error: Not found (404)\n', code: 1 }]);
+    expect(await createVercel({ run: missing }).domainEntry(PROJECT, 'example.com')).toBeNull();
+  });
+
   it.each(['--force', 'exa mple.com', 'example.com/x'])('refuses %s as a domain before any call', async (domain) => {
     const run = fakeRunner([]);
     await expect(createVercel({ run }).hasDomain(PROJECT, domain)).rejects.toThrow(/not a domain/);

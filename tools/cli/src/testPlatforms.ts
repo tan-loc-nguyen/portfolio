@@ -38,7 +38,7 @@ export type PlatformOptions = {
     watchBreaks?: boolean;
   };
   /** The project's domains; its vercel.app one is verified. */
-  domains?: Array<{ name: string; verified?: boolean }>;
+  domains?: Array<{ name: string; verified?: boolean; redirect?: string }>;
   /** How many looks at an added domain find its DNS not in place yet. */
   dnsLooks?: number;
   /** Another project has the domain, so adding it fails. */
@@ -110,6 +110,12 @@ export function platforms(options: PlatformOptions = {}) {
     if (tool === 'vercel') {
       if (options.vercelInstalled === false) throw new ToolMissingError('vercel is not installed in /clone: run `npm run setup`');
       if (args[0] === 'api') {
+        if (args.includes('POST')) {
+          const field = (key: string) => args.find((a) => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
+          const added = { name: field('name'), verified: true, redirect: field('redirect') };
+          const done = write(`vercel redirect ${added.name} -> ${added.redirect} (${field('redirectStatusCode')})`, () => state.domains.push(added));
+          return done.code === 0 ? reply(added) : done;
+        }
         // as the real reply: a plain variable's value comes with its name
         if (args[1]?.startsWith('/v10/')) return reply({ envs: [...state.vercel].map(([key, entry]) => ({ key, value: entry.value, target: ['production'] })) });
         const path = new URL(args[1] ?? '', 'https://api.example').pathname.split('/').slice(1);

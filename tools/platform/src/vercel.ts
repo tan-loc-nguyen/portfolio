@@ -70,8 +70,8 @@ export function createVercel(deps: { run?: Runner } = {}) {
   const run = timed(deps.run ?? runCli);
 
   /** The reply of `vercel api`, or why it was refused. An error body on stdout is never read as data. */
-  async function call(path: string): Promise<{ body: unknown; error: ApiError | undefined }> {
-    const result = await run('vercel', ['api', path, '--raw']);
+  async function call(path: string, request: string[] = []): Promise<{ body: unknown; error: ApiError | undefined }> {
+    const result = await run('vercel', ['api', path, ...request, '--raw']);
     let body: unknown;
     try {
       body = JSON.parse(result.stdout) as unknown;
@@ -205,6 +205,24 @@ export function createVercel(deps: { run?: Runner } = {}) {
       const { error } = await call(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}/domains/${domain}`, project.orgId));
       if (error && error.code !== 'not_found') throw refused(error);
       return !error;
+    },
+
+    /** Where an attached name redirects (null: it serves the project); null as a whole when it is not attached. */
+    async domainEntry(project: VercelProject, domain: string): Promise<{ redirect: string | null } | null> {
+      assertDomain(domain);
+      const { body, error } = await call(withScope(`/v9/projects/${encodeURIComponent(project.projectId)}/domains/${domain}`, project.orgId));
+      if (!error) return { redirect: (body as RawDomain).redirect ?? null };
+      if (error.code === 'not_found') return null;
+      throw refused(error);
+    },
+
+    /** Attaches `from` as a permanent redirect to `to`. The CLI has no command for it, so this is the API. */
+    async addRedirect(project: VercelProject, from: string, to: string): Promise<void> {
+      assertDomain(from);
+      assertDomain(to);
+      const path = withScope(`/v10/projects/${encodeURIComponent(project.projectId)}/domains`, project.orgId);
+      const { error } = await call(path, ['-X', 'POST', '-f', `name=${from}`, '-f', `redirect=${to}`, '-F', 'redirectStatusCode=308']);
+      if (error) throw refused(error);
     },
 
     /** `ok` once the domain is verified and its DNS points here; `details` is the CLI's table of DNS records. */

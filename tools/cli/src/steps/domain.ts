@@ -5,7 +5,7 @@ import { readState, writeState, type SetFor, type State } from '@portfolio/platf
 import type { Supabase } from '@portfolio/platform-tools/supabase';
 import type { VercelProject } from '@portfolio/platform-tools/vercel';
 import { syncSiteOrigin } from '../origin';
-import { confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags } from '../step';
+import { CancelledError, confirmed, IncompleteError, MissingFlagError, UsageError, type Action, type Context, type Flags } from '../step';
 import { compareWithMain } from '@portfolio/platform-tools/shipped';
 import { checkBeforeDeploy, requireModelOnMain } from '../untested';
 import { assertSiteBuilt, deployTargets, runDeploy } from './deploy';
@@ -18,6 +18,29 @@ const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-
 const DOMAIN_RULE = 'a domain is a name like www.example.com, with no https://, path or port, and not a vercel.app one (--default goes back to that)';
 const RELEASE_FIRST =
   'A domain serves one Vercel project at a time. If another project has it now (for example your old portfolio), remove it there first: that project, Settings, Domains. This never moves a domain away from another project.';
+
+/** What only a person can do, said before anything is added. */
+const dashboards = (names: string) =>
+  [
+    'What to do on the provider dashboards:',
+    `  1. Vercel: if another project has ${names}, open that project, Settings, Domains, and remove it. Your site at that address is down from then until this finishes.`,
+    '  2. DNS provider: keep its DNS page open. If a record has to be added or changed, it is shown next.',
+    "  3. If your DNS provider can proxy traffic (Cloudflare's orange cloud), set these records to DNS only.",
+  ].join('\n');
+
+// second levels under which a two-letter country domain is registered, as in example.com.au
+const SHARED_SECOND = ['co', 'com', 'net', 'org', 'edu', 'gov', 'ac'];
+
+/** The other spelling of a site address, www.x for x and back; null for any other subdomain. */
+export function counterpart(domain: string): string | null {
+  if (domain.startsWith('www.')) return domain.slice(4).includes('.') ? domain.slice(4) : null;
+  const labels = domain.split('.');
+  const bare = labels.length === 2 || (labels.length === 3 && SHARED_SECOND.includes(labels[1]!) && labels[2]!.length === 2);
+  return bare ? `www.${domain}` : null;
+}
+
+const byHand = (project: VercelProject, from: string, to: string) =>
+  `To add it by hand: the project ${project.name}, Settings, Domains, add ${from} and set it to redirect permanently (308) to ${to}.`;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -61,6 +84,8 @@ async function attach(ctx: Context, flags: Flags, project: VercelProject, domain
     return;
   }
   ctx.log(RELEASE_FIRST, 'warn');
+  const other = counterpart(domain);
+  ctx.log(dashboards(other ? `${domain} or ${other}` : domain));
   const question = `Add ${domain} to the Vercel project ${project.name}?`;
   if (flags['yes'] === true) ctx.log(question);
   if (!(await confirmed(ctx, flags, question, false))) throw new IncompleteError('Nothing was changed.');
@@ -72,6 +97,42 @@ async function attach(ctx: Context, flags: Flags, project: VercelProject, domain
       throw new IncompleteError(`${messageOf(error)}\n${RELEASE_FIRST}\nNothing else was changed.`);
     }
   }
+}
+
+/** Offers the other spelling as a redirect, so both reach the site. It never stops the switch; true when the redirect is there. */
+async function attachRedirect(ctx: Context, flags: Flags, project: VercelProject, domain: string): Promise<boolean> {
+  const other = counterpart(domain);
+  if (!other) return false;
+  try {
+    const found = await ctx.vercel.domainEntry(project, other);
+    if (found) {
+      if (found.redirect?.toLowerCase() === domain) {
+        ctx.log(`${other} already redirects to ${domain}.`, 'success');
+        return true;
+      }
+      ctx.log(`${other} is on the project ${project.name}, but it does not redirect to ${domain}, so it was left as it is. In Settings, Domains, set it to redirect permanently (308) to ${domain}.`, 'warn');
+      return false;
+    }
+    const question = `Also add ${other}, redirecting permanently (308) to ${domain}, so both addresses reach your site?`;
+    if (flags['yes'] === true) ctx.log(question);
+    if (!(await confirmed(ctx, flags, question, false))) {
+      ctx.log(`${other} was not added. ${byHand(project, other, domain)}`);
+      return false;
+    }
+    await ctx.vercel.addRedirect(project, other, domain);
+    ctx.log(`${other} now redirects to ${domain}.`, 'success');
+    return true;
+  } catch (error) {
+    if (error instanceof CancelledError || error instanceof UsageError) throw error;
+    ctx.log(`The redirect for ${other} could not be set up (${messageOf(error)}). ${byHand(project, other, domain)}`, 'warn');
+    return false;
+  }
+}
+
+/** One look at the redirecting name's DNS: shown when it is not there yet, never waited for. */
+async function checkRedirectDns(ctx: Context, project: VercelProject, other: string): Promise<void> {
+  const result = await ctx.vercel.domainsVerify(project, other).catch(() => null);
+  if (result && !result.ok) ctx.log(`${other} still needs its DNS records. It redirects once they are in place:\n${result.details}`, 'warn');
 }
 
 /** Resolves once the domain is verified and its DNS points at Vercel. */
@@ -94,7 +155,7 @@ async function waitForDns(ctx: Context, project: VercelProject, domain: string, 
         `${domain} is not verified yet.${failure} Nothing else was changed: your site still uses ${siteUrl}. When the DNS records are in place (that can take hours), run \`${portfolioCommand('domain', '--domain', domain)}\` again.`,
       );
     }
-    if (look === 0) ctx.log(`Add the records above at your domain registrar. Looking again every ${LOOK_MS / 1000} s for up to ${minutes} min. Ctrl+C stops; running this again carries on and adds nothing twice.`);
+    if (look === 0) ctx.log(`Add the records above at your DNS provider (DNS only, no proxy). Looking again every ${LOOK_MS / 1000} s for up to ${minutes} min. Ctrl+C stops; running this again carries on and adds nothing twice.`);
     await ctx.task('Waiting for the DNS', () => ctx.sleep(LOOK_MS), { quiet: true });
   }
 }
@@ -164,14 +225,25 @@ async function run(ctx: Context, flags: Flags, known: string[]): Promise<void> {
   });
 
   let url: string;
+  let other: string | null = null;
   if ('domain' in wanted) {
     await attach(ctx, flags, project, wanted.domain);
+    // before the wait, so both names' DNS records can be set in one visit
+    if (await attachRedirect(ctx, flags, project, wanted.domain)) other = counterpart(wanted.domain);
     await waitForDns(ctx, project, wanted.domain, read.minutes, siteUrl);
+    if (other) await checkRedirectDns(ctx, project, other);
     url = `https://${wanted.domain}`;
   } else {
     url = await appAddress(ctx, project);
   }
   await switchSite(ctx, flags, url, { repo, ref: supabase.ref, project, management });
+  if (!('domain' in wanted)) return;
+  ctx.log(
+    [
+      `Check both addresses: ${url}${other ? ` and https://${other} (it should end on the first)` : ''}. Then ask the chat one question: it answers only on ${url}.`,
+      `To go back: remove the domain from the project ${project.name} (Settings, Domains), add it where it was before, then run the Domain entry again with the free vercel.app address.`,
+    ].join('\n'),
+  );
 }
 
 export const domainAction: Action = {
