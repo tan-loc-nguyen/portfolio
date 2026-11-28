@@ -24,7 +24,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Maintenance skipped: the production environment has no Supabase secrets (see README, CI/CD)."
+            echo "::notice::Maintenance skipped: the production environment has no Supabase secrets (see guides/deploying.md#cicd-github-actions)."
           fi
 
   maintenance:

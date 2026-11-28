@@ -10,9 +10,10 @@ in config.toml are added, and there are none). Do not import from here in functi
 
 ## Run
 
-Both commands are for contributors and need Docker and `pnpm` on your PATH (the harness calls it; see "Development" in the root
-README). **They erase the local database, and they do not check whose database answers:** first look at what listens on ports
-55321 and 55322 (`lsof -nP -iTCP -sTCP:LISTEN`, and `docker ps`). There should be nothing, or this project's containers.
+Both commands are for contributors and need Docker and `pnpm` on your PATH (the harness calls it; see
+[Contributor commands](../../../../guides/development.md#contributor-commands)). **They erase the local database, and they do not
+check whose database answers:** first look at what listens on ports 55321 and 55322 (`lsof -nP -iTCP -sTCP:LISTEN`, and
+`docker ps`). There should be nothing, or this project's containers.
 
 ```
 pnpm test:integration   # only integration.test.ts; vitest.integration.config.ts opts in, so plain `pnpm test` skips it
@@ -70,6 +71,7 @@ idempotent teardown (`teardown.ts`) over whatever exists at that moment.
 
 ## Ideas, not built
 
-Multi-turn evals: the release gate (D19) scores single-turn answers. A multi-turn case set (follow-ups that depend on history,
+Multi-turn evals: the release gate (the evals a release runs before a corpus version goes live)
+scores single-turn answers. A multi-turn case set (follow-ups that depend on history,
 second-turn citations, a handoff after a successful answer) would exercise what this suite only checks structurally (the
 byte-identical prefix). Add them to the eval cases (`content/assistant/checks` for generic ones, `data/example/checks` and `data/personal/checks` for corpus-specific ones) when the single-turn gate is stable.

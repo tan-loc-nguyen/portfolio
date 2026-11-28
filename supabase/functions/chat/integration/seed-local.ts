@@ -149,7 +149,7 @@ export async function seedLocal(argv: string[], deps: SeedDeps = REAL): Promise<
     const { versionId } = await deps.seed({ apiUrl, serviceKey, repoRoot: deps.root, corpusDir: dir, note });
     deps.log(`Seeded ${label} and activated version ${versionId} (evals recorded as skipped). A previously active version, if any, is now archived.`);
   }
-  deps.log('Next: serve the function with a real key (README, "Local real-AI run"), then start the web app against this stack.');
+  deps.log('Next: serve the function with a real key (guides/development.md#local-real-ai-run), then start the web app against this stack.');
 }
 
 // Run only as a script, not when a test imports the pure parts above.

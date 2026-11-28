@@ -124,7 +124,7 @@ describe.skipIf(process.platform === 'win32')('deploy.yml scripts', () => {
   ])('the gate names exactly what is missing (%j)', (unset, named) => {
     const result = run(gateScript, { ...allSet, ...Object.fromEntries(unset.map((name) => [name, ''])) });
     expect(result).toMatchObject({ status: 0, output: 'enabled=false' });
-    expect(result.log).toBe(`::notice::Deploy skipped, missing in the production environment: ${named} (see README, CI/CD).\n`);
+    expect(result.log).toBe(`::notice::Deploy skipped, missing in the production environment: ${named} (see guides/deploying.md#cicd-github-actions).\n`);
   });
 
   // the pre-hook prints before the CLI does, so only the exit code may decide
