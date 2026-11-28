@@ -3,8 +3,8 @@ import { readState, writeState, type PendingProject, type State } from '@portfol
 import { redact } from '@portfolio/platform-tools/run';
 import { UsageError, type Context, type Flags, type Prompts } from '../step';
 
-// the shape of a real key: a prefix as it is issued, then at least 32 more characters
-const KEY_LIKE = /^(sk-|sbp_|sb_secret_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{32,}$/;
+// the shape of a real key: a prefix as it is issued, then at least 32 more characters (31 for sb_secret_)
+const KEY_LIKE = /^((sk-|sbp_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{32,}|sb_secret_[A-Za-z0-9_-]{31,})$/;
 
 /** Runs a step whose --name has the shape of a key with that name masked in all it prints, asks and throws; the name is used as given. */
 export async function withNameMasked(ctx: Context, flags: Flags, run: (ctx: Context) => Promise<void>): Promise<void> {

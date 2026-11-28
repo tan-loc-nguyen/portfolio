@@ -121,7 +121,7 @@ describe('supabase step: picking', () => {
   });
 
   // a key is made of the characters a name may have: it is taken as the name it was given as, and never shown
-  it.each(['sbp_SENTINEL0123456789abcdef0123456789abcdef', 'sk-ant-SENTINEL0123456789abcdef0123456789', 'ghp_SENTINEL0123456789abcdef0123456789'])('a --name with the shape of a key (%s) is used, and masked in everything shown', async (name) => {
+  it.each(['sbp_SENTINEL0123456789abcdef0123456789abcdef', 'sk-ant-SENTINEL0123456789abcdef0123456789', 'ghp_SENTINEL0123456789abcdef0123456789', 'sb_secret_' + 'SENTINEL0123456789abcdef0123456'])('a --name with the shape of a key (%s) is used, and masked in everything shown', async (name) => {
     const fake = account({ projects: [row('abc', 'mine')] });
     const { ctx, output } = on(fake, { interactive: false });
     await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true });
