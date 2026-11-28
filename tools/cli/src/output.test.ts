@@ -106,6 +106,13 @@ describe('createOutput', () => {
     expect(drawn).toEqual(['spin|Creating', 'spin failed|Creating', 'info|half way']);
   });
 
+  it('a quiet task that fails leaves no line either: its caller says what matters, or nothing', async () => {
+    const { drawn, draw } = recorder();
+    const out = createOutput({ terminal: true, columns: 80, draw });
+    await expect(out.task('Counting', async () => { throw new Error('not there yet'); }, { quiet: true })).rejects.toThrow('not there yet');
+    expect(drawn).toEqual(['spin|Counting', 'spin cleared']);
+  });
+
   it('a quiet task leaves no line behind, and a task inside a task starts no second spinner', async () => {
     const { drawn, draw } = recorder();
     const out = createOutput({ terminal: true, columns: 80, draw });

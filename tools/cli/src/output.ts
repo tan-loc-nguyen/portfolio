@@ -110,8 +110,8 @@ export function createOutput({ terminal, columns, draw = clackRenderer }: Option
         failed = false;
         return value;
       } finally {
-        if (failed) turning.error(message);
-        else if (quiet) turning.clear();
+        if (quiet) turning.clear();
+        else if (failed) turning.error(message);
         else turning.stop(message);
         held = null;
         for (const say of waiting) say();
