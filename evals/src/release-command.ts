@@ -56,6 +56,9 @@ function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCase
   };
 }
 
+/** Which cases a run on the live corpus would use, for saying what a partial run left out. */
+export const listCases = (dirs: string[] = caseDirsFor({ kind: 'active' }, { ownOptional: true })) => loadCases(dirs).map(({ id, category }) => ({ id, category }));
+
 /** What each choice would cost, for the picker, with no key and no call: `of()` is all, `of(categories)` a pick. */
 export function estimateGate({ docs, dirs = caseDirsFor({ kind: 'active' }, { ownOptional: true }) }: { docs: CorpusDoc[]; dirs?: string[] }) {
   const all = loadCases(dirs);

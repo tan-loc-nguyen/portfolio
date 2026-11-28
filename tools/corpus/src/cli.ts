@@ -190,6 +190,8 @@ export type GateEstimate = { cases: number; upperBoundUsd: number };
 export type EvalsEntry = {
   /** What each choice would cost, without a key or a call; `of()` is every case. */
   estimateGate: (o: { docs: CorpusDoc[] }) => { maxCostUsd: number; of(categories?: readonly string[]): GateEstimate };
+  /** Every eval case a run on the live corpus would use, without a key or a call. */
+  listCases: () => Array<{ id: string; category: string }>;
   createGate: (o: { env: NodeJS.ProcessEnv; choice: Exclude<EvalChoice, { mode: 'none' }>; model: ReleaseArgs['model']; maxCostUsd: number | undefined }) => Promise<Gate>;
   releaseCommand: ReleaseCommand;
   recheckCommand: RecheckCommand;

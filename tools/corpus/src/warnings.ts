@@ -14,14 +14,36 @@ type UntestedInput = {
   /** What a partial run checked (categories, or case ids); without it, `active`'s case ids are named. */
   categories?: readonly string[];
   ci?: CiState;
+  /** Every eval case of this clone, so a partial run can name what it left out. */
+  allCases?: readonly EvalCaseRef[];
 };
 
-export function untestedReasons({ active, currentFingerprint, mode, categories, ci }: UntestedInput): string[] {
+export type EvalCaseRef = { id: string; category: string };
+
+/** More ids than this in one warning cannot be read. */
+const NAMED = 6;
+
+function partialReason(checked: readonly string[], allCases: readonly EvalCaseRef[] | undefined): string {
+  if (allCases) {
+    const ran = new Set(checked);
+    const missed = new Map<string, number>();
+    for (const { id, category } of allCases) if (!ran.has(id)) missed.set(category, (missed.get(category) ?? 0) + 1);
+    const left = [...missed.values()].reduce((sum, count) => sum + count, 0);
+    if (left > 0) {
+      const list = [...missed].sort((a, b) => b[1] - a[1]).map(([category, count]) => `${category} ${count}`);
+      return `only ${allCases.length - left} of ${allCases.length} eval cases were checked. Not checked: ${list.join(', ')}`;
+    }
+  }
+  return checked.length > NAMED ? `only ${checked.length} eval cases were checked, not all of them` : `only ${checked.join(', ')} were checked`;
+}
+
+export function untestedReasons({ active, currentFingerprint, mode, categories, ci, allCases }: UntestedInput): string[] {
   const reasons: string[] = [];
   const full = active?.eval_full_fingerprint ?? null;
   if (full !== null && full !== currentFingerprint) reasons.push('the prompt, config or model changed since the last full eval');
   if (mode === 'skipped') reasons.push('evals were skipped for this corpus');
-  if (mode === 'partial') reasons.push(`only ${(categories ?? active?.eval_cases ?? []).join(', ')} were checked`);
+  // picked categories are few and say it best; otherwise only case ids are on record
+  if (mode === 'partial') reasons.push(categories ? `only ${categories.join(', ')} were checked` : partialReason(active?.eval_cases ?? [], allCases));
   if (ci !== undefined && ci !== 'success') reasons.push(`CI on main is ${ci}`);
   return reasons;
 }

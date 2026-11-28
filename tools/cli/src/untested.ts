@@ -41,7 +41,9 @@ export async function untested(ctx: Context): Promise<Untested> {
       return { reasons: [none, ...tools.untestedReasons(nothingKnown), ...unknown], active: false, stop };
     }
     const currentFingerprint = live.content_hash ? await tools.evalFingerprint(live.content_hash) : '';
-    const reasons = tools.untestedReasons({ active: live, currentFingerprint, mode: live.eval_mode, ...(ci !== undefined && { ci }) });
+    // with the cases unknown the warning still says that not all ran
+    const allCases = live.eval_mode === 'partial' ? await ctx.loadEvals().then((evals) => evals.listCases()).catch(() => undefined) : undefined;
+    const reasons = tools.untestedReasons({ active: live, currentFingerprint, mode: live.eval_mode, ...(ci !== undefined && { ci }), ...(allCases && { allCases }) });
     return { reasons: [...reasons, ...unknown], active: true, stop };
   } catch (error) {
     const why = forForker(redact(error instanceof Error ? error.message : String(error), [key]));
