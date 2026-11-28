@@ -56,10 +56,15 @@ else
   ready=false
 fi
 
-if git --version >/dev/null 2>&1; then
+if ! has git; then
+  echo 'missing: git. Install it from https://git-scm.com/downloads'
+  ready=false
+elif git --version >/dev/null 2>&1; then
   echo 'ok: git'
 else
-  echo 'missing: git. Install it from https://git-scm.com/downloads'
+  echo "broken: git is installed but does not run. See why with 'git --version', or reinstall it from https://git-scm.com/downloads"
+  # the macOS git stub fails until the developer tools are installed
+  [ "$(uname -s)" = Darwin ] && echo '  On a Mac, "xcode-select --install" installs them.'
   ready=false
 fi
 

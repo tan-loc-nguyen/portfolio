@@ -19,6 +19,11 @@ describe('the root package scripts', () => {
     expect(pkg.scripts['setup']).toBe(`${npx} install && ${npx} portfolio`);
   });
 
+  // pnpm's update notice suggests a curl-to-sh install, which this repo never tells anyone to run
+  it('pnpm does not show its update notice', () => {
+    expect(read('pnpm-workspace.yaml')).toMatch(/^updateNotifier: false$/m);
+  });
+
   it('portfolio runs a file that exists', () => {
     const entry = pkg.scripts['portfolio']?.split(' ').at(-1) ?? '';
     expect(entry).toMatch(/^tools\/cli\/.+\.ts$/);
@@ -126,6 +131,18 @@ describe.skipIf(process.platform === 'win32')('setup.sh', () => {
     expect(result.acted).toEqual([]);
   });
 
+  it.each([
+    ['Darwin', true],
+    ['Linux', false],
+  ])('a git that does not run is broken, not missing (%s)', (os, mac) => {
+    const result = setup({ ...GOOD, git: 'exit 1', uname: `echo ${os}` });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('broken: git is installed but does not run');
+    expect(result.out).not.toContain('missing: git');
+    expect(result.out.includes('xcode-select --install')).toBe(mac);
+    expect(result.acted).toEqual([]);
+  });
+
   it.each(['git', 'npm', 'npx'] as const)('stops when %s is missing', (name) => {
     const result = setup(without(name));
     expect(result.code).toBe(1);
@@ -140,10 +157,10 @@ describe.skipIf(process.platform === 'win32')('setup.sh', () => {
   });
 });
 
-// a piped stdin is refused before any answer is read, so the answer check needs a real terminal
-const python = process.platform === 'win32' ? '' : (spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout ?? '').trim();
+// a piped stdin is refused before any answer is read, so the answer check needs a real terminal; the helper needs Python 3.9+
+const python = process.platform === 'win32' ? '' : (spawnSync('python3', ['-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else "")'], { encoding: 'utf8' }).stdout ?? '').trim();
 
-describe.skipIf(python === '')('setup.sh at a terminal', () => {
+describe.skipIf(python === '')('setup.sh at a terminal (needs python3 3.9 or newer)', () => {
   const HELPER = join(import.meta.dirname, 'on-a-terminal.py');
   const typing = (keys: string, args: string[] = []) => withFakes(without('node'), [python, '-I', HELPER, keys, '/bin/sh', SETUP_SH, ...args]);
 

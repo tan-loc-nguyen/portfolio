@@ -211,7 +211,7 @@ function checkFlags(flags: Flags): void {
 
 async function chooseName(ctx: Context, flags: Flags): Promise<string> {
   if (typeof flags['name'] === 'string') return flags['name'];
-  const folder = basename(ctx.root).replace(/[^A-Za-z0-9_.]+/g, '-').replace(/^-+|-+$/g, '').replace(DOT_GIT, '') || 'portfolio';
+  const folder = basename(ctx.root).replace(/[^A-Za-z0-9_.]+/g, '-').replace(/^-+|-+$/g, '').replace(/(\.git)+$/i, '') || 'portfolio';
   if (!ctx.interactive) return folder;
   const name = await ctx.ui.text('Name for your new GitHub repo', folder);
   if (!REPO_NAME.test(name)) throw new IncompleteError(`'${name}' is not a repo name: use letters, digits, - _ .`);

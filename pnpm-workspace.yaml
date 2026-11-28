@@ -11,3 +11,6 @@ allowBuilds:
   esbuild: false
 
 saveExact: true
+
+# pnpm's update notice suggests a curl-to-sh install
+updateNotifier: false

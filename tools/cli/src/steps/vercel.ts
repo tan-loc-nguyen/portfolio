@@ -176,9 +176,14 @@ async function create(ctx: Context, flags: Flags, repo: string): Promise<void> {
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // the reply can be lost after the project was made: look before calling it failed
-    const found = await taken().catch(() => null);
+    let lookupFailed = false;
+    const found = await taken().catch(() => {
+      lookupFailed = true;
+      return null;
+    });
     if (!found) {
-      throw new IncompleteError(`${why}\nNo project called "${name}" shows up. Run this step again: it looks for it first and does not create a second one of that name.`);
+      const seen = lookupFailed ? `Could not check whether a project called "${name}" was created.` : `No project called "${name}" shows up.`;
+      throw new IncompleteError(`${why}\n${seen} Run this step again: it looks for it first and does not create a second one of that name.`);
     }
     ctx.log(`The Vercel CLI reported a failure, but the project was created (${why})`);
     project = found;

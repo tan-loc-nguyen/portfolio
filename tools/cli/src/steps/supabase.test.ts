@@ -103,6 +103,13 @@ describe('supabase step: picking', () => {
     expect(fake.created()).toBe(0);
   });
 
+  it('--project ignores a trailing space', async () => {
+    const fake = account({ projects: [row('abc', 'mine')] });
+    const { ctx } = on(fake, { interactive: false });
+    await supabaseStep.run(ctx, { project: 'mine ' });
+    expect(readState(ctx.root).supabase?.ref).toBe('abc');
+  });
+
   it.each([
     ['nothing', /no Supabase project with the name or id you gave/i],
     ['twin', /abc, def/],
@@ -263,6 +270,47 @@ describe('supabase step: creating', () => {
     // the same command tries again
     await supabaseStep.run(ctx, CREATE);
     expect(fake.projects).toHaveLength(1);
+  });
+
+  it('says the look-up failed, not that no project shows up, when it could not look', async () => {
+    const fake = account({ createFails: 'offline' });
+    const { ctx } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, CREATE).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(/could not check whether a project called "site" was created/i);
+    expect(error.message).not.toMatch(/shows up/);
+  });
+
+  it('says no project shows up when the look-up worked and found none', async () => {
+    const fake = account({ createFails: 'refused' });
+    const { ctx } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, CREATE).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(/No project called "site" shows up/);
+  });
+
+  it.each([
+    ['INIT_FAILED', undefined, /failed to start/],
+    ['REMOVED', undefined, /removed/],
+    ['INIT_FAILED', 'lost', /failed to start/],
+  ] as const)('a new %s project (reply: %s) is not recorded', async (newStatus, createFails, message) => {
+    const fake = account({ newStatus, ...(createFails && { createFails }) });
+    const { ctx } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, CREATE).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(IncompleteError);
+    expect(error.message).toMatch(message);
+    expect(error.message).toMatch(/nothing was saved/i);
+    expect(readState(ctx.root).supabase).toBeUndefined();
+    expect(ctx.handoff.dbPassword).toBeUndefined();
+  });
+
+  it('trims a trailing space in --name', async () => {
+    const fake = account();
+    const { ctx } = on(fake, { interactive: false });
+    await supabaseStep.run(ctx, { ...CREATE, name: 'site ' });
+    expect(fake.projects[0]?.name).toBe('site');
+    expect(readState(ctx.root).supabase?.name).toBe('site');
+    // the same command again is a retry
+    await supabaseStep.run(ctx, { ...CREATE, name: 'site ' });
+    expect(fake.created()).toBe(1);
   });
 
   describe('after a run that stopped between creating and recording', () => {
@@ -522,6 +570,19 @@ describe('supabase step: picking a project that is not usable', () => {
     expect(readState(ctx.root).supabase?.ref).toBe('def');
     fake.projects[1]!.status = 'ACTIVE_HEALTHY';
     await supabaseStep.run(ctx, {});
+  });
+
+  it.each(['INIT_FAILED', 'REMOVED'])('a %s project of that name is not offered with --project, which would be refused', async (status) => {
+    const fake = account({ projects: [row('dead1', 'site', { status })] });
+    const { ctx } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, CREATE).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(IncompleteError);
+    expect(error.message).toMatch(/already exists.*dead1.*(failed to start|removed).*choose another name/is);
+    expect(error.message).not.toContain('--project');
+    const asking = on(fake, { answers: ['org1', 'site', 'eu-west-1'] });
+    await expect(supabaseStep.run(asking.ctx, { create: true })).rejects.toThrow(/already exists/);
+    expect(asking.asked.some((a) => a.kind === 'confirm')).toBe(false);
+    expect(fake.created()).toBe(0);
   });
 
   it.each(['INIT_FAILED', 'REMOVED'])('a %s leftover of an unfinished creation does not block creating under another name', async (status) => {

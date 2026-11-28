@@ -130,6 +130,13 @@ describe('github step: creating the repo', () => {
     await expect(githubStep.run(ctx, { visibility: 'private' })).rejects.toThrow(/--yes/);
   });
 
+  it('leaves every trailing .git off the default taken from the folder name', async () => {
+    const root = join(tempRoot(), 'site.git.git');
+    mkdirSync(root);
+    const { ctx } = fakeContext({ root, interactive: false, run: fakeRunner([ME, absent('me/site')]) });
+    await expect(githubStep.run(ctx, { visibility: 'private' })).rejects.toThrow(/--yes/);
+  });
+
   it('turns a folder name GitHub would not take into one it does', async () => {
     const root = join(tempRoot(), 'my site (copy)');
     mkdirSync(root);

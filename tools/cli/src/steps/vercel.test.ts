@@ -541,6 +541,17 @@ describe('vercel step: creating', () => {
     expect(fake.connected()).toEqual([]);
   });
 
+  it.each([
+    ['offline', /could not check whether a project called "portfolio" was created/i],
+    ['refused', /no project called "portfolio" shows up/i],
+  ] as const)('after a %s failure, says whether the look-up failed or found none', async (createFails, message) => {
+    const fake = account({ createFails });
+    const { ctx } = scripted(fake);
+    const error = (await vercelStep.run(ctx, CREATE).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(message);
+    if (createFails === 'offline') expect(error.message).not.toMatch(/shows up/);
+  });
+
   describe('after a run that stopped between creating and recording', () => {
     async function interrupted() {
       const fake = account({ createFails: 'offline' });

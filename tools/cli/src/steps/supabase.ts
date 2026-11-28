@@ -38,7 +38,8 @@ const passwordPage = (ref: string) => `${dashboard(ref)}/database/settings`;
 const pickCommand = (ref: string) => portfolioCommand('supabase', '--project', ref);
 const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-function byIdOrName<T>(items: T[], wanted: string, idOf: (item: T) => string, nameOf: (item: T) => string, what: string): T {
+function byIdOrName<T>(items: T[], asked: string, idOf: (item: T) => string, nameOf: (item: T) => string, what: string): T {
+  const wanted = asked.trim();
   const byId = items.find((item) => idOf(item) === wanted);
   if (byId) return byId;
   const [first, ...rest] = items.filter((item) => sameText(nameOf(item), wanted));
@@ -95,6 +96,10 @@ const sameName = (projects: SupabaseProject[], orgs: SupabaseOrg[], orgId: strin
   projects.find((p) => sameText(p.name, name) && (p.orgId === orgId || !orgs.some((org) => org.id === p.orgId)));
 
 async function useInstead(ctx: Context, existing: SupabaseProject): Promise<void> {
+  // --project would be refused for it
+  if (isDead(existing)) {
+    throw new IncompleteError(`A project called ${existing.name} already exists (ref ${existing.ref}), but it ${STUCK[existing.status ?? '']}, so nothing was created. To create a new one, choose another name.`);
+  }
   const found = `A project called ${existing.name} already exists (ref ${existing.ref}), so nothing was created.`;
   if (ctx.interactive && (await ctx.ui.confirm(`${found} Use that one?`, false))) return use(ctx, existing);
   throw new IncompleteError(`${found} To use it: \`${pickCommand(existing.ref)}\`. To create a different one, choose another name.`);
@@ -107,7 +112,7 @@ async function chooseOrg(ctx: Context, flags: Flags, orgs: SupabaseOrg[]): Promi
 }
 
 async function chooseName(ctx: Context, flags: Flags): Promise<string> {
-  if (typeof flags['name'] === 'string') return flags['name'];
+  if (typeof flags['name'] === 'string') return flags['name'].trim();
   const folder = basename(ctx.root).replace(/[^A-Za-z0-9 _.-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 63) || 'portfolio';
   const name = (await ctx.ui.text('Name for the new Supabase project', folder)).trim();
   if (!NAME.test(name)) throw new IncompleteError(`'${name}' cannot be used: ${NAME_RULE}. Nothing was created.`);
@@ -177,15 +182,22 @@ async function create(ctx: Context, flags: Flags): Promise<void> {
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // the reply can be lost after the project was made: look before calling it failed
-    const found = await clash().catch(() => undefined);
+    let lookupFailed = false;
+    const found = await clash().catch(() => {
+      lookupFailed = true;
+      return undefined;
+    });
     if (!found) {
+      const seen = lookupFailed ? `Could not check whether a project called "${name}" was created.` : `No project called "${name}" shows up.`;
       throw new IncompleteError(
-        `${why}\nNo project called "${name}" shows up. Run this step again: it looks for it first and does not create a second one of that name. If it turns up later, use it and reset its database password in the dashboard.`,
+        `${why}\n${seen} Run this step again: it looks for it first and does not create a second one of that name. If it turns up later, use it and reset its database password in the dashboard.`,
       );
     }
     ctx.log(`The Supabase CLI reported a failure, but the project was created (${why})`);
     project = found;
   }
+  // a project that can never work must not replace the saved one
+  if (isDead(project)) throw new IncompleteError(`Supabase project ${project.name} (${project.ref}) ${STUCK[project.status ?? '']}, then run this step again. Nothing was saved.`);
   record(ctx, project);
   ctx.handoff.dbPassword = { ref: project.ref, value: password.value };
   ctx.log(`Created ${project.name} (${project.ref}).`);
@@ -220,7 +232,8 @@ const notVisible = (saved: { ref: string; name: string }) =>
 
 async function createFromFlags(ctx: Context, flags: Flags, projects: SupabaseProject[], current: SupabaseProject | undefined): Promise<void> {
   const saved = readState(ctx.root).supabase;
-  const { name, org } = flags as { name?: string; org?: string };
+  const { org } = flags as { org?: string };
+  const name = typeof flags['name'] === 'string' ? flags['name'].trim() : undefined;
   if (current && name !== undefined && sameText(current.name, name)) {
     // asking again for the project this clone has is a retry, not a second project
     const orgId = org === undefined ? current.orgId : (await ctx.supabase.listOrgs()).find((o) => o.id === org || sameText(o.name, org))?.id;
