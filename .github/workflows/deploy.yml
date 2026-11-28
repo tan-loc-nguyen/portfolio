@@ -106,6 +106,7 @@ jobs:
       - name: Build the site
         if: steps.corpus.outputs.active == 'true'
         env: # no VERCEL_TOKEN: this step runs the repo's own build, and `vercel build` reads what pull wrote
+          VERCEL: '1' # a deploy build reads the live corpus; without this a CLI change could publish the example
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }} # a Sensitive value cannot be pulled from Vercel

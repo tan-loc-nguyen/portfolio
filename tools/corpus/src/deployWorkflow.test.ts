@@ -76,6 +76,10 @@ describe('deploy.yml', () => {
     expect(holders('VERCEL_TOKEN')).toEqual(steps('pnpm vercel pull --yes --environment=production', 'pnpm vercel deploy --prebuilt --prod'));
   });
 
+  it('the site build is marked as a deploy build, so it reads the live corpus and never the example', () => {
+    expect(step('pnpm vercel build --prod').env?.['VERCEL']).toBe('1');
+  });
+
   it('keeps the masks, prints no secret and builds no script from an expression', () => {
     const migrate = step('supabase db push').run as string;
     expect(migrate).toContain('echo "::add-mask::${pass}"');
