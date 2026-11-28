@@ -43,3 +43,29 @@ describe('getVersion', () => {
     );
   });
 });
+
+describe('the questions to review', () => {
+  const stub = (reply: unknown) => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
+      calls.push({ url: String(input), body: JSON.parse((init.body as string) ?? 'null') });
+      return new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    return { calls, db: createSupabaseCorpusDb('http://127.0.0.1:9', 'k') };
+  };
+
+  it('are listed through the function the service key may call', async () => {
+    const row = { id: 7, question: 'q', source: 'judgement', times: 2, previous_question: null, reply: 'r', created_at: 'c', last_asked_at: 'l' };
+    const { calls, db } = stub([row]);
+    expect(await db.listOpenQuestions(40)).toEqual([{ id: 7, question: 'q', source: 'judgement', times: 2, previousQuestion: null, reply: 'r', askedAt: 'c', lastAskedAt: 'l' }]);
+    expect(calls).toEqual([{ url: 'http://127.0.0.1:9/rest/v1/rpc/list_open_questions', body: { p_limit: 40 } }]);
+  });
+
+  it('are counted, and marked by id', async () => {
+    const counted = stub(5);
+    expect(await counted.db.countOpenQuestions()).toBe(5);
+    const marked = stub(2);
+    expect(await marked.db.setQuestionStatus([1, 2], 'answered')).toBe(2);
+    expect(marked.calls[0]).toEqual({ url: 'http://127.0.0.1:9/rest/v1/rpc/set_question_status', body: { p_ids: [1, 2], p_status: 'answered' } });
+  });
+});

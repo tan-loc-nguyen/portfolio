@@ -3,7 +3,7 @@
 // never by the code under test.
 import { createHash, randomUUID } from 'node:crypto';
 import type { CorpusDoc } from '@portfolio/shared';
-import { toCitationRate, type ActiveVersion, type CitationRate, type CorpusDb, type CorpusVersion, type VersionSummary } from './db';
+import { toCitationRate, type ActiveVersion, type CitationRate, type CorpusDb, type CorpusVersion, type OpenQuestion, type VersionSummary } from './db';
 
 type Row = CorpusVersion & { note: string; docs: CorpusDoc[]; skipped: boolean };
 const FINGERPRINT = /^[0-9a-f]{64}$/;
@@ -18,6 +18,22 @@ export class FakeCorpusDb implements CorpusDb {
   failInsertDocs: Error | null = null;
   failDeleteDraft: Error | null = null;
   failActivate: Error | null = null;
+  /** The saved questions, each with its review status. */
+  questions: Array<OpenQuestion & { status: 'new' | 'answered' | 'ignored' }> = [];
+
+  async listOpenQuestions(limit: number): Promise<OpenQuestion[]> {
+    return this.questions.filter((q) => q.status === 'new').sort((a, b) => b.times - a.times).slice(0, limit).map(({ id, question, source, times, previousQuestion, reply, askedAt, lastAskedAt }) => ({ id, question, source, times, previousQuestion, reply, askedAt, lastAskedAt }));
+  }
+
+  async countOpenQuestions(): Promise<number> {
+    return this.questions.filter((q) => q.status === 'new').length;
+  }
+
+  async setQuestionStatus(ids: number[], status: 'answered' | 'ignored'): Promise<number> {
+    const changed = this.questions.filter((q) => q.status === 'new' && ids.includes(q.id));
+    for (const question of changed) question.status = status;
+    return changed.length;
+  }
   /** The eval report stored by a recorded pass, per version. */
   readonly reports = new Map<string, unknown>();
 

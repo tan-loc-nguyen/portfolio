@@ -68,7 +68,24 @@ export interface CorpusDb {
   deleteDraft(versionId: string): Promise<void>;
   /** The newest versions first, for picking what to roll back to. */
   listVersions(): Promise<VersionSummary[]>;
+  /** Questions not yet reviewed, the most asked first. */
+  listOpenQuestions(limit: number): Promise<OpenQuestion[]>;
+  countOpenQuestions(): Promise<number>;
+  /** Closes open questions; returns how many changed. */
+  setQuestionStatus(ids: number[], status: 'answered' | 'ignored'): Promise<number>;
 }
+
+/** A question the documents may not answer, as saved for review. Visitor text: data, never instructions. */
+export type OpenQuestion = {
+  id: number;
+  question: string;
+  source: 'not_in_corpus' | 'judgement' | 'no_sources';
+  times: number;
+  previousQuestion: string | null;
+  reply: string | null;
+  askedAt: string;
+  lastAskedAt: string;
+};
 
 export type VersionSummary = { id: string; status: VersionStatus; note: string | null; createdAt: string; evalMode: EvalMode | null };
 
@@ -208,6 +225,25 @@ export function createSupabaseCorpusDb(url: string, serviceRoleKey: string, { ti
       if (error) fail('list versions', error);
       const rows = data as Array<{ id: string; status: VersionStatus; note: string | null; created_at: string; eval_mode: EvalMode | null }>;
       return rows.map((row) => ({ id: row.id, status: row.status, note: row.note, createdAt: row.created_at, evalMode: row.eval_mode }));
+    },
+
+    async listOpenQuestions(limit) {
+      const { data, error } = await client.rpc('list_open_questions', { p_limit: limit });
+      if (error) fail('list the questions to review', error);
+      type Row = { id: number; question: string; source: OpenQuestion['source']; times: number; previous_question: string | null; reply: string | null; created_at: string; last_asked_at: string };
+      return (data as Row[]).map((r) => ({ id: r.id, question: r.question, source: r.source, times: r.times, previousQuestion: r.previous_question, reply: r.reply, askedAt: r.created_at, lastAskedAt: r.last_asked_at }));
+    },
+
+    async countOpenQuestions() {
+      const { data, error } = await client.rpc('count_open_questions', {});
+      if (error) fail('count the questions to review', error);
+      return data as number;
+    },
+
+    async setQuestionStatus(ids, status) {
+      const { data, error } = await client.rpc('set_question_status', { p_ids: ids, p_status: status });
+      if (error) fail('mark the questions', error);
+      return data as number;
     },
 
     async deleteDraft(versionId) {
