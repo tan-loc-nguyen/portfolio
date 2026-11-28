@@ -2,7 +2,7 @@
 
 # Portfolio
 
-### A developer portfolio that answers questions about you, and shows its sources
+### Your portfolio, now with an AI chatbot that knows your story 🤖
 
 [![CI](https://github.com/tan-loc-nguyen/portfolio/actions/workflows/ci.yml/badge.svg)](https://github.com/tan-loc-nguyen/portfolio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/code-MIT-859900)](LICENSE)
