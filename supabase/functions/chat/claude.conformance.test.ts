@@ -2,6 +2,7 @@
 // SDK before it was replaced: a difference here is a behaviour change, so never refresh them to make a change pass.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { CHAT_CONFIG, LIMITS, buildMessagesRequest, costUsd, runChatTurn } from '@portfolio/shared/chat';
 import type { ChatConfig, ChatEvent, ChatProvider, CorpusDoc, ProviderPart, StoredTurn, TurnResult } from '@portfolio/shared/chat';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -264,7 +265,7 @@ describe('Claude conformance: named scenarios', () => {
   it('matches the golden outcomes', async () => {
     const all: Record<string, unknown> = {};
     for (const [name, [wire, history]] of Object.entries(scenarios)) all[name] = await outcome(wire, history);
-    await expect(lined(all)).toMatchFileSnapshot(new URL('claude-golden.json', FIXTURES).pathname);
+    await expect(lined(all)).toMatchFileSnapshot(fileURLToPath(new URL('claude-golden.json', FIXTURES)));
     expectQuietLogs();
   }, 60_000);
 });
@@ -291,7 +292,7 @@ describe('Claude conformance: the real recordings damaged at every event boundar
         }
       }
     }
-    await expect(`${lines.join('\n')}\n`).toMatchFileSnapshot(new URL('claude-golden-damaged.txt', FIXTURES).pathname);
+    await expect(`${lines.join('\n')}\n`).toMatchFileSnapshot(fileURLToPath(new URL('claude-golden-damaged.txt', FIXTURES)));
     expectQuietLogs();
   }, 180_000);
 });
