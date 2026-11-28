@@ -4,6 +4,7 @@ import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { redact } from '@portfolio/platform-tools/run';
+import { originCheck } from '@portfolio/platform-tools/shipped';
 import { readState } from '@portfolio/platform-tools/state';
 import { EFFORTS, PROVIDERS, type Effort, type ModelConfig, type Prices, type Provider } from '@portfolio/shared';
 import {
@@ -196,17 +197,22 @@ function floored(ctx: Context, role: Role, provider: Provider, prices: Prices): 
   return next;
 }
 
-/** What a user of a listed OpenRouter model has to know: its providers differ in price, and the configured prices are the ceiling. */
+/** What a user of an OpenRouter model has to know: its providers differ in price, and the configured prices are the ceiling. */
 async function openrouterNotes(session: Session, role: Role, model: string, prices: Prices): Promise<void> {
   const list = await session.list();
-  if (!list?.some((m) => m.id === model)) return;
+  const listed = list?.some((m) => m.id === model) ?? false;
   const flags = Object.values(PRICE_FLAGS).map((name) => `--${role}-${name} <price>`);
+  // the ceiling holds for every id; only a listed one has a page of its providers' prices
+  const about = listed
+    ? `OpenRouter's list shows one price per model, and the providers it routes to can charge several times more. Each one's prices: https://openrouter.ai/api/v1/models/${model}/endpoints.`
+    : `${list ? "it is not on OpenRouter's list" : "OpenRouter's list could not be read"}, so what its providers charge is not known here, and they can differ several times over.`;
   session.ctx.log(
-    `${role} ${model}: OpenRouter's list shows one price per model, and the providers it routes to can charge several times more. Each one's prices: https://openrouter.ai/api/v1/models/${model}/endpoints. Every ${role} request sends your input and output price as provider.max_price, so OpenRouter never uses a provider dearer than them, and the call fails if none is within them. To allow a dearer one, give all four prices its figures: ${portfolioCommand('provider', ...flags, '--yes')}. max_price caps no cache price.`,
+    `${role} ${model}: ${about} Every ${role} request sends your input and output price as provider.max_price, so OpenRouter never uses a provider dearer than them, and the call fails if none is within them. To allow a dearer one, give all four prices its figures: ${portfolioCommand('provider', ...flags, '--yes')}. max_price caps no cache price.`,
   );
-  const listed = listedCacheWrite(model, list);
-  if (listed > prices.cacheWrite) {
-    session.ctx.log(`WARNING: the list shows a cache write price of ${listed} for ${model}, above the configured ${prices.cacheWrite}. max_price cannot cap it, so the spend cap stops too late. Raise it with --${role}-cache-write.`);
+  if (!list || !listed) return;
+  const dearest = listedCacheWrite(model, list);
+  if (dearest > prices.cacheWrite) {
+    session.ctx.log(`WARNING: the list shows a cache write price of ${dearest} for ${model}, above the configured ${prices.cacheWrite}. max_price cannot cap it, so the spend cap stops too late. Raise it with --${role}-cache-write.`);
   }
 }
 
@@ -321,7 +327,7 @@ function whatNext(ctx: Context, before: ModelConfig, after: ModelConfig): void {
     ctx.log(`Before you push: the chat function must have ${keyName}, the key of ${chat.provider}. If it was never set there, run ${secrets} first.`);
   }
   ctx.log(
-    `This is a code change, which takes effect when it is deployed. After the secrets step, commit it and push it yourself:\n  git add ${MODEL_FILE}\n  git commit -m "chore: choose the chat model"\n  git push origin HEAD:main\nOnce the production secrets are set, that push also deploys by itself after CI passes, which is why the secrets come first. Until GitHub's main has this file, no deploy starts from here. (The guided setup's secrets step asks for the push when it has finished.)`,
+    `This is a code change, which takes effect when it is deployed. After the secrets step, commit it and push it yourself. ${originCheck(readState(ctx.root).github?.repo)}\n  git add ${MODEL_FILE}\n  git commit -m "chore: choose the chat model"\n  git push origin HEAD:main\nOnce the production secrets are set, that push also deploys by itself after CI passes, which is why the secrets come first. Until GitHub's main has this file, no deploy starts from here, as long as main can be compared with this clone. (The guided setup's secrets step asks for the push when it has finished.)`,
   );
   const fingerprinted = chat.provider !== before.chat.provider || chat.model !== before.chat.model || chat.effort !== before.chat.effort;
   ctx.log(
@@ -356,9 +362,14 @@ async function refresh(ctx: Context, flags: Flags): Promise<void> {
   if (!shown) show(result.lines);
   else if (!result.written) throw new IncompleteError(`${MODEL_FILE} was not changed.`);
   if (result.written) whatNext(ctx, before, readModelFile(ctx.root).config);
+  // price flags alone would be refused for a model that cannot be kept
+  const ownPrices = (role: Role) => {
+    const problem = idProblem(before[role].model);
+    return problem ? `--${role}-model with another id (the one in the file cannot be kept: ${problem})` : priceFlags(role);
+  };
   if (result.unresolved.length > 0) {
     throw new UsageError(
-      `${result.written ? 'The other prices are written. ' : ''}No list price for: ${result.unresolved.join(', ')}, so those prices are as they were. To change them yourself, pass ${result.unresolved.map(priceFlags).join('; ')}, with --yes.`,
+      `${result.written ? 'The other prices are written. ' : ''}No list price for: ${result.unresolved.join(', ')}, so those prices are as they were. To change them yourself, pass ${result.unresolved.map(ownPrices).join('; ')}, with --yes.`,
     );
   }
 }

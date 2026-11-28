@@ -123,6 +123,8 @@ describe('check before push', () => {
     const result = await onPlatforms({ interactive: false });
     await checkAction.run(result.ctx, {});
     expect(result.output()).toMatch(/Nothing untested found/);
+    // it is about main and this clone: what is live is whatever the last deploy shipped
+    expect(result.output()).toMatch(/Nothing untested found in GitHub's main and this clone: .*not what is live/);
     expect(result.output()).not.toContain('warning:');
   });
 

@@ -6,6 +6,7 @@ import { githubSlug, type Repo, type Visibility } from '@portfolio/platform-tool
 import { unattendedGitEnv } from '@portfolio/platform-tools/shipped';
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
+import { refuseTokenAsName } from './projects';
 
 const VISIBILITIES: Visibility[] = ['private', 'public'];
 // on GitHub Free a private repo has no environments, and the deploy secrets all go into one
@@ -207,6 +208,7 @@ function checkFlags(flags: Flags): void {
   // a refused value is not repeated: it may be a secret pasted after the wrong flag
   if (typeof name === 'string' && !REPO_NAME.test(name)) throw new UsageError('--name is a repo name on your own account (letters, digits, - _ .)');
   if (typeof name === 'string' && DOT_GIT.test(name)) throw new UsageError(`--name ends in .git. ${DOT_GIT_RULE}`);
+  refuseTokenAsName(name);
 }
 
 async function chooseName(ctx: Context, flags: Flags): Promise<string> {

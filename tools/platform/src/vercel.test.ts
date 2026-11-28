@@ -161,10 +161,12 @@ describe('vercel', () => {
     ['a read', (v: ReturnType<typeof createVercel>) => v.findProject('site')],
     ['a write', (v: ReturnType<typeof createVercel>) => v.domainsAdd(PROJECT, 'example.com')],
     ['a secret', (v: ReturnType<typeof createVercel>) => v.envAdd(PROJECT, 'SUPABASE_SERVICE_ROLE_KEY', 'sb_secret_SENTINEL', { sensitive: true })],
-  ])('%s that times out says to check the login', async (_what, call) => {
+  ])('%s that times out names both causes: no login, or Vercel asking to wait', async (_what, call) => {
     const error = await call(createVercel({ run: hangs })).catch((e: unknown) => e as Error);
     expect(error).toBeInstanceOf(CliTimeoutError);
-    expect((error as Error).message).toBe('vercel timed out after 90 s. Check that the Vercel CLI is logged in: `npx --no -- vercel login`');
+    expect((error as Error).message).toBe(
+      'vercel timed out after 90 s. Either the Vercel CLI is not logged in (`npx --no -- vercel login`), or Vercel told it to wait (HTTP 429, too many requests): then wait a few minutes and run this again.',
+    );
   });
 
   // the login step already says what to run

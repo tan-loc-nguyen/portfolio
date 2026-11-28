@@ -5,7 +5,7 @@ import { portfolioCommand, toolCommand } from '@portfolio/platform-tools/command
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import type { SupabaseOrg, SupabaseProject } from '@portfolio/platform-tools/supabase';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
-import { checkProjectFlags, markCreating, PROJECT_FLAGS } from './projects';
+import { checkProjectFlags, markCreating, PROJECT_FLAGS, refuseTokenAsName } from './projects';
 
 // the choices of `supabase projects create --region` in the pinned CLI
 const REGIONS = [
@@ -264,6 +264,7 @@ function checkFlags(flags: Flags): void {
   checkProjectFlags(flags, ['org', 'name', 'region', 'replace']);
   const { name, region } = flags;
   if (typeof name === 'string' && !NAME.test(name)) throw new UsageError(`--name cannot be used: ${NAME_RULE}`);
+  refuseTokenAsName(name);
   if (typeof region === 'string' && !REGIONS.includes(region)) throw new UsageError(`--region is one of ${REGIONS.join(', ')}`);
 }
 

@@ -259,6 +259,25 @@ describe('domain: honest about the site, and only on what the secrets were set f
     expect(readState(result.ctx.root).secrets?.switching).toBeUndefined();
   });
 
+  // nothing was written yet, so the three places still agree and the record still holds
+  it.each([
+    ['the repo cannot be seen', (result: Result) => void (result.ctx.github.findRepo = async () => null)],
+    ['the Vercel variables cannot be listed', (result: Result) => void (result.ctx.vercel.envNames = async () => Promise.reject(new Error('vercel is down')))],
+  ])('a switch that stops before its first write (%s) keeps the secrets record, so Deploy is not refused', async (_why, breakIt) => {
+    const result = await domain();
+    const verify = result.ctx.vercel.domainsVerify;
+    // broken only once the domain is verified: every earlier check has passed
+    result.ctx.vercel.domainsVerify = async (...args) => {
+      const verified = await verify(...args);
+      breakIt(result);
+      return verified;
+    };
+    expect(await run(result)).toBeInstanceOf(Error);
+    expect(switched(result)).toBe(false);
+    expect(readState(result.ctx.root).secrets).toEqual(SET_UP.secrets);
+    expect(readState(result.ctx.root).siteUrl).toBe(SITE);
+  });
+
   it('a half-finished switch does not carry over to another Supabase project', async () => {
     const result = await domain();
     result.fake.failOnce('function ALLOWED_ORIGINS');

@@ -171,6 +171,7 @@ describe('vercel step: picking', () => {
     [{ project: 'vck_SENTINELvalue' }, /no Vercel project/i],
     [{ project: '../SENTINEL' }, /--project is a project name or id/],
     [{ create: true, name: 'SENTINEL value', yes: true }, /--name cannot be used: lowercase/],
+    [{ create: true, name: 'sk-ant-SENTINEL0123456789'.toLowerCase(), yes: true }, /--name looks like a token or key/],
   ])('the invalid value in %j is not repeated', async (flags, message) => {
     const fake = account();
     const { ctx, output } = scripted(fake);

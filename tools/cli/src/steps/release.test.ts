@@ -361,6 +361,18 @@ describe('release: a hosted database without tables', () => {
     expect(result.fake.writes).toEqual([]);
   });
 
+  // the text is PostgREST's and Postgres's to change: their codes say the same
+  it.each(['PGRST205', '42P01'])('knows the missing tables by the code %s too, whatever the text says', async (code) => {
+    const db = new FakeCorpusDb();
+    db.activeVersionId = async () => {
+      throw Object.assign(new Error('read active version: worded some other way'), { code });
+    };
+    const result = await release({ db, interactive: false });
+    expect((await run(result, { evals: 'none', yes: true }))?.message).toMatch(/npm run portfolio -- deploy --yes/);
+    expect(result.output()).toMatch(/does not have this project's tables yet/);
+    expect(await releaseStep.detect(result.ctx)).toBe('todo');
+  });
+
   it('another database error is reported, with the key hidden, and offers nothing', async () => {
     const db = new FakeCorpusDb();
     db.activeVersionId = async () => {

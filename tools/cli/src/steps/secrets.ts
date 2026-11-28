@@ -1,6 +1,7 @@
 // Every production secret, taken from a hidden paste, a generator or your own projects. A value stays in memory and travels
 // on stdin or in a request body: it is never printed, written to a file or put in a command's arguments.
 import { randomBytes } from 'node:crypto';
+import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';
 import { providerKeyName } from '@portfolio/env-tools/sync';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { redact, ToolMissingError } from '@portfolio/platform-tools/run';
@@ -26,7 +27,12 @@ const PRIVATE_REPO =
 
 const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const notReplaced = (name: string) => `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`;
+/** The chat key of every provider: after a change of provider, the old one's key is still on the function. */
+const PROVIDER_KEYS = Object.values(PROVIDER_KEY_NAMES).map((names) => names.chat);
+const notReplaced = (providerKey: string) => (name: string) =>
+  replaceable(providerKey).includes(name)
+    ? `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`
+    : `${name} was NOT replaced, and the chat provider has changed since, so this step no longer writes it: the old value is still on the chat function, and GitHub's main may still use it. Revoke that key where it was made and delete ${name} from the function's secrets (Supabase dashboard, Edge Functions, Secrets), then run this step again.`;
 
 /** A record counts only for the repo it was made in: another repo's secrets are other values. */
 const ofRepo = <T extends { repo: string }>(record: T | undefined, repo: string) => (record && sameText(record.repo, repo) ? record : undefined);
@@ -42,9 +48,10 @@ function concerns(name: string, state: State): boolean {
   return at.length === 0 || place === undefined || at.includes(place);
 }
 
-const used = (state: State, providerKey: string) => (state.secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name));
+/** The replacements on record that still matter: of a secret this setup uses, or of the key of a provider the chat has left. */
+const used = (state: State, providerKey: string) => (state.secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name) || PROVIDER_KEYS.includes(name));
 
-/** Replacements asked for here that have not arrived; a name the setup no longer uses is dropped. */
+/** Replacements asked for here that have not arrived; a name that is neither a secret of this setup nor a provider key is dropped. */
 const unfinished = (state: State, providerKey: string) => used(state, providerKey).filter((name) => concerns(name, state));
 
 /** The record once `pending` is what is outstanding here: one asked for on another repo or project stays as it was. */
@@ -294,7 +301,10 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   const providerValue = (await wants(providerKey, onFunction, `${providerKey} is set on the chat function.`))
     ? await paste(ctx, known, providerKey, 'provider key the live chat pays with (use one made for production)')
     : null;
-  const salt = (await wants('IP_HASH_SALT', onFunction, 'IP_HASH_SALT is set on the chat function. A new one restarts every visitor\'s rate limit.'))
+  const saltNotice = "A new one restarts every visitor's rate limit.";
+  // replaced by name, it is not asked about, and the question is what says this
+  if (replace.has('IP_HASH_SALT') && onFunction.includes('IP_HASH_SALT')) ctx.log(`IP_HASH_SALT is replaced, as asked. ${saltNotice}`);
+  const salt = (await wants('IP_HASH_SALT', onFunction, `IP_HASH_SALT is set on the chat function. ${saltNotice}`))
     ? randomBytes(32).toString('base64url')
     : null;
   if (salt !== null) known.push(salt);
@@ -353,16 +363,16 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
     () =>
       [
         'The one that failed may or may not have gone through. Run this step again: secrets already set can be kept, so it needs only the missing ones (and the Supabase access token it works with), and it writes what comes from your projects again.',
-        ...[...pending].map(notReplaced),
+        ...[...pending].map(notReplaced(providerKey)),
       ].join('\n'),
   );
 
   remember(ctx, { setFor: { repo, ref, projectId: project.projectId, siteUrl } });
   // kept without a person saying so: the step is not done while a replacement they asked for is outstanding
-  if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced).join('\n')}`);
+  if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced(providerKey)).join('\n')}`);
   ctx.log('Your production settings are written. Vercel uses its new values from the next deployment.');
   // only now is a changed model.yaml safe to push: the function has its provider's key
-  const main = await waitForPush(ctx, () => compareWithMain(ctx.git, repo));
+  const main = await waitForPush(ctx, () => compareWithMain(ctx.git, repo, { root: ctx.root, github: ctx.github }));
   if (main.stop !== null) {
     if (!ctx.interactive) ctx.log(main.stop);
   } else if (main.warnings.length > 0) {

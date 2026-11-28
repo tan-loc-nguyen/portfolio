@@ -243,6 +243,17 @@ describe('runProcess with timeoutMs', () => {
     expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
   }, 30_000);
 
+  // the timeout has already said the group must go: a Ctrl+C in the grace period must not leave it to a signal it ignores
+  it.skipIf(process.platform === 'win32')('a stop signal right after the timeout still forces out a child that ignores signals', async () => {
+    const file = pidFile();
+    const stubborn = `process.on('SIGTERM', () => {}); process.on('SIGINT', () => {}); ${writePid(file, 'process.pid')} ${HANG}`;
+    const { child, ended } = driver(`await runProcess(process.execPath, ['-e', ${JSON.stringify(stubborn)}], { timeoutMs: 1500 }).catch(() => console.log('timed out'));`);
+    await new Promise<void>((seen) => child.stdout.on('data', (chunk: Buffer) => chunk.toString().includes('timed out') && seen()));
+    child.kill('SIGINT');
+    expect(await ended).toMatchObject({ code: null, signal: 'SIGINT' });
+    expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 30_000);
+
   it('leaves a child that finishes in time alone', async () => {
     expect(await node('console.log(1)', { timeoutMs: 10_000 })).toMatchObject({ stdout: '1\n', code: 0 });
   });

@@ -99,6 +99,7 @@ describe('github step: creating the repo', () => {
   it.each([
     [{ name: 'ghp_SENTINEL/value' }, /--name is a repo name/],
     [{ name: 'ghp_SENTINEL.git' }, /--name ends in \.git/],
+    [{ name: 'ghp_SENTINEL0123456789abcd' }, /--name looks like a token or key/],
     [{ visibility: 'ghp_SENTINEL' }, /--visibility is private or public/],
   ])('the invalid value in %j is not repeated', async (flags, message) => {
     const t = clone({ origin: THEIRS }, [], { interactive: false });

@@ -98,6 +98,14 @@ describe('proveOwnDatabase', () => {
     expect(fake.requests).toEqual([]);
   });
 
+  it('says what Docker reported when the marker cannot be written, without the service key', async () => {
+    const fake = machine();
+    fake.docker = async () => ({ stdout: '', stderr: `ERROR:  relation "public.corpus_versions" does not exist ${KEY}\n`, code: 1 });
+    const error = await prove(fake).catch((e: unknown) => e as Error);
+    expect(error?.message).toMatch(/marker could not be written inside the container supabase_db_portfolio \(ERROR: {2}relation "public\.corpus_versions" does not exist \*\*\*\)/);
+    expect(error?.message).not.toContain('SENTINEL');
+  });
+
   // port 54321 on this machine is another project's: it is not even asked
   it.each(['http://127.0.0.1:54321', 'http://example.com:55321', 'https://127.0.0.1:55321', 'nonsense'])('refuses the address %s without touching Docker or the network', async (apiUrl) => {
     const fake = machine();
@@ -166,6 +174,13 @@ describe('listeners', () => {
     { stdout: '', stderr: '', code: 2 },
   ])('throws when it cannot tell (%j)', async (result) => {
     await expect(run(result).listeners([55321])).rejects.toThrow(/lsof failed/);
+  });
+
+  // BusyBox's lsof takes no options: it lists every open file, and would read as "nobody listens"
+  it('throws on output that is not what -F prints, and that refuses like a missing lsof', async () => {
+    const busybox = run(ok('1\t/bin/busybox\t/dev/null\n1\t/bin/busybox\tsocket:[1234]\n'));
+    await expect(busybox.listeners([55321])).rejects.toThrow(/lsof.*cannot be read/);
+    await expect(assertOnlyDockerListens([55321], { os: 'linux', listeners: busybox.listeners })).rejects.toThrow(/lsof.*cannot be checked.*install lsof/s);
   });
 
   // the real lsof, asked only about a throwaway listener of this test on a random free port

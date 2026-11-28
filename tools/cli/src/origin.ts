@@ -71,8 +71,8 @@ export function siteOriginWrites(url: string, { github, vercel, supabase, repo, 
   ];
 }
 
-/** GitHub SITE_URL, Vercel SITE_URL and the function's ALLOWED_ORIGINS in one action. */
-export async function syncSiteOrigin(url: string, deps: OriginDeps): Promise<void> {
+/** GitHub SITE_URL, Vercel SITE_URL and the function's ALLOWED_ORIGINS in one action. `starting` runs just before the first write. */
+export async function syncSiteOrigin(url: string, deps: OriginDeps, starting: () => void = () => {}): Promise<void> {
   assertSiteOrigin(url);
   const found = await deps.github.findRepo(deps.repo);
   if (!found) throw new IncompleteError(`This GitHub login cannot see ${deps.repo}. Nothing was written.`);
@@ -80,5 +80,6 @@ export async function syncSiteOrigin(url: string, deps: OriginDeps): Promise<voi
   // asked before the first write: a missing Vercel CLI or a refused token must not leave the three disagreeing
   await deps.vercel.envNames(deps.project);
   await deps.supabase.poolerHost(deps.ref);
+  starting();
   await writeInOrder(siteOriginWrites(url, deps), () => 'The site address is only partly updated. It is safe to run again: it writes all three.');
 }

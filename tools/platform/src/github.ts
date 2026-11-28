@@ -129,6 +129,11 @@ export function createGithub(run: Runner = runCli, deps: Deps = {}) {
       return latest.conclusion === 'success' ? 'success' : 'failure';
     },
 
+    /** A file of main, as it is there. */
+    async fileOnMain(repo: string, path: string): Promise<string> {
+      return (await runOk(run, 'gh', ['api', `repos/${repo}/contents/${path}?ref=main`, '-H', 'Accept: application/vnd.github.raw'], { timeoutMs: LOGIN_CHECK_TIMEOUT_MS })).stdout;
+    },
+
     /** Starts the workflow on main and returns the id of the new run. */
     async runWorkflow(repo: string, file: string): Promise<number> {
       const before = await latestDispatch(repo, file);

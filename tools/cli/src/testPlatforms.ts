@@ -25,6 +25,8 @@ export type PlatformOptions = {
   github?: Record<string, string>;
   vercel?: Record<string, string>;
   functions?: Record<string, string>;
+  /** content/assistant/model.yaml as gh reads it on main; without it that read fails. */
+  mainModel?: string;
   /** What the CI run of main's tip says. */
   ci?: 'success' | 'failure' | 'running' | 'none';
   deploy?: {
@@ -85,6 +87,7 @@ export function platforms(options: PlatformOptions = {}) {
     if (tool === 'gh') {
       if (args[0] === 'repo') return reply({ nameWithOwner: options.renamedTo ?? REPO, owner: { login: 'me' }, visibility: options.visibility ?? 'PUBLIC', url: `https://github.com/${REPO}`, isEmpty: false, viewerCanAdminister: options.admin ?? true });
       if (line === `api repos/${REPO}/commits/main --jq .sha`) return { ...done, stdout: 'sha1\n' };
+      if (line.startsWith(`api repos/${REPO}/contents/`)) return options.mainModel === undefined ? fail('gh: Not Found (HTTP 404)') : { ...done, stdout: options.mainModel };
       if (line.startsWith(`run list --repo ${REPO} --workflow ci.yml`)) {
         const ci = options.ci ?? 'success';
         return reply(ci === 'none' ? [] : [ci === 'running' ? { status: 'in_progress', conclusion: '' } : { status: 'completed', conclusion: ci }]);

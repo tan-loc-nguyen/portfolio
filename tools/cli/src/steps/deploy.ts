@@ -3,6 +3,7 @@ import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { forForker, portfolioCommand } from '@portfolio/platform-tools/commands';
 import { runUrl } from '@portfolio/platform-tools/github';
 import { redact } from '@portfolio/platform-tools/run';
+import { originCheck } from '@portfolio/platform-tools/shipped';
 import { readState, type SetFor, type State } from '@portfolio/platform-tools/state';
 import { assertRepoName } from '../origin';
 import { confirmed, IncompleteError, type Context, type Step } from '../step';
@@ -16,7 +17,7 @@ const secretsCommand = () => portfolioCommand('secrets');
 
 /** The hint belongs only to a smoke test that got a 503. The log is searched, never shown: it holds whatever the run printed. */
 async function failureHint(ctx: Context, repo: string, id: number): Promise<string> {
-  const means = `the chat function secrets are missing or invalid: run \`${secretsCommand()}\`, then deploy again. It can also be that content/assistant/model.yaml on GitHub's main names another provider than the one whose key you set, so the function asks for a key it does not have: make main's model.yaml the one you mean (commit it, then \`git push origin HEAD:main\`).`;
+  const means = `the chat function secrets are missing or invalid: run \`${secretsCommand()}\`, then deploy again. It can also be that content/assistant/model.yaml on GitHub's main names another provider than the one whose key you set, so the function asks for a key it does not have: make main's model.yaml the one you mean (commit it, then \`git push origin HEAD:main\`). ${originCheck(repo)}`;
   try {
     // the response line only: the step's own script is in the log too, and names 503
     return /\bHTTP 503\b/.test(await ctx.github.failedLog(repo, id)) ? `\nThe smoke test got HTTP 503: ${means}` : '';

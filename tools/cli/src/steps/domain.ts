@@ -119,8 +119,9 @@ async function writeAddress(ctx: Context, url: string, { repo, ref, project, man
   const { secrets } = readState(ctx.root);
   // deployTargets has shown that one of the two agrees with this clone
   const before = (secrets?.setFor ?? secrets?.switching)!;
-  writeState(ctx.root, { secrets: secretsWith(ctx, { setFor: undefined, switching: before }) });
-  await syncSiteOrigin(url, { github: ctx.github, vercel: ctx.vercel, supabase: management, repo, project, ref });
+  // set aside only once the writes start: a check that fails before them leaves the three agreeing
+  const setAside = () => writeState(ctx.root, { secrets: secretsWith(ctx, { setFor: undefined, switching: before }) });
+  await syncSiteOrigin(url, { github: ctx.github, vercel: ctx.vercel, supabase: management, repo, project, ref }, setAside);
   writeState(ctx.root, { siteUrl: url, secrets: secretsWith(ctx, { setFor: { ...before, siteUrl: url }, switching: undefined }) });
 }
 
@@ -151,7 +152,7 @@ async function run(ctx: Context, flags: Flags, known: string[]): Promise<void> {
   const wanted = read.wanted ?? (await choose(ctx));
   if (!wanted) return;
   // asked now too: not after a long wait for the DNS
-  await requireModelOnMain(ctx, () => compareWithMain(ctx.git, repo), 'Nothing was changed.');
+  await requireModelOnMain(ctx, () => compareWithMain(ctx.git, repo, { root: ctx.root, github: ctx.github }), 'Nothing was changed.');
   const project = await ctx.vercel.findProject(vercel.projectId, vercel.orgId);
   if (!project) throw new IncompleteError(`This login cannot see the Vercel project ${vercel.name}: run \`${portfolioCommand('vercel')}\`. Nothing was changed.`);
 

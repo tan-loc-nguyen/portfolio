@@ -1,4 +1,4 @@
-// What is untested right now (spec 7.8): shown by Deploy, the domain switch and "Check before push".
+// What is untested right now (spec 7.8): shown before every start of the Deploy workflow (Deploy, the domain switch, a release without tables) and by "Check before push".
 import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { forForker, portfolioCommand } from '@portfolio/platform-tools/commands';
 import type { CiState } from '@portfolio/platform-tools/github';
@@ -17,7 +17,7 @@ export async function untested(ctx: Context): Promise<Untested> {
   const tools = await corpusTools(ctx);
   const state = readState(ctx.root);
   // Deploy and the site rebuild take GitHub's main, whatever this clone holds: how it differs, or that this is not known
-  const main = await compareWithMain(ctx.git, state.github?.repo);
+  const main = await compareWithMain(ctx.git, state.github?.repo, { root: ctx.root, github: ctx.github });
   const { stop } = main;
   const unknown: string[] = [...main.warnings];
 
@@ -51,7 +51,7 @@ export async function untested(ctx: Context): Promise<Untested> {
 
 export function printWarnings(ctx: Context, reasons: string[]): void {
   for (const reason of reasons) ctx.log(`warning: ${reason}`);
-  if (reasons.length === 0) ctx.log("Nothing untested found: the live corpus has a full eval for this clone's prompt, config and model, GitHub's main matches this clone in what shapes the chat, and CI on main passed.");
+  if (reasons.length === 0) ctx.log("Nothing untested found in GitHub's main and this clone: the live corpus has a full eval for this clone's prompt, config and model, GitHub's main matches this clone in what shapes the chat, and CI on main passed. That is what the next deploy would ship, not what is live now: the site and chat stay as the last deploy left them.");
 }
 
 /** `look` again for as long as main has another model.yaml and a person at the terminal says they have dealt with it. */

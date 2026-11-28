@@ -83,8 +83,9 @@ type DocRow = {
   body: string;
 };
 
-function fail(action: string, error: { message: string }): never {
-  throw new Error(`${action}: ${error.message}`);
+function fail(action: string, error: { message: string; code?: string }): never {
+  // the code says what happened whatever the wording, for a caller that has to tell
+  throw Object.assign(new Error(`${action}: ${error.message}`), { code: error.code });
 }
 
 /** CorpusDb over PostgREST with the service-role key. Never log `url`'s credentials or `serviceRoleKey`. */

@@ -26,6 +26,14 @@ describe('github', () => {
     expect(await createGithub(run).listSecretNames(REPO, 'production')).toEqual(['A', 'B']);
   });
 
+  it('fileOnMain reads a file of main raw, through gh api', async () => {
+    const run = fakeRunner([{ tool: 'gh', args: ['api', `repos/${REPO}/contents/content/assistant/model.yaml?ref=main`, '-H', 'Accept: application/vnd.github.raw'], stdout: 'chat: x\n' }]);
+    expect(await createGithub(run).fileOnMain(REPO, 'content/assistant/model.yaml')).toBe('chat: x\n');
+    run.done();
+    const missing = fakeRunner([{ tool: 'gh', args: ['api', `repos/${REPO}/contents/a?ref=main`, '-H', 'Accept: application/vnd.github.raw'], stderr: 'gh: Not Found (HTTP 404)', code: 1 }]);
+    await expect(createGithub(missing).fileOnMain(REPO, 'a')).rejects.toThrow(/HTTP 404/);
+  });
+
   const tip = { tool: 'gh' as const, args: ['api', `repos/${REPO}/commits/main`, '--jq', '.sha'], stdout: 'abc123\n' };
   const runs = (stdout: string) => ({ tool: 'gh' as const, args: ['run', 'list', '--repo', REPO, '--workflow', 'ci.yml', '--commit', 'abc123', '--limit', '1', '--json', 'status,conclusion'], stdout });
 

@@ -23,6 +23,9 @@ type Estimate = ReturnType<EvalsEntry['estimateGate']>;
 
 /** What PostgREST and Postgres say when the migrations have not run. */
 const NO_TABLES = /could not find the (table|function)|(relation|column) .* does not exist/i;
+/** The same, as codes: PostgREST's "not in the schema cache" and Postgres's "undefined table". */
+const NO_TABLES_CODES = ['PGRST205', '42P01'];
+const noTables = (error: unknown) => NO_TABLES_CODES.includes(String((error as { code?: unknown } | null)?.code)) || NO_TABLES.test(messageOf(error));
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const usd = (value: number) => `$${value.toFixed(2)}`;
@@ -69,7 +72,7 @@ async function ensureTables(ctx: Context, db: CorpusDb, key: string): Promise<vo
       await db.activeVersionId();
       return true;
     } catch (error) {
-      if (NO_TABLES.test(messageOf(error))) return false;
+      if (noTables(error)) return false;
       throw new IncompleteError(`The hosted database could not be read: ${redact(messageOf(error), [key])}\nNothing was published.`);
     }
   };
@@ -209,7 +212,7 @@ export const releaseStep: Step = {
     try {
       return (await ctx.corpusDb(target.url, target.serviceRoleKey).activeVersionId()) === null ? 'todo' : 'done';
     } catch (error) {
-      if (NO_TABLES.test(messageOf(error))) return 'todo';
+      if (noTables(error)) return 'todo';
       // eslint-disable-next-line preserve-caught-error -- no cause: the original may carry the key
       throw new Error(`The hosted database could not be read: ${redact(messageOf(error), [target.serviceRoleKey])}`);
     }

@@ -126,7 +126,9 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
         // nothing of the group is left
       }
     };
-    if (ownGroup) release = forwardSignals(kill);
+    let timedOut = false;
+    // after a timeout the group has had its SIGTERM: a stop signal then ends this process before the forced kill, so it is forced now
+    if (ownGroup) release = forwardSignals((signal) => kill(timedOut ? 'SIGKILL' : signal));
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout?.on('data', (chunk: Buffer) => out.push(chunk));
@@ -138,6 +140,7 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
     const { timeoutMs } = opts;
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
+        timedOut = true;
         // SIGTERM first, so a CLI can clean up
         kill('SIGTERM');
         const force = setTimeout(() => kill('SIGKILL'), KILL_GRACE_MS);

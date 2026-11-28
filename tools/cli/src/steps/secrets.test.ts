@@ -136,6 +136,8 @@ describe('secrets step: a first setup', () => {
       envAdd('SUPABASE_SERVICE_ROLE_KEY', '--sensitive'),
       variableSet('SITE_URL'),
       envAdd('SITE_URL', '--no-sensitive'),
+      // this clone has no origin, so git cannot compare with main and gh is asked for main's model.yaml
+      { tool: 'gh', args: ['api', `repos/${REPO}/contents/content/assistant/model.yaml?ref=main`, '-H', 'Accept: application/vnd.github.raw'], stderr: 'gh: Not Found (HTTP 404)', code: 1 },
     ]);
     const fake = platforms();
     const result = fakeContext({ answers: [...FRESH], run: runner, fetch: fake.fetch });
@@ -263,6 +265,24 @@ describe('secrets step: keep or replace', () => {
     const fake = platforms(EXISTING);
     await secretsStep.run(scripted(fake).ctx, { yes: true, replace: 'IP_HASH_SALT' });
     expect(kept(fake)).toEqual({ ...OLD, salt: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+  });
+
+  // the Keep or Replace question carries the notice, and a salt replaced by name is never asked about
+  it('a salt replaced by name, as Settings does, still says that it restarts every visitor\'s rate limit, before the summary', async () => {
+    const fake = platforms(EXISTING);
+    const result = on(fake, { answers: [SENT.access, 'keep', 'keep', 'keep', 'keep', true] });
+    let atSummary = '';
+    const confirm = result.ctx.ui.confirm;
+    result.ctx.ui.confirm = async (message, initial) => ((atSummary = result.output()), confirm(message, initial));
+    await secretsStep.run(result.ctx, { replace: 'IP_HASH_SALT' });
+    expect(atSummary).toMatch(/IP_HASH_SALT.*new one restarts every visitor's rate limit/);
+    const unattended = scripted(platforms(EXISTING));
+    await secretsStep.run(unattended.ctx, { yes: true, replace: 'IP_HASH_SALT' });
+    expect(unattended.output()).toMatch(/IP_HASH_SALT.*new one restarts every visitor's rate limit/);
+    // a first salt restarts nothing
+    const first = scripted(platforms());
+    await secretsStep.run(first.ctx, { yes: true });
+    expect(first.output()).not.toMatch(/restarts every visitor/);
   });
 
   it.each(['SENTINELpasted-by-mistake', 'VERCEL_TOKEN,SUPABASE_URL', ''])('refuses --replace %j before any call, without repeating it', async (replace) => {
@@ -1008,6 +1028,32 @@ describe('secrets step: an unfinished replacement and a switch of project or rep
     // the password may have been replaced for the other project meanwhile
     expect((await run(back, { yes: true, replace: 'SUPABASE_DB_PASSWORD' }))?.message).toContain(`${name} was NOT replaced`);
   }
+
+  // the old key stays on the function, and main may still run on it
+  it('a change of chat provider does not drop an unfinished replacement of the old provider key', async () => {
+    const { fake, root } = await stopped('ANTHROPIC_API_KEY');
+    mkdirSync(join(root, 'content/assistant'), { recursive: true });
+    writeFileSync(join(root, 'content/assistant/model.yaml'), 'chat:\n  provider: openai\n');
+    const env = { ...ENV, OPENAI_API_KEY: 'sk-SENTINELopenai5555' };
+    const moved = scripted(fake, { root, state: {}, env });
+    expect(await secretsStep.detect(moved.ctx)).toBe('partial');
+    const error = await run(moved, { yes: true });
+    expect(error).toBeInstanceOf(IncompleteError);
+    expect(error?.message).toMatch(/ANTHROPIC_API_KEY was NOT replaced.*chat provider has changed.*delete ANTHROPIC_API_KEY/s);
+    // that flag would be refused now
+    expect(error?.message).not.toContain('--replace ANTHROPIC_API_KEY');
+    expect(fake.functionsOf(REF).get('OPENAI_API_KEY')).toBe(env.OPENAI_API_KEY);
+    expect(readState(root).secrets?.replacing).toEqual(['ANTHROPIC_API_KEY']);
+    expect(await secretsStep.detect(moved.ctx)).toBe('partial');
+    assertNoLeak(fake, moved, error);
+
+    // off the function, nothing old can be live
+    fake.functionsOf(REF).delete('ANTHROPIC_API_KEY');
+    const after = scripted(fake, { root, state: {}, env });
+    expect(await run(after, { yes: true })).toBeUndefined();
+    expect(readState(root).secrets?.replacing).toBeUndefined();
+    expect(await secretsStep.detect(after.ctx)).toBe('done');
+  });
 
   it.each(['ANTHROPIC_API_KEY', 'IP_HASH_SALT'])('a run on another Supabase project that stops does not drop %s: back on the first, it is not done', async (name) => {
     const { fake, root } = await stopped(name);

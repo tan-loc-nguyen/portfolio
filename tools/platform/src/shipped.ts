@@ -1,6 +1,8 @@
 // Deploy ships GitHub's main, not this clone: this compares the two, and commits, pushes and moves no ref.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { portfolioCommand } from './commands';
-import { githubSlug } from './github';
+import { githubSlug, type Github } from './github';
 import type { CliResult } from './run';
 
 export type Git = (args: string[], opts?: { env?: Record<string, string>; timeoutMs?: number }) => Promise<CliResult>;
@@ -18,11 +20,23 @@ const MODEL = 'content/assistant/model.yaml';
 const COMMIT = [`git add ${MODEL}`, 'git commit -m "chore: choose the chat model"'];
 const PUSH = 'git push origin HEAD:main';
 const byYourself = (commands: string[]) => ['Run this yourself (nothing here commits, pulls or pushes for you):', ...commands.map((command) => `  ${command}`)];
+const NOT_MAINS = `${MODEL} here is not the one on GitHub's main, which is what Deploy ships: it would deploy main's chat provider and model, while the secrets and evals follow this clone's.`;
+const deploysByItself = () =>
+  `Once the production secrets are set, that push also deploys by itself after CI passes, so the chat function must have the key of the provider in that file first: \`${portfolioCommand('secrets')}\`.`;
+
+/** Goes with every \`git push\` this CLI suggests: a push reaches whatever origin is, which may not be the saved repo. */
+export const originCheck = (repo: string | undefined): string =>
+  repo === undefined
+    ? `First check \`git remote -v\`: both \`origin\` lines (fetch and push) must be your own repo (none is on record yet: \`${portfolioCommand('github')}\`). If not, do not push until you have fixed that.`
+    : `First check \`git remote -v\`: both \`origin\` lines (fetch and push) must be ${repo}. If not, do not push until you have fixed that (\`git remote set-url origin https://github.com/${repo}.git\`, or \`git remote add origin https://github.com/${repo}.git\` if there is none; also remove any other push URL).`;
+
 const beforeDeploy = (repo: string) => [
   `Before you deploy, commit and push ${MODEL}, so that GitHub's main has your file (if it is already committed, only the push is needed).`,
-  `First check \`git remote -v\`: both \`origin\` lines (fetch and push) must be ${repo}. If not, do not push until you have fixed that (\`git remote set-url origin https://github.com/${repo}.git\`, or \`git remote add origin https://github.com/${repo}.git\` if there is none; also remove any other push URL).`,
+  originCheck(repo),
   ...byYourself([...COMMIT, PUSH]),
 ].join('\n');
+const modelWarning = (repo: string) =>
+  `${MODEL} here differs from GitHub's main, so Deploy would ship main's chat provider and model, not this clone's: after the secrets step, commit it and \`${PUSH}\`. ${originCheck(repo)}`;
 
 // what shapes the live chat and its evals: content, the chat core, content:build, the function, the database and the deploy itself
 const SHIPPED = [
@@ -94,7 +108,7 @@ async function differing(git: Git, commit: string): Promise<string[]> {
 }
 
 /** What gets this clone's model.yaml and main to agree; the user runs it, never this. */
-async function howToShip(git: Git, commit: string): Promise<string> {
+async function howToShip(git: Git, commit: string, repo: string): Promise<string> {
   const uncommitted = (await read(git, ['diff', '--name-only', 'HEAD', '--', MODEL])).trim() !== '';
   const holds = async (older: string, newer: string) => (await git(['merge-base', '--is-ancestor', older, newer])).code === 0;
   const pushable = await holds(commit, 'HEAD');
@@ -106,19 +120,38 @@ async function howToShip(git: Git, commit: string): Promise<string> {
     ...(onlyBehind ? [] : [PUSH]),
   ];
   return [
-    `${MODEL} here is not the one on GitHub's main, which is what Deploy ships: it would deploy main's chat provider and model, while the secrets and evals follow this clone's.`,
+    NOT_MAINS,
     ...(pushable ? [] : ["GitHub's main has commits this clone does not have, so they come first (if model.yaml conflicts, keep the one you want)."]),
+    ...(onlyBehind ? [] : [originCheck(repo)]),
     ...byYourself(commands),
-    ...(onlyBehind
-      ? []
-      : [`Once the production secrets are set, that push also deploys by itself after CI passes, so the chat function must have the key of the provider in that file first: \`${portfolioCommand('secrets')}\`.`]),
+    ...(onlyBehind ? [] : [deploysByItself()]),
   ].join('\n');
 }
 
+/** For when git cannot compare: gh reads main's model.yaml, and this clone's is read from `root`. */
+export type ThroughGh = { root: string; github: Pick<Github, 'fileOnMain'> };
+
+const lines = (text: string) => text.replace(/\r\n?/g, '\n');
+
+/** Whether main's model.yaml, as gh reads it, is this clone's; any failure throws. */
+async function sameModelThroughGh({ root, github }: ThroughGh, repo: string): Promise<boolean> {
+  return lines(await github.fileOnMain(repo, MODEL)) === lines(readFileSync(join(root, MODEL), 'utf8'));
+}
+
+/** The stop of the normal path, without what only git knows: whether the file is committed, and whether main is ahead. */
+const howToShipUnseen = (repo: string) => [
+  NOT_MAINS,
+  'gh read the file on main, as git could not compare: if it is already committed here, only the push is needed, and if the push is refused, `git pull --no-rebase origin main` comes first.',
+  originCheck(repo),
+  ...byYourself([...COMMIT, PUSH]),
+  deploysByItself(),
+].join('\n');
+
 const named = (files: string[]) => `${files.slice(0, NAMED).join(', ')}${files.length > NAMED ? ` and ${files.length - NAMED} more` : ''}`;
 
-export async function compareWithMain(git: Git, repo: string | undefined): Promise<MainCheck> {
-  const unknown = (why: string): MainCheck => ({ stop: null, warnings: [`what GitHub's main would deploy could not be compared with this clone (${why})`], ...(repo !== undefined && { unchecked: beforeDeploy(repo) }) });
+export async function compareWithMain(git: Git, repo: string | undefined, throughGh?: ThroughGh): Promise<MainCheck> {
+  const uncompared = (why: string) => `what GitHub's main would deploy could not be compared with this clone (${why})`;
+  const unknown = (why: string): MainCheck => ({ stop: null, warnings: [uncompared(why)], ...(repo !== undefined && { unchecked: beforeDeploy(repo) }) });
   if (repo === undefined) return unknown(`no GitHub repo is on record: ${portfolioCommand('github')}`);
   try {
     const commit = await mainCommit(git, repo);
@@ -126,15 +159,20 @@ export async function compareWithMain(git: Git, repo: string | undefined): Promi
     const others = files.filter((file) => file !== MODEL);
     const model = files.includes(MODEL);
     return {
-      stop: model ? await howToShip(git, commit) : null,
+      stop: model ? await howToShip(git, commit, repo) : null,
       warnings: [
-        ...(model ? [`${MODEL} here differs from GitHub's main, so Deploy would ship main's chat provider and model, not this clone's: after the secrets step, commit it and \`git push origin HEAD:main\``] : []),
+        ...(model ? [modelWarning(repo)] : []),
         ...(others.length > 0
           ? [`GitHub's main differs from this clone in ${named(others)} (not committed, not pushed, or main is ahead): Deploy ships main, so what is checked here may not be what goes live`]
           : []),
       ],
     };
   } catch (error) {
-    return unknown(error instanceof Unknown ? error.message : 'git could not run');
+    const why = error instanceof Unknown ? error.message : 'git could not run';
+    const same = throughGh && (await sameModelThroughGh(throughGh, repo).catch(() => undefined));
+    if (same === undefined) return unknown(why);
+    // the other shipped files stay unknown either way
+    if (same) return { stop: null, warnings: [uncompared(`${why}; gh shows that ${MODEL} on main is the one here, and nothing else is known`)] };
+    return { stop: howToShipUnseen(repo), warnings: [uncompared(why), modelWarning(repo)] };
   }
 }

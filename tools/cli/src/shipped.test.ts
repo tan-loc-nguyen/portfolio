@@ -119,6 +119,23 @@ describe('deploy: main has to have this clone’s model.yaml', () => {
     expect(dispatched(unattended)).toBe(true);
   });
 
+  it('offline, gh reads the model.yaml of main: another one starts no workflow, the same one goes on with the warning', async () => {
+    const other = await fork({ interactive: false, platform: { mainModel: OPENAI } });
+    rmSync(other.repo.bare, { recursive: true, force: true });
+    const error = await deploy(other, { yes: true });
+    expect(error).toBeInstanceOf(IncompleteError);
+    expect(error?.message).toMatch(/model\.yaml here is not the one on GitHub's main[\s\S]*git remote -v[\s\S]*git push origin HEAD:main[\s\S]*Nothing was deployed/);
+    expect(dispatched(other)).toBe(false);
+
+    // only the line endings differ
+    const same = await fork({ interactive: false, platform: { mainModel: MODEL_YAML.replace(/\n/g, '\r\n') } });
+    rmSync(same.repo.bare, { recursive: true, force: true });
+    expect(await deploy(same, { yes: true })).toBeUndefined();
+    expect(same.output()).toMatch(/warning: .*could not be compared.*gh shows/);
+    expect(same.output()).not.toContain('Nothing untested found');
+    expect(dispatched(same)).toBe(true);
+  });
+
   it.each([
     ['a changed model.yaml', (repo: Sandbox) => repo.write({ [MODEL]: OPENAI }), /warning: .*model\.yaml.*git push origin HEAD:main/],
     ['an uncommitted prompt', (repo: Sandbox) => repo.write({ [PROMPT]: 'another\n' }), /warning: .*system-prompt\.md/],

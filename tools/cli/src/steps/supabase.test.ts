@@ -120,6 +120,24 @@ describe('supabase step: picking', () => {
     expect(readState(ctx.root).supabase).toBeUndefined();
   });
 
+  // a token is made of the characters a name may have, so the rule for names lets it through
+  it.each(['sbp_SENTINEL0123456789abcdef', 'sk-ant-SENTINEL0123456789', 'ghp_SENTINEL0123456789abcd'])('a --name that looks like a token (%s) is refused before any call, and not repeated', async (name) => {
+    const fake = account({ projects: [row('abc', 'mine')] });
+    const { ctx, output } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true }).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toMatch(/--name looks like a token or key.*treat it as exposed/);
+    expect(`${error.message}\n${output()}\n${JSON.stringify(readState(ctx.root))}`).not.toContain('SENTINEL');
+    expect(fake.created()).toBe(0);
+  });
+
+  it('a short name that only starts like a token is a name', async () => {
+    const fake = account({ projects: [row('abc', 'mine')] });
+    const { ctx } = on(fake, { interactive: false });
+    await supabaseStep.run(ctx, { create: true, name: 'sk-site', org: 'org1', region: 'eu-west-1', yes: true });
+    expect(readState(ctx.root).supabase?.name).toBe('sk-site');
+  });
+
   // any of these may be a secret pasted after the wrong flag
   it.each([
     [{ project: 'sbp_SENTINELvalue' }, /no Supabase project/i],

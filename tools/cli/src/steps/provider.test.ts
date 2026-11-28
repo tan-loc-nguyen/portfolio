@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseModelConfig } from '@portfolio/content-tools/model';
 import { FakeCorpusDb } from '@portfolio/corpus-tools/fake-db';
+import { originCheck } from '@portfolio/platform-tools/shipped';
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import type { FakeCall } from '@portfolio/platform-tools/fakes';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -224,6 +225,17 @@ describe('flags', () => {
 });
 
 describe('what it says after a change', () => {
+  it('names the push only after the check that origin is the saved repo, or your own when none is saved', async () => {
+    const t = headless();
+    writeState(t.root, { github: { repo: 'me/site' } });
+    await t.run({ ...OPENAI_CHAT, yes: true });
+    expect(t.output()).toContain(originCheck('me/site'));
+    expect(t.output().indexOf(originCheck('me/site'))).toBeLessThan(t.output().indexOf('git push origin HEAD:main'));
+    const unsaved = headless();
+    await unsaved.run({ ...OPENAI_CHAT, yes: true });
+    expect(unsaved.output()).toContain(originCheck(undefined));
+  });
+
   it('a new chat provider: the function needs its key BEFORE the commit is deployed', async () => {
     const t = headless();
     await t.run({ ...OPENAI_CHAT, yes: true });
@@ -236,6 +248,8 @@ describe('what it says after a change', () => {
     // the commands, which only the user runs, after the secrets
     expect(out).toMatch(/After the secrets step.*git add content\/assistant\/model\.yaml.*git commit -m "chore: choose the chat model".*git push origin HEAD:main/s);
     expect(out).toMatch(/production secrets are set.*push also deploys by itself.*CI/is);
+    // a Deploy is only refused when main can be compared, so no more is promised
+    expect(out).toMatch(/Until GitHub's main has this file, no deploy starts from here, as long as main can be compared/);
     expect(out).toMatch(/eval fingerprint changes.*warns.*until a full eval.*plain git push shows no warning.*before you push: npm run portfolio -- check/is);
     // the judge stayed on anthropic
     expect(out).toContain('ANTHROPIC_EVAL_API_KEY');
@@ -395,6 +409,18 @@ describe('OpenRouter: the price ceiling and the cache prices', () => {
     expect(fine.output()).not.toMatch(/WARNING: the list shows a cache write/);
   });
 
+  it.each([
+    ['is not on the list', {}],
+    ['cannot be looked up, as the list cannot be read', { fetch: async () => Promise.reject(new Error('offline')) }],
+  ])('says that max_price is the ceiling for a model that %s too, without an address for its prices', async (_why, options) => {
+    const t = headless(options);
+    await t.run({ 'chat-provider': 'openrouter', 'chat-model': 'vendor/unlisted', 'chat-input': '3', 'chat-output': '9', 'chat-cache-write': '4', yes: true });
+    expect(t.output()).toMatch(/chat vendor\/unlisted: .*max_price.*never uses a provider dearer.*fails/);
+    for (const flag of ['--chat-input', '--chat-output', '--chat-cache-read', '--chat-cache-write']) expect(t.output()).toContain(`${flag} <price>`);
+    expect(t.output()).not.toContain('/endpoints');
+    expect(t.output()).not.toMatch(/WARNING: the list shows a cache write/);
+  });
+
   it('says nothing of it for another provider', async () => {
     const t = headless();
     await t.run({ ...OPENAI_CHAT, yes: true });
@@ -486,6 +512,15 @@ describe('--refresh-prices', () => {
     await expect(t.run({ 'refresh-prices': true, yes: true })).rejects.toThrow(/judge.*--judge-input.*--judge-output.*--judge-cache-write/s);
     expect(t.config().chat.prices.input).toBe(2);
     expect(t.config().judge.prices.input).toBe(4);
+  });
+
+  it('for an alias in the file it names --model, not price flags that would be refused', async () => {
+    const alias = '~anthropic/claude-sonnet-latest';
+    const t = headless({}, withEntries(MODEL_YAML, { chat: { provider: 'openrouter', model: alias, prices: { input: 2, output: 10, cacheRead: 2, cacheWrite: 2.5 } } }));
+    const error = (await t.run({ 'refresh-prices': true, yes: true }).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toMatch(/No list price for: chat.*--chat-model.*alias/s);
+    expect(error.message).not.toMatch(/--chat-input|--chat-cache-write/);
   });
 
   it('a list that cannot be read changes nothing', async () => {

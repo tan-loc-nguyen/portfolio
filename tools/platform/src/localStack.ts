@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runProcess, type CliResult } from './run';
+import { redact, runProcess, tail, type CliResult } from './run';
 
 export type StackConfig = { projectId: string; api: number; db: number; ports: number[] };
 
@@ -31,6 +31,8 @@ export async function listeners(ports: number[], run: Run = runLsof): Promise<Li
   const result = await run('lsof', ['-nP', '-w', '+c', '0', ...ports.map((port) => `-iTCP:${port}`), '-sTCP:LISTEN', '-Fpcn']);
   // 1 also means that one of the ports has no listener
   if (result.code !== 0 && !(result.code === 1 && result.stderr.trim() === '')) throw new Error(`lsof failed (exit ${result.code}): ${result.stderr.trim()}`);
+  // -F prints one field a line, each after its letter: anything else is an lsof that ignored the options (BusyBox)
+  if (result.stdout.split('\n').some((line) => line !== '' && !/^[pcfn]/.test(line))) throw new Error('lsof printed something that cannot be read: it is not the lsof this check needs');
   let command = '';
   return result.stdout.split('\n').flatMap((line) => {
     if (line.startsWith('c')) command = line.slice(1);
@@ -88,7 +90,10 @@ export async function proveOwnDatabase({ config, apiUrl, serviceKey, docker, fet
   const sql = (statement: string) => docker(['exec', '-e', 'PGPASSWORD=postgres', container, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', statement]);
   const marker = `portfolio-identity-check-${randomUUID()}`;
   const made = await sql(`insert into public.corpus_versions (note) values ('${marker}')`);
-  if (made.code !== 0) throw unproven(`a marker could not be written inside the container ${container}`);
+  if (made.code !== 0) {
+    const said = tail(redact(made.stderr.trim(), [serviceKey]), 500);
+    throw unproven(`a marker could not be written inside the container ${container}${said && ` (${said})`}`);
+  }
   try {
     let rows: unknown;
     try {

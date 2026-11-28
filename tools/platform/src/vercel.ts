@@ -58,7 +58,10 @@ function timed(base: Runner): Runner {
       return await base(tool, args, { ...opts, timeoutMs: CALL_TIMEOUT_MS });
     } catch (error) {
       if (!(error instanceof CliTimeoutError)) throw error;
-      throw new CliTimeoutError(`${error.message}. Check that the Vercel CLI is logged in: \`${toolCommand('vercel', 'login')}\``);
+      // the CLI also waits, silently, when Vercel answers 429
+      throw new CliTimeoutError(
+        `${error.message}. Either the Vercel CLI is not logged in (\`${toolCommand('vercel', 'login')}\`), or Vercel told it to wait (HTTP 429, too many requests): then wait a few minutes and run this again.`,
+      );
     }
   };
 }

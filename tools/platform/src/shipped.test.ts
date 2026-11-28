@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gitSandbox, removeSandboxes } from './gitSandbox';
-import { compareWithMain, type Git } from './shipped';
+import { compareWithMain, originCheck, type Git, type ThroughGh } from './shipped';
 
 afterEach(removeSandboxes);
 
@@ -152,6 +152,25 @@ describe('what main deploys, compared with this clone', () => {
     expect((await compareWithMain(repo.git, undefined)).unchecked).toBeUndefined();
   });
 
+  it('every stop and warning that names a push says first to check that origin is the saved repo', async () => {
+    const repo = await sandbox();
+    repo.write({ [MODEL]: 'chat: openai\n' });
+    const found = await check(repo.git);
+    const lines = found.stop?.split('\n') ?? [];
+    expect(lines).toContain(originCheck(REPO));
+    expect(lines.indexOf(originCheck(REPO))).toBeLessThan(lines.indexOf('  git push origin HEAD:main'));
+    expect(found.warnings.find((warning) => warning.includes('git push'))).toContain(originCheck(REPO));
+    // nothing to push, nothing to check
+    const behind = await sandbox();
+    await behind.pushElsewhere({ [MODEL]: 'chat: openrouter\n' });
+    expect((await check(behind.git)).stop).not.toContain('git remote -v');
+  });
+
+  it('the origin check names the saved repo, or says that none is on record', () => {
+    expect(originCheck(REPO)).toMatch(/^First check `git remote -v`: both `origin` lines \(fetch and push\) must be me\/site\. If not, do not push/);
+    expect(originCheck(undefined)).toMatch(/^First check `git remote -v`.*your own repo.*npm run portfolio -- github.*do not push/);
+  });
+
   it('commits and pushes nothing, whatever it finds', async () => {
     const repo = await sandbox();
     repo.write({ [MODEL]: 'chat: openai\n' });
@@ -160,5 +179,68 @@ describe('what main deploys, compared with this clone', () => {
     await check(async (args, opts) => (called.push(args[0] ?? ''), repo.git(args, opts)));
     expect(called.filter((command) => ['commit', 'push', 'add', 'pull', 'merge', 'checkout', 'switch', 'reset', 'stash'].includes(command))).toEqual([]);
     expect(await repo.snapshot()).toBe(before);
+  });
+});
+
+describe('when git cannot compare, gh reads the model.yaml of main', () => {
+  const noGit: Git = async () => Promise.reject(new Error('could not run git'));
+  const through = (root: string, onMain: string | Error) => {
+    const asked: string[][] = [];
+    const throughGh: ThroughGh = {
+      root,
+      github: {
+        async fileOnMain(repo, path) {
+          asked.push([repo, path]);
+          if (onMain instanceof Error) throw onMain;
+          return onMain;
+        },
+      },
+    };
+    return { throughGh, asked };
+  };
+
+  it('another model.yaml on main stops, as the comparison by git would', async () => {
+    const repo = await sandbox();
+    const { throughGh, asked } = through(repo.root, 'chat: openai\n');
+    const found = await compareWithMain(noGit, REPO, throughGh);
+    expect(asked).toEqual([[REPO, MODEL]]);
+    const lines = found.stop?.split('\n') ?? [];
+    expect(lines[0]).toMatch(/model\.yaml here is not the one on GitHub's main, which is what Deploy ships/);
+    expect(lines.map((line) => line.trim()).filter((line) => line.startsWith('git '))).toEqual(COMMANDS);
+    expect(lines.indexOf(originCheck(REPO))).toBeLessThan(lines.indexOf('  git push origin HEAD:main'));
+    expect(lines.indexOf(originCheck(REPO))).toBeGreaterThan(0);
+    expect(found.stop).toMatch(/also deploys by itself.*npm run portfolio -- secrets/s);
+    // what else differs is still not known
+    expect(found.warnings.join('\n')).toMatch(/could not be compared.*model\.yaml here differs/s);
+  });
+
+  it('the same model.yaml does not stop, and still says that nothing else could be compared', async () => {
+    const repo = await sandbox();
+    const found = await compareWithMain(noGit, REPO, through(repo.root, 'chat: anthropic\n').throughGh);
+    expect(found.stop).toBeNull();
+    expect(found.warnings).toEqual([expect.stringMatching(/could not be compared.*gh shows that content\/assistant\/model\.yaml on main is the one here/)]);
+    expect(found.unchecked).toBeUndefined();
+  });
+
+  it('line endings alone are no difference', async () => {
+    const repo = await sandbox();
+    repo.write({ [MODEL]: 'chat: anthropic\r\nmore: 1\r\n' });
+    expect((await compareWithMain(noGit, REPO, through(repo.root, 'chat: anthropic\nmore: 1\n').throughGh)).stop).toBeNull();
+  });
+
+  it('when gh fails too, or the file here cannot be read, the warning is the one without gh', async () => {
+    const repo = await sandbox();
+    const without = await compareWithMain(noGit, REPO);
+    expect(await compareWithMain(noGit, REPO, through(repo.root, new Error('gh: HTTP 401 SENTINEL')).throughGh)).toEqual(without);
+    expect(await compareWithMain(noGit, REPO, through(join(repo.root, 'nowhere'), 'chat: anthropic\n').throughGh)).toEqual(without);
+    expect(without.unchecked).toContain('git push origin HEAD:main');
+  });
+
+  it('gh is not asked when git can compare, or when no repo is on record', async () => {
+    const repo = await sandbox();
+    const { throughGh, asked } = through(repo.root, 'chat: openai\n');
+    expect(await compareWithMain(repo.git, REPO, throughGh)).toEqual({ stop: null, warnings: [] });
+    expect((await compareWithMain(noGit, undefined, throughGh)).stop).toBeNull();
+    expect(asked).toEqual([]);
   });
 });

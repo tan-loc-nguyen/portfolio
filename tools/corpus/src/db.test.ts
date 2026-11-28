@@ -22,6 +22,14 @@ describe('listVersions', () => {
   });
 });
 
+describe('a refused request', () => {
+  it("keeps PostgREST's code on the error, beside its text", async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ code: 'PGRST205', message: "Could not find the table 'public.corpus_versions' in the schema cache" }), { status: 404, headers: { 'content-type': 'application/json' } }));
+    const error = await createSupabaseCorpusDb('http://127.0.0.1:9', 'k').activeVersionId().catch((e: unknown) => e as Error & { code?: string });
+    expect(error).toMatchObject({ code: 'PGRST205', message: "read active version: Could not find the table 'public.corpus_versions' in the schema cache" });
+  });
+});
+
 describe('getVersion', () => {
   it('reads what the warnings need about the version', async () => {
     const urls: string[] = [];
