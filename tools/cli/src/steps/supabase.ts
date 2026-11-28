@@ -119,7 +119,7 @@ async function chooseName(ctx: Context, flags: Flags): Promise<string> {
   return name;
 }
 
-type Password = { value: string; generated: boolean };
+type Password = { value: string; generated: boolean; fromEnv?: boolean };
 
 function generate(): Password {
   let value: string;
@@ -128,9 +128,12 @@ function generate(): Password {
   return { value, generated: true };
 }
 
-// without a terminal it is always generated: a flag would leave it in the shell history
+// without a terminal: the variable the secrets step also reads, else generated; a flag would leave it in the shell history
 async function choosePassword(ctx: Context): Promise<Password> {
-  if (!ctx.interactive) return generate();
+  if (!ctx.interactive) {
+    const given = ctx.env['SUPABASE_DB_PASSWORD'] ?? '';
+    return TYPED_PASSWORD.test(given) ? { value: given, generated: false, fromEnv: true } : generate();
+  }
   const choice = await ctx.ui.select('Database password for the new project', [
     { value: 'generate', label: 'Generate a strong one' },
     { value: 'type', label: 'Type my own', hint: 'hidden input' },
@@ -146,6 +149,7 @@ async function choosePassword(ctx: Context): Promise<Password> {
 /** The one place a password may reach the screen: a person at a terminal who asks for it. */
 async function explainPassword(ctx: Context, ref: string, password: Password): Promise<void> {
   const reset = `reset it at ${passwordPage(ref)}`;
+  if (password.fromEnv) return ctx.log('The database password was taken from SUPABASE_DB_PASSWORD and is not saved or printed. Give the secrets step the same variable.');
   ctx.log(
     ctx.interactive
       ? `The database password is not saved anywhere. The secrets step gets it only in this same run; later it needs you to type it, or you ${reset}.`

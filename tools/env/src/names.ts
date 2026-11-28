@@ -11,6 +11,7 @@ export const TOOLING_ONLY = [
   'API_URL', 'SERVICE_ROLE_KEY', // keys of `supabase status` JSON output
   'ANTHROPIC_BASE_URL', // only tests set it
   'GIT_SSH_COMMAND', 'GIT_SSH', // git's own: `pnpm portfolio` keeps the user's ssh command when it pushes
+  'SUPABASE_DB_PASSWORD', // `pnpm portfolio` reads it once, without a terminal, when it creates or saves a project's password
 ] as const;
 
 /** Replaced names: [name, what to use instead]. */

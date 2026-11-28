@@ -445,6 +445,29 @@ describe('supabase step: creating', () => {
 });
 
 describe('supabase step: the database password', () => {
+  it('without a terminal it takes SUPABASE_DB_PASSWORD from the environment, so a later command can be given the same one', async () => {
+    const fake = account();
+    const given = 'from-env-password-123';
+    const { ctx, output } = on(fake, { interactive: false });
+    Object.assign(ctx, { env: { SUPABASE_DB_PASSWORD: given } });
+    await supabaseStep.run(ctx, CREATE);
+    expect(fake.passwords).toEqual([given]);
+    expect(ctx.handoff.dbPassword).toEqual({ ref: 'ref1', value: given });
+    expect(output()).not.toContain(given);
+    expect(stateText(ctx.root)).not.toContain(given);
+    expect(output()).toMatch(/taken from SUPABASE_DB_PASSWORD/);
+    expect(output()).not.toMatch(/reset it/);
+  });
+
+  it.each(['short', '-starts-with-a-dash-123', 'has spaces in it 123'])('an unusable SUPABASE_DB_PASSWORD (%s) is not used: one is generated as before', async (bad) => {
+    const fake = account();
+    const { ctx, output } = on(fake, { interactive: false });
+    Object.assign(ctx, { env: { SUPABASE_DB_PASSWORD: bad } });
+    await supabaseStep.run(ctx, CREATE);
+    expect(fake.passwords[0]).toMatch(/^[A-Za-z0-9_][A-Za-z0-9_-]{31}$/);
+    expect(output()).toMatch(/reset it/);
+  });
+
   it('is generated, given to the next step in memory, and neither printed nor written', async () => {
     const fake = account();
     const { ctx, output } = on(fake, { interactive: false });
