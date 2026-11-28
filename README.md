@@ -14,7 +14,7 @@
 
 **[🌐 See mine live at tanlocnguyen.com](https://www.tanlocnguyen.com)**
 
-[Quick start](#-quick-start) · [Features](#-features) · [How it works](#-how-it-works) · [Costs](#-what-you-need-and-what-it-costs) · [Guides](#-guides)
+[Quick start](#-quick-start) · [Features](#-features) · [Closing the gaps](#-closing-the-gaps) · [How it works](#-how-it-works) · [Costs](#-what-you-need-and-what-it-costs) · [Guides](#-guides)
 
 <br>
 
@@ -35,7 +35,7 @@ Visitors don't just read your portfolio, they **ask it things**. The assistant a
 | 💬 **Answers with citations** | The assistant is instructed to answer only from your documents. When they don't cover a question, it says so and shows how to contact you instead of guessing. |
 | 🧙 **Guided setup** | One script checks your tools, then walks you through accounts, projects, secrets and the first deploy. Every step also runs as a single command. |
 | 🔀 **Your choice of model** | Anthropic, OpenAI or OpenRouter. |
-| 🔁 **Learns what it's missing** | Questions your documents may not answer are saved. One menu command groups them, drafts an update from your answer, adds a test and publishes after you approve. |
+| 🔁 **Finds what it's missing** | Questions your documents may not answer are saved. Review them from the menu: AI groups them and drafts an update from your answer, with a test. Nothing changes until you approve it. [How it works](#-closing-the-gaps) |
 | 🗂️ **Versioned content** | The documents the chat answers from go live as a release, and you can roll back to an earlier one. |
 | 🧪 **Tests for the answers** | A release can run test questions against your documents before it goes live (evals: paid model calls, which you can skip). |
 | 🛡️ **Spending limits** | A monthly cap on the chat, and limits per visitor: 5 questions per chat session, 10 an hour and 20 a day. |
@@ -66,6 +66,14 @@ cd portfolio
 
 You don't need GitHub's **Fork** button: the setup creates a new repository on your account, private or public, and keeps this one as the remote `upstream`. Finished steps are skipped, so you can stop and come back. If Windows blocks the script, or to only check your tools, see [Setup and the portfolio CLI](docs/setup.md#start-here).
 
+<div align="center">
+<img src="docs/images/setup-wizard.png" alt="The setup wizard in a terminal: eleven steps marked as already done, a box saying setup is complete, and an optional menu with corpus, review questions, status, deploy, check before push and settings" width="640">
+<br>
+<sub>🧙 A finished setup: run it again any time and done steps are skipped. The menu is where you release, review visitors' questions and deploy.</sub>
+</div>
+
+<br>
+
 <details>
 <summary><b>What the setup does, step by step</b></summary>
 
@@ -88,7 +96,7 @@ You don't need GitHub's **Fork** button: the setup creates a new repository on y
 Setup doesn't put `pnpm` on your PATH, so use these forms afterwards:
 
 ```sh
-npm run portfolio                           # the guided setup, then the menu
+npm run portfolio                           # the guided setup, then the menu: release, review questions, deploy, settings
 npm run portfolio -- --help                 # every step, action and flag
 npm run portfolio -- preview                # your page on a local server, without chat (no Docker)
 npm run portfolio -- preview --chat --yes   # page and chat on a local database (Docker, paid model calls)
@@ -100,6 +108,16 @@ npm run portfolio -- check                  # what is untested, before you push
 > [!IMPORTANT]
 > On GitHub Free, a private repository has no environments, which is where the deploy secrets live. To deploy, make your repository public (first check that no private data or key is anywhere in its history), or use GitHub Pro or Team. See [GitHub plan](docs/setup.md#github-plan).
 
+## 🔁 Closing the gaps
+
+Visitors show you what your documents leave out. In the menu, **Review questions** shows how many are waiting:
+
+1. **AI groups them,** most asked first, and sets aside greetings and off-topic ones. You see the highest cost before any paid call.
+2. **You answer, ignore or leave each one.** Only you know the missing facts, so the AI doesn't make them up: it turns your answer into a proposed addition to your documents, plus a test so the gap doesn't quietly return.
+3. **You approve each change,** then test and publish. A question is marked answered only after that.
+
+Saved questions are deleted 90 days after they were first asked. They are visitors' own words, so tell your visitors what you keep. See [what is saved](docs/releasing.md#review-saved-questions).
+
 ## 🧩 How it works
 
 ```mermaid
@@ -109,6 +127,8 @@ flowchart LR
     visitor([Visitor]) --> site
     site -->|a question| fn[Chat function<br/>Supabase Edge]
     fn <-->|documents, limits, spend| db
+    fn -->|questions it may not answer| db
+    db -->|saved questions to review| you
     fn <--> model[Anthropic, OpenAI<br/>or OpenRouter]
     fn -->|streamed answer with sources| site
 ```
@@ -126,7 +146,7 @@ flowchart LR
 - **Tools:** Node 26 or newer, git and the GitHub CLI (`gh`; the setup says how to get it). Docker only for the local database and the chat preview.
 - **Accounts:** GitHub, Supabase and Vercel, and an API key for one model provider.
 
-The setup uses Supabase's Free plan and Vercel's Hobby plan (check their current limits and terms for your use). **Every chat question is a paid model call on your API key.** The chat stops when the month's cost, as the app counts it with the prices in `content/assistant/model.yaml`, reaches `spendCapUsd` in `packages/shared/src/limits.ts` (10 USD per calendar month, UTC, as shipped). Evals and the local chat preview are paid too and don't count toward that cap (an eval run has its own `--max-cost`), so **also set a spending limit at your provider**.
+The setup uses Supabase's Free plan and Vercel's Hobby plan (check their current limits and terms for your use). **Every chat question is a paid model call on your API key.** The chat stops when the month's cost, as the app counts it with the prices in `content/assistant/model.yaml`, reaches `spendCapUsd` in `packages/shared/src/limits.ts` (10 USD per calendar month, UTC, as shipped). Evals, reviewing saved questions and the local chat preview are paid too and don't count toward that cap (an eval run has its own `--max-cost`), so **also set a spending limit at your provider**.
 
 ## 🎨 Make it yours
 
@@ -141,7 +161,7 @@ The code is yours to use under the MIT License. The personal content in this rep
 | Guide | What's in it |
 |---|---|
 | [Setup and the portfolio CLI](docs/setup.md) | The setup script, the `portfolio` commands, the GitHub plan limit, and the two content folders |
-| [Releasing your corpus](docs/releasing.md) | How your text goes live, rollbacks, what evals cost, and what the warnings before a deploy mean |
+| [Releasing your corpus](docs/releasing.md) | How your text goes live, rollbacks, reviewing saved questions, what evals cost, and what the warnings before a deploy mean |
 | [Chat provider and model](docs/providers.md) | Changing the provider or the model, prices, and the order to do it in |
 | [Deploying](docs/deploying.md) | The GitHub Actions workflows, failed deploys, secrets and environment variables, and your site's address |
 | [Development](docs/development.md) | The local database, the chat function, a local run with a real model, the web app and the tests |
