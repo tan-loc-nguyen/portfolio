@@ -1,4 +1,4 @@
--- Task 2.3 (D18, D32): monthly spend ledger with atomic reservation, stale reservations, daily maintenance.
+-- Monthly spend ledger with atomic reservation, stale reservations, daily maintenance.
 --
 -- The cap is LIMITS.spendCapUsd = 10 (packages/shared/src/limits.ts), passed as a parameter by the
 -- Edge Function; the tests use 10 where a "real" cap is meant and other numbers where a boundary is

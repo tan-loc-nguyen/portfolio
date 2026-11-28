@@ -39,7 +39,7 @@ export function fingerprintInput(cfg: ChatConfig = CHAT_CONFIG): string {
   return JSON.stringify({ provider: cfg.provider, model: cfg.model, call, body: WIRE_BODY[cfg.provider] });
 }
 
-/** D19: an eval pass counts for one sha-256 of the corpus content_hash, the provider and the chat request (model, effort, prompt), not prices. */
+/** An eval pass counts for one sha-256 of the corpus content_hash, the provider and the chat request (model, effort, prompt), not prices. */
 export async function evalFingerprint(contentHash: string, cfg: ChatConfig = CHAT_CONFIG): Promise<string> {
   const bytes = new TextEncoder().encode(`${contentHash}\n${fingerprintInput(cfg)}`);
   const digest = await crypto.subtle.digest('SHA-256', bytes);

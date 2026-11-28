@@ -11,7 +11,7 @@ import { Chip } from '../ui/chip';
 const PROMPT_GLYPH = '> ';
 
 /**
- * D6/D9: the ask section right after the hero. STATIC (prerendered, initial chunk) and tiny: it only talks to the
+ * The ask section right after the hero. STATIC (prerendered, initial chunk) and tiny: it only talks to the
  * open store, so no chat code, zod or dialog library is in the initial JS. The prompt is a <button> that opens the panel
  * on activation (never on focus, WCAG 3.2.1); a chip opens it and asks its question; while the panel is open the prompt has moved
  * there and the section is a dashed empty socket (stepped hand-off, chat.css).

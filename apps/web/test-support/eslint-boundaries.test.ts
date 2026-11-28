@@ -2,7 +2,7 @@ import { ESLint } from 'eslint';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// D28: what apps/web may import. `.server.ts` files (build-time loaders) get `postgres` and `@portfolio/shared/node`
+// What apps/web may import. `.server.ts` files (build-time loaders) get `postgres` and `@portfolio/shared/node`
 // and nothing else that is forbidden; the override block must not drop the other bans (flat config replaces options).
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const eslint = new ESLint({ cwd: ROOT });

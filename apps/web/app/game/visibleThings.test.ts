@@ -15,7 +15,7 @@ import {
   type PlatformCandidate,
 } from './visibleThings';
 
-// D33: the PURE half of "what is a platform". The DOM layer (collectPlatformSamples) only extracts these facts from the real page
+// The PURE half of "what is a platform". The DOM layer (collectPlatformSamples) only extracts these facts from the real page
 // and is covered by e2e/game.spec.ts; everything it decides is decided here from plain numbers.
 
 const text = (over: Partial<PlatformCandidate> = {}): PlatformCandidate => ({
@@ -181,7 +181,7 @@ describe('paintsOwnBox: an element that draws a box is a platform at that box, n
     expect(paintsOwnBox({ ...plain, borders: [{ width: '1px', style: 'solid', color: NONE }, ...plain.borders.slice(1)] })).toBe(false);
     expect(paintsOwnBox({ ...plain, borders: [{ width: '0px', style: 'solid', color: INK }, ...plain.borders.slice(1)] })).toBe(false);
   });
-  it('the pixel button / field / panel (D7): a transparent, borderless element whose ::before paints the fill counts', () => {
+  it('the pixel button / field / panel: a transparent, borderless element whose ::before paints the fill counts', () => {
     expect(paintsOwnBox(withPseudo({ content: '""', position: 'absolute', backgroundColor: INK }))).toBe(true);
     expect(paintsOwnBox(withPseudo({ content: '""', position: 'absolute', backgroundColor: NONE, backgroundImage: 'linear-gradient(red, blue)' }))).toBe(true);
   });

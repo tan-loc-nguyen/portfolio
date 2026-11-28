@@ -1,10 +1,10 @@
 /*
- * Pixel UI primitives (Task 7.3; D7 pixel corners on interactive things only, D10 motion, D20 shadcn-style
+ * Pixel UI primitives (pixel corners on interactive things only, stepped motion, shadcn-style
  * components). Colours only through the tokens in theme/tokens.css (no-hex test); the contrast of every state below is
  * checked from this file by pixel.test.ts.
  *
  * Corners and hard shadow are drawn by TWO PSEUDO-ELEMENTS, never by clip-path on the focusable element (that
- * clips the focus ring, D7 build note). The element itself stays an ordinary rectangle with a transparent
+ * clips the focus ring). The element itself stays an ordinary rectangle with a transparent
  * background, so its outline is drawn outside it and nothing can crop it.
  *
  *   ::after   back layer, z -2: border colour; the stepped box plus the hard shadow as one stepped silhouette
@@ -120,7 +120,7 @@
     padding: 0;
   }
 
-  /* D5: accent is for button backgrounds, with --on-accent text (4.69:1). */
+  /* Accent is for button backgrounds, with --on-accent text (4.69:1). */
   .px-btn-primary {
     --px-fill: var(--accent);
     color: var(--on-accent);
@@ -131,7 +131,7 @@
     color: var(--fg-strong);
   }
 
-  /* D10: hover and press are feedback, so instant: no transition anywhere in this file. Hover only where there is a
+  /* Hover and press are feedback, so instant: no transition anywhere in this file. Hover only where there is a
      real hover (a tap on a touch screen would leave the inverted look stuck). */
   @media (hover: hover) {
     .px-btn:not(:disabled):not([aria-disabled='true']):hover {
@@ -160,7 +160,7 @@
     cursor: not-allowed;
   }
 
-  /* ---- Chip: the suggestion chip that sends its question (D9). Corners, border, no shadow. ---- */
+  /* ---- Chip: the suggestion chip that sends its question. Corners, border, no shadow. ---- */
   .px-chip {
     --bw: 2px;
     --px-fill: var(--bg);
@@ -278,7 +278,7 @@
     cursor: not-allowed;
   }
 
-  /* ---- Sheet (D8): a modal panel on --bg2. Text on it is --fg-on-bg2 (the plain --fg is 4.39:1 there in light). ---- */
+  /* ---- Sheet: a modal panel on --bg2. Text on it is --fg-on-bg2 (the plain --fg is 4.39:1 there in light). ---- */
   .px-sheet-overlay {
     position: fixed;
     inset: 0;
@@ -309,7 +309,7 @@
     inset: 0;
   }
 
-  /* D10: the move is one stepped slide (--move = 240ms steps(6)); the same token closes it. */
+  /* The move is one stepped slide (--move = 240ms steps(6)); the same token closes it. */
   .px-sheet[data-side='right'][data-state='open'] {
     animation: px-sheet-in-right var(--move) both;
   }
@@ -350,7 +350,7 @@
     }
   }
 
-  /* D10: no motion at all (not a zero-length animation: the dialog must not wait for an animationend). */
+  /* No motion at all (not a zero-length animation: the dialog must not wait for an animationend). */
   @media (prefers-reduced-motion: reduce) {
     .px-sheet {
       animation: none !important;

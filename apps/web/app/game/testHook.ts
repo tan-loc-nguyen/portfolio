@@ -1,4 +1,4 @@
-// e2e-only (Task 9.4): `window.__game`, installed by Game.tsx behind `__GAME_TEST_HOOK__`, which vite.config.ts sets to true ONLY for the
+// e2e-only: `window.__game`, installed by Game.tsx behind `__GAME_TEST_HOOK__`, which vite.config.ts sets to true ONLY for the
 // showcase build (UI_SHOWCASE=1, a separate build directory). In the production build the guard is a compile-time `false`, this
 // module is never imported, and build-output.spec.ts proves the string `__game` is in no shipped chunk.
 import { SLIME } from './physics';

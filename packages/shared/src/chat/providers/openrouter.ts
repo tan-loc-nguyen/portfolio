@@ -1,4 +1,4 @@
-// OpenRouter's Chat Completions through the OpenAI client, citing with markers; its reported cost settles the turn (spec 7.7). Runtime-neutral.
+// OpenRouter's Chat Completions through the OpenAI client, citing with markers; its reported cost settles the turn. Runtime-neutral.
 import type { ChatProvider, ProviderPart } from './types.ts';
 import { count, isRecord, markerProvider, usageFromTotals } from './markerAdapter.ts';
 import type { Wire } from './markerAdapter.ts';

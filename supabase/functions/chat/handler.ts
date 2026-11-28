@@ -1,4 +1,4 @@
-// Chat endpoint handler (D12, D16, D18, D32): CORS, validation, identity, admission, SSE; turn.ts owns the rest.
+// Chat endpoint handler: CORS, validation, identity, admission, SSE; turn.ts owns the rest.
 import { LIMITS, log } from '@portfolio/shared/chat';
 import type { ChatEvent, ChatProvider, CorpusDoc, ServerNotice, StoredTurn } from '@portfolio/shared/chat';
 import { clientIp, hashIp, isAllowedOrigin, isBlank, parseChatRequest } from './request.ts';
@@ -72,7 +72,7 @@ export type AdmittedTurn = {
   today: string;
   versionId: string;
   history: StoredTurn[];
-  /** True on the LIMITS.nudgeAt-th visitor message only (D32): send `nudge` after the answer. */
+  /** True on the LIMITS.nudgeAt-th visitor message only: send `nudge` after the answer. */
   nudge: boolean;
   visitorMessages: number;
   /** Database with `docs()` memoised per version. */

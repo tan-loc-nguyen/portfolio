@@ -1,4 +1,4 @@
-// Test helpers shared by handler.test.ts (and the Task 6.2 tests). No vitest import, so it stays plain TypeScript.
+// Test helpers shared by handler.test.ts (and the turn tests). No vitest import, so it stays plain TypeScript.
 import { ChatEventSchema } from '@portfolio/shared/chat';
 import type { ChatEvent, CorpusDoc } from '@portfolio/shared/chat';
 import { createChatProvider } from './deps.ts';
@@ -75,7 +75,7 @@ export async function readEvents(res: Response): Promise<{ events: ChatEvent[]; 
   return parseSse(await res.text());
 }
 
-// ---- Task 6.2: a fake model and a small corpus -------------------------------------------------------------------------
+// ---- a fake model and a small corpus -------------------------------------------------------------------------
 
 type Raw = Record<string, unknown>;
 

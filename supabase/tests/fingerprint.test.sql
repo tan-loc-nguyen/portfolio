@@ -1,4 +1,4 @@
--- D19 (amended): an eval pass is recorded against a fingerprint (corpus content + prompt + model).
+-- An eval pass is recorded against a fingerprint (corpus content + prompt + model).
 begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;

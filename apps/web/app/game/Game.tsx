@@ -15,7 +15,7 @@ const TOAST_MS = 4000;
 const seconds = (ms: number): string => (Math.round(ms) / 1000).toFixed(1);
 
 /**
- * The slime game (D24, D31), lazy: this module and everything below it is its own chunk. The component renders the canvas, the
+ * The slime game, lazy: this module and everything below it is its own chunk. The component renders the canvas, the
  * toast and the end card; the loop is controller.ts (framework-free, unit tested), the real DOM behind it is domHost.ts.
  *
  * Contract with the page: `html[data-game=on]` exists only while this is mounted; the canvas is fixed, `pointer-events: none` and

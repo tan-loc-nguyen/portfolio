@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GameTestHook } from '../app/game/testHook';
 
-// Task 9.4: the slime game, end to end. Runs against the SHOWCASE build (playwright.config.ts: port 4174, UI_SHOWCASE=1), the
+// The slime game, end to end. Runs against the SHOWCASE build (playwright.config.ts: port 4174, UI_SHOWCASE=1), the
 // only build that carries `window.__game` (vite.config.ts `__GAME_TEST_HOOK__`); build-output.spec.ts proves the production
 // build has no hook. The game is an easter egg: every test here is also a test that it never degrades the page.
 
@@ -400,7 +400,7 @@ test.describe('start, play, exit', () => {
   });
 });
 
-test.describe('performance rules (review issue 16A), in a real browser', () => {
+test.describe('performance rules, in a real browser', () => {
   test('1.5 s of play makes 0 getBoundingClientRect calls; a resize re-measures', async ({ page }) => {
     // Counts the page's OWN calls only (a frame of the app's bundle on the stack): Playwright's tracing snapshotter also calls
     // getBoundingClientRect on every element, from injected `<anonymous>` code, while a trace is being recorded.
@@ -571,7 +571,7 @@ test.describe('the chat and the game side by side', () => {
   });
 });
 
-test.describe('every visible element is a platform (D33), on the real page', () => {
+test.describe('every visible element is a platform, on the real page', () => {
   type P = { x: number; y: number; w: number; h: number; label: string; kind: string; tag: string };
   const platforms = (page: Page): Promise<P[]> => page.evaluate(() => JSON.parse(JSON.stringify((window as unknown as W).__game!.state.world.platforms)));
   const ink = (page: Page, label: string) =>
@@ -799,7 +799,7 @@ test.describe('every visible element is a platform (D33), on the real page', () 
   });
 });
 
-test.describe('collectibles (D33, round B): one per content section, placed at runtime', () => {
+test.describe('collectibles: one per content section, placed at runtime', () => {
   type Gem = { id: string; x: number; y: number; w: number; h: number };
   const gems = (page: Page) => page.evaluate(() => (window as unknown as W).__game!.state.world.collectibles as Gem[]);
   const facts = (page: Page) => page.evaluate(() => (window as unknown as W).__game!.state.run.facts);

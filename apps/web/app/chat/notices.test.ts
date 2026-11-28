@@ -2,7 +2,7 @@ import { LIMITS, SERVER_NOTICES } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { RETRY_HINT, noticeCopy } from './notices';
 
-describe('noticeCopy: a message for EVERY ServerNotice (D2 third person, D16)', () => {
+describe('noticeCopy: a message for EVERY ServerNotice (third person)', () => {
   it('covers every notice the server can send, with real text', () => {
     for (const kind of SERVER_NOTICES) {
       const c = noticeCopy(kind, 'Tan');

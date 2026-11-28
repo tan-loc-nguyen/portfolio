@@ -1,4 +1,4 @@
-// The logic behind `pnpm -F @portfolio/web game:report` (D33): given one measured layout (the same shape the game measures: the
+// The logic behind `pnpm -F @portfolio/web game:report`: given one measured layout (the same shape the game measures: the
 // platforms at their ink bounds, the section anchors, the column), build the world exactly as the game does and report
 //  (a) the platform count,
 //  (b) every EMPTY SPACE where climbing back is impossible: a platform with nothing within 0.8 jump heights above it (near

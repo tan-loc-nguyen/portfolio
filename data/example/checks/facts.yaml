@@ -1,4 +1,4 @@
-# Facts stated plainly in the corpus (D15): cited, no handoff needed. mustInclude strings are literal corpus text.
+# Facts stated plainly in the corpus: cited, no handoff needed. mustInclude strings are literal corpus text.
 - id: fact-stack
   category: fact
   question: Which technologies does Alex use at Acme?

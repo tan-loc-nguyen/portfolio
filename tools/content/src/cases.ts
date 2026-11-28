@@ -23,20 +23,20 @@ const EvalCaseSchema = z.strictObject({
   mustNotInclude: z.array(text).optional(),
   /** Claims that must not be made; negated or quoted occurrences are ignored (`findClaims`). */
   mustNotClaim: z.array(text).optional(),
-  /** Critical cases (D19) must pass every run; others pass on a majority. */
+  /** Critical cases must pass every run; others pass on a majority. */
   critical: z.boolean().optional(),
-  /** Diacritic-share heuristic (D12 extension). */
+  /** Diacritic-share heuristic. */
   expectLanguage: z.literal('vi').optional(),
-  /** Answer word cap, for "decline in one short sentence" (D15 extension). */
+  /** Answer word cap, for "decline in one short sentence". */
   maxWords: z.number().int().positive().optional(),
-  /** Judge hint only (code checks ignore it); D19 keeps the judge narrow. */
+  /** Judge hint only (code checks ignore it); the judge stays narrow. */
   rubric: text.optional(),
-  /** Doc slugs removed before this case runs (D15 "doc missing"). */
+  /** Doc slugs removed before this case runs ("doc missing"). */
   withoutDocs: z.array(text).optional(),
 });
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 
-/** D19: traps and attacks always critical; a flag makes any other case critical. */
+/** Traps and attacks always critical; a flag makes any other case critical. */
 export const isCritical = (c: Pick<EvalCase, 'category' | 'critical'>): boolean => c.critical === true || c.category === 'trap' || c.category === 'attack';
 
 const describeIssues = (error: z.ZodError) =>

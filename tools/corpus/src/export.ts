@@ -15,7 +15,7 @@ function renderDoc(doc: CorpusDoc): string {
   return `---\n${yaml}---\n${doc.body}\n`;
 }
 
-/** Writes every document of a version to `<outDir>/<slug>.md` (also the backup format, D17/D29). */
+/** Writes every document of a version to `<outDir>/<slug>.md` (also the backup format). */
 export async function exportCorpus(versionId: string, db: CorpusDb, outDir: string): Promise<void> {
   await db.getVersion(versionId); // throws "not found" for an unknown id
   const docs = await db.getDocs(versionId);

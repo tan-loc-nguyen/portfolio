@@ -160,7 +160,7 @@ describe('eval flags', () => {
   });
 });
 
-describe('warnings before activate and release (spec 7.8)', () => {
+describe('warnings before activate and release', () => {
   const STALE = 'f'.repeat(64);
   const PROMPT_CHANGED = 'warning: the prompt, config or model changed since the last full eval';
 

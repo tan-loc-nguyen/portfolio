@@ -13,9 +13,9 @@ describe('firstName', () => {
   });
 });
 
-describe('chatCopy: the spec strings, with the owner substituted', () => {
+describe('chatCopy: the shipped strings, with the owner substituted', () => {
   const c = chatCopy('Tan');
-  it('is verbatim D6/D9 for Tan', () => {
+  it('is verbatim for Tan', () => {
     expect(c.promptText).toBe("ask anything about Tan's work");
     expect(c.asideLabel).toBe("Chat with Tan's assistant");
     expect(c.expectation).toBe("Answers come only from Tan's resume and project notes, with sources.");

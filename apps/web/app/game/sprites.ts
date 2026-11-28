@@ -1,20 +1,20 @@
-// Pixel maps for the game (Task 9.4, D31): the slime frames, the castle, the collectible gem and the firework bursts.
+// Pixel maps for the game: the slime frames, the castle, the collectible gem and the firework bursts.
 // Every map is an array of equal-length strings; '.' is transparent and every other character names a design TOKEN
 // (PALETTE below), resolved at runtime from the page's CSS variables. There are no colour literals in this file: the
-// colours live in theme/tokens.css only (D23), so both themes and forced-colors handling stay in one place.
+// colours live in theme/tokens.css only, so both themes and forced-colors handling stay in one place.
 //
 // The slime is the round blue blob of the brainstorm mockup (no ears, no legs, nothing like the Claude mascot): 16 x 11
 // sprite pixels, drawn at SPRITE_SCALE = 3, so it fills the physics box (SLIME.w x SLIME.h = 48 x 33) exactly.
 import { pixelRuns, SLIME_IDLE, type PixelRun } from './entry/slimeIdle';
 
-/** One sprite pixel is this many CSS px (D31: x3 to x4; x3 makes the idle frame exactly the 48 x 33 collision box). */
+/** One sprite pixel is this many CSS px (x3 to x4; x3 makes the idle frame exactly the 48 x 33 collision box). */
 export const SPRITE_SCALE = 3;
 
 export type SpriteMap = readonly string[];
 
 /** Palette character -> the CSS custom property (token) that holds its colour. */
 export const PALETTE: Readonly<Record<string, string>> = {
-  // slime (tokens.css, D31)
+  // slime (tokens.css)
   o: '--slime-outline',
   b: '--slime-body',
   l: '--slime-shade',

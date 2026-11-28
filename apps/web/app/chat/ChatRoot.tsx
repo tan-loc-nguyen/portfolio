@@ -36,7 +36,7 @@ function scrollAndFlash(el: HTMLElement) {
 
 /**
  * The chat chunk's root (loaded with React.lazy on first open, see ChatHost). Holds the ONE `useChat` instance for the
- * whole page session and stays mounted when the panel is closed: unmounting would cancel() a running answer (D8: the
+ * whole page session and stays mounted when the panel is closed: unmounting would cancel() a running answer (the
  * conversation persists). Everything below reads it from context.
  */
 export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: boolean }) {
@@ -150,7 +150,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
       const el = findAnchorElement(c.anchor);
       if (!el) return false;
       if (mode === 'sheet') {
-        // On mobile the modal sheet blocks scrolling the page behind it: close it first, then scroll (documented, Task 8.2).
+        // On mobile the modal sheet blocks scrolling the page behind it: close it first, then scroll.
         pendingAnchor.current = el.id;
         citationClose.current = true;
         requestClose();

@@ -26,7 +26,7 @@ export type LogFields = {
   cacheWriteTokens?: number;
 };
 
-// Allowlist (D32): never visitor text, IPs or IP hashes. A Record keeps this in step with LogFields.
+// Allowlist: never visitor text, IPs or IP hashes. A Record keeps this in step with LogFields.
 const ALLOWED_FIELDS: Record<keyof LogFields, true> = {
   sessionId: true,
   versionId: true,

@@ -67,7 +67,7 @@ describe('sprite maps', () => {
   });
 });
 
-describe('no colour literals in the game sources (D23: colours only through tokens)', () => {
+describe('no colour literals in the game sources (colours only through tokens)', () => {
   const PATTERNS = [/#[0-9a-fA-F]{3,8}\b/, /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/];
   for (const file of ['sprites.ts', 'render.ts', 'controller.ts', 'domHost.ts', 'Game.tsx', 'game.css', 'entry/SlimeButton.tsx', 'entry/slime.css', 'entry/slimeIdle.ts']) {
     it(file, () => {

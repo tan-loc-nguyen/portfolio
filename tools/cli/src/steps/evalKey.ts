@@ -1,4 +1,4 @@
-// Settings, Eval key (spec 13): saves only an eval key, under its eval name, to .env.local; never shown.
+// Settings, Eval key: saves only an eval key, under its eval name, to .env.local; never shown.
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';

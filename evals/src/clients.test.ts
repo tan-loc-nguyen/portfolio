@@ -1,4 +1,4 @@
-// Spec 7.7 and 13: chat and judge run on any provider, each with its own key. No real call: the fetch is injected.
+// Chat and judge run on any provider, each with its own key. No real call: the fetch is injected.
 import { PROVIDERS } from '@portfolio/shared/chat';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evalClients } from './clients';

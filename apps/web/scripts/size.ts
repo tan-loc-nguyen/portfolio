@@ -8,7 +8,7 @@ const report = measure(clientDir);
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 for (const f of report.files) console.log(`${kb(f.gzipBytes).padStart(9)}  ${f.path}`);
 console.log(`${kb(report.totalBytes).padStart(9)}  total gzipped (budget ${kb(report.budgetBytes)})`);
-// Lazy chunks (the chat, Task 8.2) load on first open or hover: listed so they stay visible, not counted against the budget.
+// Lazy chunks (the chat) load on first open or hover: listed so they stay visible, not counted against the budget.
 const lazy = measureLazy(clientDir, report.files.map((f) => f.path));
 for (const f of lazy) console.log(`${kb(f.gzipBytes).padStart(9)}  ${f.path}  (lazy, not in the budget)`);
 if (!report.ok) {

@@ -1,4 +1,4 @@
-// Task 6.2: the admitted turn end to end through the real handler: spend, the model call, streaming, persistence, failures.
+// The admitted turn end to end through the real handler: spend, the model call, streaming, persistence, failures.
 // Every SSE event any test reads is parsed with ChatEventSchema (readEvents / parseSse).
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -190,7 +190,7 @@ describe('a successful turn', () => {
   });
 });
 
-describe('persistence (D30) and the unanswered log (D17)', () => {
+describe('persistence and the unanswered log', () => {
   it('stores the visitor text and the answer PII-redacted; the visitor still sees the raw answer and the model got the raw question', async () => {
     const { handler, db, model } = setup({ steps: rawAnswer({ text: ['Write to bob@example.com or call +1 415 555 2671.'], cite: 0 }) });
     const { events } = await readEvents(await handler(chatRequest({ sessionId: SESSION, message: 'Reach me at carol@example.org or +44 20 7946 0958' })));
@@ -295,7 +295,7 @@ describe('persistence (D30) and the unanswered log (D17)', () => {
   });
 });
 
-describe('failures before the model call (D32): unavailable, no model call', () => {
+describe('failures before the model call: unavailable, no model call', () => {
   it.each([
     ['docs', { docs: async () => { throw new Error('db down'); } }],
     ['docs (empty corpus)', { docs: async () => [] }],
@@ -571,7 +571,7 @@ describe('the corpus cache does not pin an empty corpus', () => {
   });
 });
 
-describe('nudge (D16 case 2b) and event order', () => {
+describe('nudge and event order', () => {
   it('the nudge message (LIMITS.nudgeAt): text/citation -> nudge -> done, the nudge after the answer', async () => {
     const { handler } = setup({ begin: { ...ADMIT, visitorMessages: LIMITS.nudgeAt, nudge: true } });
     const { events } = await readEvents(await handler(chatRequest()));
@@ -602,7 +602,7 @@ describe('nudge (D16 case 2b) and event order', () => {
   });
 });
 
-describe('client disconnect (D12, D32)', () => {
+describe('client disconnect', () => {
   const partial = () => {
     const events = rawAnswer({ text: ['Alex ', 'worked '] });
     return [...events.slice(0, 4), { wait: never }];
@@ -680,7 +680,7 @@ describe('client disconnect (D12, D32)', () => {
   });
 });
 
-describe('heartbeat (D32)', () => {
+describe('heartbeat', () => {
   it('writes `: ping` comments while the model is silent for more than 5 s and stops them when the stream closes', async () => {
     vi.useFakeTimers();
     let release!: () => void;

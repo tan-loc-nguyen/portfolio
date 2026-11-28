@@ -1,4 +1,4 @@
-// Spec 7.5: the database records full, partial or skipped, and only a full pass counts for the fingerprint check.
+// The database records full, partial or skipped, and only a full pass counts for the fingerprint check.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { CorpusDoc } from '@portfolio/shared';
 import { evalFingerprint } from '@portfolio/shared/chat';

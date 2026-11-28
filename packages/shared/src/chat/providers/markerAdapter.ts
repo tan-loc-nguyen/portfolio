@@ -1,4 +1,4 @@
-// What the OpenAI and OpenRouter adapters share (spec 7.7): the request, the markers and the hand-off. Runtime-neutral.
+// What the OpenAI and OpenRouter adapters share: the request, the markers and the hand-off. Runtime-neutral.
 import type { LanguageModelV4CallOptions, LanguageModelV4Message, SharedV4ProviderOptions } from '@ai-sdk/provider';
 import type { Prices, Usage } from '../../pricing.ts';
 import { ownerName } from '../../owner.ts';

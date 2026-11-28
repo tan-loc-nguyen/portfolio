@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Race check for reserve_spend (D18): pgTAP runs in one session, so parallel calls go through PostgREST.
+# Race check for reserve_spend: pgTAP runs in one session, so parallel calls go through PostgREST.
 # Rounds 1-2: parallel reservations never exceed the cap. Rounds 3/3b: a held month lock proves the
 # lock serialises, and is taken before the sum is read (rounds 1-2 alone did not show the race).
 # Local stack only (refuses other hosts): pnpm db:start && pnpm db:reset && pnpm db:test:concurrency

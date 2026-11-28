@@ -129,7 +129,7 @@ class Translator {
   }
 }
 
-/** Provider parts to browser events (D11, D12, D16); never throws; a stalled `next()` needs the caller's AbortController. */
+/** Provider parts to browser events; never throws; a stalled `next()` needs the caller's AbortController. */
 export async function* translateStream(parts: AsyncIterable<ProviderPart>, docs: CorpusDoc[]): AsyncGenerator<ChatEvent, StreamResult> {
   const translator = new Translator(docs);
   const source = parts[Symbol.asyncIterator]();

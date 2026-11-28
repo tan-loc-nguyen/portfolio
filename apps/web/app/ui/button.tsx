@@ -4,7 +4,7 @@ import { Icon } from './icons/Icon';
 import type { IconName } from './icons/icons.config';
 
 type Look = {
-  /** primary = accent fill (the one action of a group); default = bordered. Both have the hard shadow (D7). */
+  /** primary = accent fill (the one action of a group); default = bordered. Both have the hard shadow. */
   variant?: 'primary' | 'default';
   /** icon = a 40x40 square for a single glyph (give it an aria-label). */
   size?: 'md' | 'icon';
@@ -15,7 +15,7 @@ type Look = {
 type ButtonProps = Look & ((ComponentProps<'button'> & { href?: undefined }) | (ComponentProps<'a'> & { href: string }));
 
 /**
- * D7 pixel-cornered button: a <button>, or an <a> when it has an href (a link that looks like a button). Corners and
+ * Pixel-cornered button: a <button>, or an <a> when it has an href (a link that looks like a button). Corners and
  * shadow come from `px-corners` pseudo-elements (ui/pixel.css), so the focus ring is never clipped. Disabled is the
  * native `disabled` attribute (out of the tab order, announced as dimmed), styled flat with a muted boundary.
  */

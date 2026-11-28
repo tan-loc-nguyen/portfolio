@@ -34,7 +34,7 @@ const settle = (b: Body, platforms: Rect[], bounds = BOUNDS) => run(b, IDLE_INPU
 const onFloor = (x = 100): Body => settle(newBody(x, 0), []);
 
 describe('constants', () => {
-  it('has the brief values', () => {
+  it('has the tuned values', () => {
     expect(STEP_MS).toBeCloseTo(1000 / 60, 12);
     expect(SLIME).toEqual({ w: 48, h: 33 });
     expect(JUMP_HEIGHT_PX).toBeGreaterThanOrEqual(140);

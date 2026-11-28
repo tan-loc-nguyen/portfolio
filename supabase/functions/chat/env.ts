@@ -1,4 +1,4 @@
-// Env parsing and validation for the chat function (D28); `getEnv` is injected so Vitest covers every rule.
+// Env parsing and validation for the chat function; `getEnv` is injected so Vitest covers every rule.
 // Errors name the VARIABLE, never a value (even a parser message could carry a secret).
 import { MODEL_CONFIG } from '@portfolio/shared/chat';
 import type { Provider } from '@portfolio/shared/chat';
@@ -60,7 +60,7 @@ export function parseAllowedOrigins(raw: string | undefined): string[] {
   return entries;
 }
 
-/** An unsalted or short-salted IP hash can be reversed by enumeration (D18). */
+/** An unsalted or short-salted IP hash can be reversed by enumeration. */
 export function parseSalt(raw: string | undefined): string {
   if (raw === undefined || raw.length < MIN_SALT_LENGTH) {
     throw new EnvError('IP_HASH_SALT', `must be set and at least ${MIN_SALT_LENGTH} characters`);

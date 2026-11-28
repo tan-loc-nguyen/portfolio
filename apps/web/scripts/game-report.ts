@@ -1,4 +1,4 @@
-// `game:report [--strict] [--url <page>]` (D33): dev gap report per layout (platform count, unclimbable gaps,
+// `game:report [--strict] [--url <page>]`: dev gap report per layout (platform count, unclimbable gaps,
 // collectible reachability); exit 0 unless --strict and one is unreachable (gapReport.ts).
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

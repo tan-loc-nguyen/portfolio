@@ -6,7 +6,7 @@ import { Chip } from '../ui/chip';
 import { Input, Textarea } from '../ui/input';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet';
 
-// Test-only route (Task 7.3): every primitive in every state, for e2e (e2e/ui.spec.ts) and for looking at.
+// Test-only route: every primitive in every state, for e2e (e2e/ui.spec.ts) and for looking at.
 // Only exists when UI_SHOWCASE=1 (see app/routes.ts). `showcase-marker` is what the build test greps for.
 export function meta() {
   return [{ title: 'UI showcase' }, { name: 'robots', content: 'noindex' }];

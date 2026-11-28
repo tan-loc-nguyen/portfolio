@@ -7,7 +7,7 @@ import { assertLoopbackHost, functionsDevProxy, FUNCTIONS_DEV_PREFIX } from './d
 import { contentWatch } from './dev/contentWatch.ts';
 import { applyBuildEnv, readBuildEnvFile } from './dev/rootEnv.ts';
 
-// Root .env.local via envDir; only VITE_* reaches the browser (D28).
+// Root .env.local via envDir; only VITE_* reaches the browser.
 const ROOT = resolve(import.meta.dirname, '../..');
 
 // __GAME_TEST_HOOK__: true only in the showcase build (UI_SHOWCASE=1), else compile-time false

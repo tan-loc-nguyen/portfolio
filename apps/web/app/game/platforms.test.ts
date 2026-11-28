@@ -207,7 +207,7 @@ describe('resnap', () => {
     expect(feetOf(resnap(body(250, 500), platforms, bounds))).toBe(620);
   });
 
-  // Review Focus 5: random layouts, seeded.
+  // Random layouts, seeded.
   const rng = (seed: number) => () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);

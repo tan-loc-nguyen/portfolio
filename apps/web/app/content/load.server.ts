@@ -1,4 +1,4 @@
-// Build-time only (D21, D28). The `.server.ts` suffix makes React Router drop this module, and with it supabase-js
+// Build-time only. The `.server.ts` suffix makes React Router drop this module, and with it supabase-js
 // and `@portfolio/shared/node`, from the client bundle; e2e/build-output.spec.ts proves it on the real output.
 import { checkFrontmatter, validateCorpus } from '@portfolio/shared';
 import type { CorpusDoc } from '@portfolio/shared';

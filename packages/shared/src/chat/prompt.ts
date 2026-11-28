@@ -9,7 +9,7 @@ import type { ChatConfig } from './config.ts';
 import { HANDOFF_REASONS } from './types.ts';
 import type { StoredTurn } from './types.ts';
 
-// Prompt text is content (system-prompt.md -> generated/prompt.ts), public by design (spec §11); `{{name}}` is the owner.
+// Prompt text is content (system-prompt.md -> generated/prompt.ts), public by design; `{{name}}` is the owner.
 export const systemPrompt = (name: string): string => fillTemplate(PROMPT_TEMPLATE, { name });
 
 /** For providers without native citations: the same prompt, then how to cite with `[[slug]]` markers. */

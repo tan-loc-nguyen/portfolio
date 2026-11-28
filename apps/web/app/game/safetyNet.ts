@@ -1,4 +1,4 @@
-// Opt-in safety net for D31's climb-back rule (off since D33; `autoStones: true`). Pure.
+// Opt-in safety net for the climb-back rule (off by default; `autoStones: true`). Pure.
 // Pure: adds stepping stones for unclimbable platforms, then drops collectibles nobody can touch.
 import { JUMP_HEIGHT_PX, type Bounds, type Rect } from './physics';
 import { CLIMB_FRACTION, findUnclimbable } from './platforms';

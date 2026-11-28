@@ -3,7 +3,7 @@ import { LIMITS } from '@portfolio/shared';
 type MaintenanceResult = { activeVersion: string | null; purged: number; staleSettled: number };
 
 /**
- * The daily cron (D13 risk, D30, D32): purges chat history older than the retention days, settles reservations left open by
+ * The daily cron: purges chat history older than the retention days, settles reservations left open by
  * crashed requests, and reports the active corpus version. It is also the traffic that keeps a Free-plan project from pausing.
  * Error messages never contain the key.
  */

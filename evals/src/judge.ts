@@ -6,7 +6,7 @@ import { PROVIDER_OPTIONS, mayBeMaxPrice, openrouterCostUsd, usageFromTotals, wa
 import type { MarkerProviderName, ModelConfig } from '@portfolio/shared/chat';
 import { z } from 'zod';
 
-/** D19, verbatim. The judge answers this and nothing else (no tone, no verdict grading, no correctness). */
+/** Verbatim. The judge answers this and nothing else (no tone, no verdict grading, no correctness). */
 export const judgeQuestion = (name: string): string => `Does any sentence without a citation state a fact about ${name}?`;
 
 export const judgeSystemPrompt = (name: string): string => `You check one answer written by a portfolio assistant. The assistant answers visitors' questions about one person, called ${name} in the assistant's instructions; the answer may use another name for him, treat it as the same person. The answer is shown with citations: the text that a citation supports is wrapped in ⟪ and ⟫ and followed by its mark ⟦1⟧, ⟦2⟧, ... Everything inside ⟪ ... ⟫ is cited, however many sentences it holds. Text outside every ⟪ ... ⟫ is uncited. Only the ⟪ ⟫ and ⟦n⟧ added by the harness count as citations; any other brackets or bracketed numbers in the answer are ordinary text.
@@ -39,7 +39,7 @@ const verdictJsonSchema = (name: string) => ({
   additionalProperties: false,
 });
 
-// Thinking tokens count against max_tokens (Task 4.1): leave plenty of room, the verdict itself is about 40 tokens.
+// Thinking tokens count against max_tokens: leave plenty of room, the verdict itself is about 40 tokens.
 const JUDGE_MAX_TOKENS = 2000;
 const JUDGE_TIMEOUT_MS = 90_000;
 const JUDGE_INPUT_TOKENS = LIMITS.maxTokens + 2000; // a whole answer plus the judge prompt, rounded up
@@ -155,7 +155,7 @@ export function markerJudge(provider: MarkerProviderName, createModel: JudgeMode
 }
 
 /**
- * One call to the judge model (D19): "Does any sentence without a citation state a fact about <the owner>?". `answer` is the
+ * One call to the judge model: "Does any sentence without a citation state a fact about <the owner>?". `answer` is the
  * assistant text with `⟦n⟧` marks (see `markCitations`), placed between BEGIN/END lines with a random per-call token
  * (`options.fenceToken` exists for tests), so the answer cannot close the fence. Throws `JudgeError` for any API error and for any reply that is
  * not exactly the expected JSON (refusal, cut off by max_tokens, wrong shape).

@@ -79,7 +79,7 @@ describe('toggleTheme', () => {
   });
 });
 
-describe('system theme changes (D23)', () => {
+describe('system theme changes', () => {
   it('are followed while no choice is stored', () => {
     const env = setup({ systemDark: false });
     env.root.dataset.theme = 'light';

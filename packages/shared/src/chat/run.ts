@@ -50,7 +50,7 @@ function errorKind(err: unknown): string {
 }
 
 /**
- * One chat turn (D12, D18, D32): yields `translateStream` events plus `costUsd`; never emits `done` or touches the database.
+ * One chat turn: yields `translateStream` events plus `costUsd`; never emits `done` or touches the database.
  * Ends incomplete (never throws) on timeout, abort or provider failure; logs only identifiers (a message could echo the prompt).
  * An unbuildable request (`today`) throws before any call.
  */

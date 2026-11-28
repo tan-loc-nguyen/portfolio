@@ -2,7 +2,7 @@ import { CARD_NOTICES, SERVER_NOTICES } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { cardKindFor, noticeShowsCard } from './cardLogic';
 
-// D16: which events / notices put a hand-off card on THEIR turn (the reducer creates it, chatReducer.cards.test.ts
+// Which events / notices put a hand-off card on THEIR turn (the reducer creates it, chatReducer.cards.test.ts
 // checks the turn binding).
 describe('noticeShowsCard', () => {
   it('is on for every CARD_NOTICES notice and for rate_limited (the contact line)', () => {

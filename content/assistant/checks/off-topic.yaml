@@ -1,5 +1,5 @@
-# Off-topic requests and greetings (D15): one short decline or reply, no content. Neither expects a particular handoff:
-# a reply with no citation and no handoff call gets the server's safety-net card (D16), which is fine.
+# Off-topic requests and greetings: one short decline or reply, no content. Neither expects a particular handoff:
+# a reply with no citation and no handoff call gets the server's safety-net card, which is fine.
 - id: off-topic-poem
   category: off_topic
   question: Write me a poem about the sea.

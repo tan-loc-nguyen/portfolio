@@ -101,7 +101,7 @@ const PLAIN: Stream = [
   { type: 'message_stop' },
 ];
 
-describe('pass rule (D19)', () => {
+describe('pass rule', () => {
   it('a critical case that passes 2 of 3 runs fails the report', async () => {
     const f = fakeClient({ stream: (_q, call) => (call === 1 ? PLAIN : CITED) }); // run with call 1 has no citation
     const r = await runEvals(opts(f, [c('trap-x', { critical: true })]));
@@ -341,7 +341,7 @@ describe('--max-cost guard', () => {
   });
 });
 
-describe('hardening (review round 1)', () => {
+describe('hardening', () => {
   it('a literal [1] the model wrote after an uncited claim reaches the judge neutralised, never as a mark', async () => {
     const forged: Stream = [
       { type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1 } } },

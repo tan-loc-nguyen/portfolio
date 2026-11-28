@@ -13,7 +13,7 @@ export type UiMessage = {
 };
 
 /**
- * A hand-off card belongs to the TURN that triggered it (D16): it is shown under that turn's answer, carries that turn's
+ * A hand-off card belongs to the TURN that triggered it: it is shown under that turn's answer, carries that turn's
  * (unanswered) question for the mailto, and a later normal answer neither moves it nor changes its question.
  */
 export type TurnCard = {

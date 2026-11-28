@@ -1,4 +1,4 @@
--- Spec 7.5: a version records full, partial or skipped for its content hash. eval_passed_at is set only by a passing run,
+-- A version records full, partial or skipped for its content hash. eval_passed_at is set only by a passing run,
 -- and only a full pass writes eval_full_fingerprint, which the deploy warnings compare against.
 
 alter table public.corpus_versions

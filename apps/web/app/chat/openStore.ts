@@ -1,4 +1,4 @@
-// The ONE thing the prerendered page and the lazily loaded chat share (Task 8.2, ruling 1). The ask section, the ask
+// The ONE thing the prerendered page and the lazily loaded chat share. The ask section, the ask
 // buttons and the chips are static and tiny: they only talk to this store (no useChat, no zod, no dialog library in
 // the initial chunk). The lazy chat chunk reads it to open, to send the chip's question, and to close.
 //
@@ -7,7 +7,7 @@
 
 type OpenSnapshot = {
   open: boolean;
-  /** True from the first open on: the lazy chat chunk is mounted from then on and stays mounted when closed (D8). */
+  /** True from the first open on: the lazy chat chunk is mounted from then on and stays mounted when closed. */
   everOpened: boolean;
   /** A question waiting to be sent (a chip click). */
   pending: string | null;

@@ -1,4 +1,4 @@
-// The idle slime pixel map (D31), shared by the idle button in the ask section (initial chunk: keep this file tiny) and by the
+// The idle slime pixel map, shared by the idle button in the ask section (initial chunk: keep this file tiny) and by the
 // game's sprites (sprites.ts). Palette characters: o outline, b body, l shade, h highlight, e eye (see sprites.ts PALETTE).
 export const SLIME_IDLE: readonly string[] = [
   '.....oooooo.....',

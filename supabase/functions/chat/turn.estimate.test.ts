@@ -1,4 +1,4 @@
-// Task 6.2: when the worst case cannot be priced, the model is not called and nothing is reserved.
+// When the worst case cannot be priced, the model is not called and nothing is reserved.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 

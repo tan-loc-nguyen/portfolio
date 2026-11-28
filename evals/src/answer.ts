@@ -5,7 +5,7 @@ import type { ChatProvider, ProviderPart } from '@portfolio/shared/chat';
 const neutralise = (text: string): string => text.replace(/[⟦⟧⟪⟫]/g, '').replace(/\[(\d+)\]/g, '($1)');
 
 /**
- * The answer with `⟪ ⟫` spans and `⟦n⟧` marks on cited text blocks, for the judge (D19); built from provider parts,
+ * The answer with `⟪ ⟫` spans and `⟦n⟧` marks on cited text blocks, for the judge; built from provider parts,
  * since the browser stream drops block boundaries.
  */
 export function markCitations(parts: Iterable<ProviderPart>, docCount: number): string {

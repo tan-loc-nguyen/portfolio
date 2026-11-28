@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { contrastRatio, readTokens, resolve, toComputedRgb } from '../test-support/tokens';
 import { CLASSIC_SCROLLBARS } from './ci-gap';
 
-// The UI primitives (Task 7.3, D7/D8/D10/D20) on the /__ui showcase. That route only exists in the dedicated
+// The UI primitives on the /__ui showcase. That route only exists in the dedicated
 // showcase build (UI_SHOWCASE=1, served on its own port by playwright.config.ts); it is NOT in the production build
 // (build-output.spec.ts proves it). Run with UI_SHOT_DIR=<dir> to also write the screenshots we look at.
 // `vite preview` serves a prerendered folder page only with the trailing slash (/__ui/ -> __ui/index.html).
@@ -57,7 +57,7 @@ async function expectVisibleRing(el: Locator, ringRgb: string) {
   expect(info.width).toBe('3px');
   expect(info.color).toBe(ringRgb);
   expect(info.offset).toBeGreaterThanOrEqual(2);
-  expect(info.ownClip).toBe('none'); // never clip-path on the focusable element (D7)
+  expect(info.ownClip).toBe('none'); // never clip-path on the focusable element
   expect(info.ownMask).toBe('none');
   expect(info.clippers).toEqual([]);
   expect(info.ring.left).toBeGreaterThanOrEqual(0);
@@ -156,7 +156,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator('#presses')).toHaveText(before);
     });
 
-    // Focus ring (D7 build note, 1.4.11, 2.4.7): solid 3px --fg-strong, outside the control, never clipped.
+    // Focus ring (WCAG 1.4.11, 2.4.7): solid 3px --fg-strong, outside the control, never clipped.
     const FOCUS_TARGETS: [string, (page: Page) => Locator][] = [
       ['primary button', (p) => p.getByRole('button', { name: 'Primary', exact: true })],
       ['default button', (p) => p.getByRole('button', { name: 'Default', exact: true })],
@@ -423,7 +423,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test.describe('Sheet (D8, D20): a true modal dialog', () => {
+test.describe('Sheet: a true modal dialog', () => {
   const MODES = [
     { trigger: 'Open side panel', title: 'Side panel' },
     { trigger: 'Open full screen', title: 'Full screen' },

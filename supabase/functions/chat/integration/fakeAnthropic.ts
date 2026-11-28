@@ -1,9 +1,9 @@
-// TEST ONLY (Task 6.4): a tiny Anthropic Messages API stand-in for the integration suite. Node only (`node:http`).
+// TEST ONLY: a tiny Anthropic Messages API stand-in for the integration suite. Node only (`node:http`).
 // It must never enter the Edge function's import graph: nothing under supabase/functions/chat/ imports this folder, and
 // `check:deno` / `functions deploy` follow imports from index.ts only (see ./README.md).
 //
 // It speaks the streaming wire format the SDK expects (`POST /v1/messages`, `event: <type>` + `data: <json>` frames) and
-// replays the RECORDED streams of Task 4.2 (packages/shared/src/chat/__fixtures__) with the model name rewritten to the one
+// replays the RECORDED streams (packages/shared/src/chat/__fixtures__) with the model name rewritten to the one
 // the request asked for. Which stream answers a request is decided by a queue the test fills before the request
 // (`script('cited')`): deterministic, and a request nobody scripted gets a 418 and is recorded as `unscripted`.
 import { readFileSync } from 'node:fs';

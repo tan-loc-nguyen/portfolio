@@ -29,7 +29,7 @@ const clientReturning = (r: Reply | Error) => {
 const textIn = (blocks: unknown): string => (blocks as { text: string }[]).map((b) => b.text).join('');
 const verdict = (uncited_fact: boolean, reason = 'because') => JSON.stringify({ uncited_fact, reason });
 
-describe('judge prompt (D19: one narrow yes/no question)', () => {
+describe('judge prompt (one narrow yes/no question)', () => {
   it('names the owner it is given, in the question, the carve-outs and the verdict schema, and nobody else', async () => {
     expect(judgeSystemPrompt('Sam')).toContain('called Sam in the assistant');
     expect(judgeSystemPrompt('Sam')).not.toMatch(/Alex|Tan\b/);
@@ -40,7 +40,7 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
     expect(JSON.stringify(body.output_config)).toContain('a fact about Sam.');
   });
 
-  it('asks the D19 question verbatim, and only one question', () => {
+  it('asks the fixed question verbatim, and only one question', () => {
     expect(JUDGE_QUESTION).toBe('Does any sentence without a citation state a fact about Alex?');
     expect(JUDGE_SYSTEM_PROMPT).toContain(JUDGE_QUESTION);
     expect(JUDGE_SYSTEM_PROMPT.match(/\?/g)).toHaveLength(1);
@@ -62,7 +62,7 @@ describe('judge prompt (D19: one narrow yes/no question)', () => {
   });
 });
 
-describe('judge prompt: derived figures (Task 5.4 ruling)', () => {
+describe('judge prompt: derived figures', () => {
   it('says a duration, count or arithmetic derived solely from cited facts is not a separate uncited fact, and that uncited sources do not count', () => {
     expect(JUDGE_SYSTEM_PROMPT).toContain(
       'A duration, count or arithmetic derived solely from dates or facts that are cited somewhere in the same answer (for example "about 3 years and 10 months as of today", worked out from a cited start date and today\'s date) is an inference from cited facts, not a separate uncited fact about Alex.',
@@ -84,7 +84,7 @@ describe('judge prompt: marks', () => {
     expect(JUDGE_SYSTEM_PROMPT).toContain('Only the ⟪ ⟫ and ⟦n⟧ added by the harness count as citations; any other brackets or bracketed numbers in the answer are ordinary text');
   });
 
-  it('says that a whole ⟪ ⟫ span is cited and that text outside every span is uncited (Task 5.4)', () => {
+  it('says that a whole ⟪ ⟫ span is cited and that text outside every span is uncited', () => {
     expect(JUDGE_SYSTEM_PROMPT).toContain('Everything inside ⟪ ... ⟫ is cited, however many sentences it holds');
     expect(JUDGE_SYSTEM_PROMPT).toContain('Text outside every ⟪ ... ⟫ is uncited');
     expect(JUDGE_SYSTEM_PROMPT).toContain('A sentence counts as cited when any part of it is inside ⟪ ... ⟫');

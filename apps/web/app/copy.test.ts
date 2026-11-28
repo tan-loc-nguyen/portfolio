@@ -2,7 +2,7 @@ import { LIMITS } from '@portfolio/shared';
 import { describe, expect, it } from 'vitest';
 import { UI, askCopy, contactLine, footerLine, handoffCopy, headerAskLabel, noticeTexts, sourceLabel, sourceQuoteLabel } from './copy';
 
-// The text is content/assistant/ui-copy.yaml (D34); these check how it is filled, with the strings the page shipped with.
+// The text is content/assistant/ui-copy.yaml; these check how it is filled, with the strings the page shipped with.
 describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
   it('fills the owner name, the year and the full name', () => {
     expect(headerAskLabel('Alex')).toBe("Ask Alex's assistant");

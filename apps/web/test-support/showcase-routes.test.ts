@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Task 7.3: /__ui is a test route. It exists only when UI_SHOWCASE=1 (dev, and the dedicated e2e build).
+// /__ui is a test route. It exists only when UI_SHOWCASE=1 (dev, and the dedicated e2e build).
 async function load<T>(path: string, env: string | undefined): Promise<T> {
   vi.resetModules();
   if (env === undefined) vi.stubEnv('UI_SHOWCASE', '');

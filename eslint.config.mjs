@@ -52,7 +52,7 @@ export default defineConfig(
     },
   },
   {
-    // apps/web is a browser bundle (D28): nothing server-side or secret-bearing may be imported into it.
+    // apps/web is a browser bundle: nothing server-side or secret-bearing may be imported into it.
     files: ['apps/web/**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended, reactHooks.configs.flat.recommended],
     rules: {
@@ -60,14 +60,14 @@ export default defineConfig(
         'error',
         {
           paths: [
-            { name: '@portfolio/shared/chat', message: 'Server-side chat code (D28): never import it into apps/web. Use the main entry.' },
-            { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only (D28).' },
-            { name: 'postgres', message: 'Database access is build-time only: allowed in *.server.ts files (Task 7.2).' },
-            { name: '@portfolio/shared/node', message: 'Node-only entry: allowed in *.server.ts files (Task 7.2).' },
+            { name: '@portfolio/shared/chat', message: 'Server-side chat code: never import it into apps/web. Use the main entry.' },
+            { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only.' },
+            { name: 'postgres', message: 'Database access is build-time only: allowed in *.server.ts files.' },
+            { name: '@portfolio/shared/node', message: 'Node-only entry: allowed in *.server.ts files.' },
           ],
           patterns: [
-            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function (D28).' },
-            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' },
+            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function.' },
+            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web.' },
           ],
         },
       ],
@@ -82,13 +82,13 @@ export default defineConfig(
         'error',
         {
           paths: [
-            { name: '@portfolio/shared/chat', message: 'Server-side chat code (D28): never import it into apps/web.' },
-            { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only (D28).' },
+            { name: '@portfolio/shared/chat', message: 'Server-side chat code: never import it into apps/web.' },
+            { name: '@supabase/supabase-js', message: 'The web app talks to the chat Edge Function over HTTP only.' },
           ],
           // A flat-config override replaces the rule's options, so the patterns of the block above are repeated here.
           patterns: [
-            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function (D28).' },
-            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web (D28).' },
+            { group: ['@ai-sdk/*'], message: 'The model SDKs and their keys stay in the Edge Function.' },
+            { group: ['@portfolio/shared/chat/*'], message: 'Server-side code: never import it into apps/web.' },
           ],
         },
       ],

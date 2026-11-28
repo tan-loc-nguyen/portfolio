@@ -1,4 +1,4 @@
--- Task 2.2 (D16, D17, D18, D30, D32): chat sessions, messages, rate limits, unanswered log, retention.
+-- Chat sessions, messages, rate limits, unanswered log, retention.
 --
 -- The numbers below are the values of LIMITS in packages/shared/src/limits.ts, which the Edge
 -- Function passes as parameters (none is a default in SQL):
@@ -138,7 +138,7 @@ select is(
   'windows start at the UTC hour / UTC day (not the session time zone)'
 );
 
--- ------------------------------------------------- in-flight lock (D32 busy)
+-- ------------------------------------------------- in-flight lock (busy)
 select is(
   pg_temp.adm(pg_temp.sid(3), 'ip-first'),
   '{"allowed": false, "notice": "busy"}'::jsonb,
@@ -205,7 +205,7 @@ select is(pg_temp.turn(pg_temp.sid(5), 'ip-n'), jsonb_build_object(
   'nudge is true on the 6th message');
 select is(pg_temp.turn(pg_temp.sid(5), 'ip-n')->>'nudge', 'false', 'nudge is false on the 7th message');
 
--- ------------------------------------------- per-IP hour limit (20), D18
+-- ------------------------------------------- per-IP hour limit (20)
 select is(
   (select count(*) from generate_series(1, 20) g
     where (pg_temp.turn(pg_temp.sid(100 + g), 'ip-r')->>'allowed')::boolean),
@@ -228,7 +228,7 @@ select is((select visitor_messages from public.chat_sessions where id = pg_temp.
 select is((select in_flight_until from public.chat_sessions where id = pg_temp.sid(101)), null, 'rate_limited takes no in-flight lock');
 select is(pg_temp.bt(pg_temp.sid(122), 'ip-other')->>'allowed', 'true', 'another ip hash is not affected');
 
--- -------------------------------------------- per-IP day limit (50), D18
+-- -------------------------------------------- per-IP day limit (50)
 -- Hour limit lifted (1000) so only the day counter can stop it.
 select is(
   (select count(*) from generate_series(1, 50) g

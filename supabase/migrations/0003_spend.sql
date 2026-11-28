@@ -1,4 +1,4 @@
--- Monthly spend ledger with atomic reservation (D18) and stale sweep (D32).
+-- Monthly spend ledger with atomic reservation and stale sweep.
 -- RLS on, no policies, no grants: access only via the security definer functions below.
 -- Amounts are numeric, rounded UP to 6 decimals.
 
@@ -63,8 +63,8 @@ $$;
 
 -- -------------------------------------------------------------- settle_spend
 -- Idempotent: only a `reserved` entry changes; actual is kept even above the reservation.
--- Under-count after a stale sweep is accepted, bounded by the Console spend limit (D18).
--- Unknown id raises: ignoring it would lose a real cost (Edge Function logs and keeps the answer, D32).
+-- Under-count after a stale sweep is accepted, bounded by the Console spend limit.
+-- Unknown id raises: ignoring it would lose a real cost (Edge Function logs and keeps the answer).
 create function public.settle_spend(p_id uuid, p_actual numeric)
 returns void
 language plpgsql
@@ -129,7 +129,7 @@ as $$
 $$;
 
 -- ------------------------------------------------- settle_stale_reservations
--- D32: reservations older than p_older_than settle at their reserved amount; zero would settle live requests
+-- Reservations older than p_older_than settle at their reserved amount; zero would settle live requests
 create function public.settle_stale_reservations(p_older_than interval default '10 minutes')
 returns int
 language plpgsql

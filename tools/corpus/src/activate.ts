@@ -2,7 +2,7 @@ import type { CorpusDb } from './db';
 import { DeployHookError } from './deployHook';
 
 /**
- * Makes `versionId` active, then fires the deploy hook (D21); also the rollback path. The gate is the database (D17).
+ * Makes `versionId` active, then fires the deploy hook; also the rollback path. The gate is the database.
  * Re-runnable: an already-active version skips the RPC. A hook failure throws DeployHookError, version stays active.
  */
 export async function activateVersion(

@@ -7,7 +7,7 @@ const PORT = 4173;
 const SHOWCASE_PORT = 4174;
 const DEV_PORT = 4175;
 
-// Fictional corpus (D29): every build and dev server here uses `--mode example-corpus`, so data/personal and the database
+// Fictional corpus: every build and dev server here uses `--mode example-corpus`, so data/personal and the database
 // are never read. Ambient output-changing vars are cleared (a value set here, even empty, wins over .env.local).
 const buildEnv = {
   SUPABASE_SERVICE_ROLE_KEY: '',

@@ -5,10 +5,10 @@
 @import './chat/chat.css';
 @import './game/entry/slime.css';
 
-/* `dark:` follows the data-theme attribute (D23), not the media query. */
+/* `dark:` follows the data-theme attribute, not the media query. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Colours only through the CSS variables (D23): the default Tailwind palette is removed on purpose. */
+/* Colours only through the CSS variables: the default Tailwind palette is removed on purpose. */
 @theme inline {
   --color-*: initial;
   --color-transparent: transparent;
@@ -58,7 +58,7 @@
   }
 }
 
-/* Page chrome (Task 7.2). */
+/* Page chrome. */
 @layer base {
   :root {
     /* Sticky header (3.5rem; 5.5rem on narrow screens, see below) plus breathing room: anchors never hide under it. */
@@ -84,7 +84,7 @@
     scroll-padding-top: var(--header-h);
   }
 
-  /* Smooth scrolling only for visitors who did not ask for less motion (D10). */
+  /* Smooth scrolling only for visitors who did not ask for less motion. */
   @media (prefers-reduced-motion: no-preference) {
     html {
       scroll-behavior: smooth;
@@ -93,7 +93,7 @@
 }
 
 @layer components {
-  /* D5: the blinking `_` after the name, soft glow in dark only (--glow is transparent in light). Drawn as a bar
+  /* The blinking `_` after the name, soft glow in dark only (--glow is transparent in light). Drawn as a bar
      (no glyph), so it is decoration with no text to fail a contrast check. */
   .cursor {
     display: inline-block;
@@ -263,8 +263,8 @@
     }
   }
 
-  /* D5 pixel ground line between sections: a dashed 3px rule, drawn with hard colour stops (no blur, no boxes). It is a real
-     element (<GroundLine />, ui/ground-line.tsx), marked as a platform for the game (D33), not a pseudo-element. */
+  /* Pixel ground line between sections: a dashed 3px rule, drawn with hard colour stops (no blur, no boxes). It is a real
+     element (<GroundLine />, ui/ground-line.tsx), marked as a platform for the game, not a pseudo-element. */
   .ground-top {
     position: relative;
   }

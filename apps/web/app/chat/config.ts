@@ -1,4 +1,4 @@
-// Public build-time function URL (D12, D28); an empty base = no chat.
+// Public build-time function URL; an empty base = no chat.
 
 /** `<base>/<name>`; undefined without a base. */
 export function functionUrl(name: string, base: string | undefined): string | undefined {

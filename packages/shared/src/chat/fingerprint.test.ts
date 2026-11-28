@@ -10,7 +10,7 @@ import { claudeCallOptions } from './providers/anthropic';
 
 const HASH = 'a'.repeat(64);
 
-describe('evalFingerprint (D19: what an eval pass is recorded against)', () => {
+describe('evalFingerprint (what an eval pass is recorded against)', () => {
   it('is a sha-256 hex string', async () => {
     expect(await evalFingerprint(HASH)).toMatch(/^[0-9a-f]{64}$/);
   });

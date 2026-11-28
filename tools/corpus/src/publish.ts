@@ -1,4 +1,4 @@
-// `pnpm corpus publish` (spec 7.5): import, evaluate in the chosen mode, warn, confirm, activate, rebuild the site.
+// `pnpm corpus publish`: import, evaluate in the chosen mode, warn, confirm, activate, rebuild the site.
 import type { CorpusDoc } from '@portfolio/shared';
 import type { CiState } from '@portfolio/platform-tools/github';
 import type { CorpusDb } from './db';

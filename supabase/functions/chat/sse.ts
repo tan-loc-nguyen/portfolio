@@ -1,4 +1,4 @@
-// Server-Sent Events writer (D12, D32). Runtime-neutral: web streams and TextEncoder only.
+// Server-Sent Events writer. Runtime-neutral: web streams and TextEncoder only.
 import { ChatEventSchema } from '@portfolio/shared/chat';
 import type { ChatEvent } from '@portfolio/shared/chat';
 
@@ -7,7 +7,7 @@ type SseWriter = {
   stream: ReadableStream<Uint8Array>;
   /** Writes `data: <json>\n\n`. The event is validated against the shared schema first (a bad event throws). No-op after close. */
   send(event: ChatEvent): void;
-  /** Writes a `: ping` comment every `ms` until close (D32: keeps proxies and the client's 15 s silence timer happy). */
+  /** Writes a `: ping` comment every `ms` until close (keeps proxies and the client's 15 s silence timer happy). */
   startHeartbeat(ms: number): void;
   /** Ends the stream and stops the heartbeat. Idempotent. */
   close(): void;

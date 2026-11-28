@@ -43,7 +43,7 @@ async function run(events: unknown[], d: CorpusDoc[] = docs, opts: { throwAfter?
   return { events: out, result: step.value };
 }
 
-// --- synthetic event builders (shapes verified live in Task 4.1) ---
+// --- synthetic event builders (shapes verified against the live API) ---
 const usage0 = {
   input_tokens: 10,
   cache_creation_input_tokens: 0,

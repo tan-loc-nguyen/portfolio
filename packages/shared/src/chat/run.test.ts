@@ -194,7 +194,7 @@ describe('runChatTurn: pass-through', () => {
   });
 });
 
-describe('runChatTurn: timeouts (D32)', () => {
+describe('runChatTurn: timeouts', () => {
   it('aborts a model that sends nothing for the idle timeout', async () => {
     const { client, calls } = fakeClient(() => stalled());
     let settled = false;

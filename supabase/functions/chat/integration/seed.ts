@@ -1,6 +1,6 @@
 // TEST ONLY: never run against a real project.
 // Seeds the LOCAL stack with the fictional fixture corpus and activates it (integration suite, `pnpm record:sse`).
-// A script, not SQL: it uses the real import and RPCs and records the evals as skipped, so the D17 gate is not bypassed.
+// A script, not SQL: it uses the real import and RPCs and records the evals as skipped, so the release gate is not bypassed.
 // Not a migration, not in config.toml [db.seed].
 import { resolve } from 'node:path';
 import { createSupabaseCorpusDb } from '../../../../tools/corpus/src/db.ts';

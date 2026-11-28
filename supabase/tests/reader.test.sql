@@ -1,4 +1,4 @@
--- Task 2.4 (D19, D21, D28): the active corpus is read with the service role (the site build and the eval job).
+-- The active corpus is read with the service role (the site build and the eval job).
 --
 -- service_role sees ONLY the active corpus version, through public.active_corpus; anon reads nothing (0006).
 -- The probes below run a statement as anon and write the outcome (SQLSTATE or value) into a temp table;

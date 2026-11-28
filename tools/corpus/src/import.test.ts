@@ -24,7 +24,7 @@ async function copyFixtures(): Promise<string> {
   return dir;
 }
 
-describe('fixtures (D29)', () => {
+describe('fixtures', () => {
   it('contains the 6 planned docs, validates, and is clearly fictional', async () => {
     const docs = await parseCorpusDir(FIXTURES);
     expect(docs.map((d) => d.slug)).toEqual([
@@ -140,7 +140,7 @@ describe('isLocalUrl', () => {
   );
 });
 
-describe('assertImportAllowed (fixtures never reach production, D29)', () => {
+describe('assertImportAllowed (fixtures never reach production)', () => {
   const fixtureDocs = () => parseCorpusDir(FIXTURES);
   const PROD = 'https://abcd.supabase.co';
   const LOCAL = 'http://127.0.0.1:54321';

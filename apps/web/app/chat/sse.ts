@@ -1,5 +1,5 @@
-// Server-Sent Events parser for the chat stream (D12). Pure: no React, no fetch. It turns a byte stream into
-// validated ChatEvents. Import ChatEventClientSchema from the MAIN entry of @portfolio/shared only (D28).
+// Server-Sent Events parser for the chat stream. Pure: no React, no fetch. It turns a byte stream into
+// validated ChatEvents. Import ChatEventClientSchema from the MAIN entry of @portfolio/shared only.
 import { ChatEventClientSchema, type ChatEvent } from '@portfolio/shared';
 
 // A frame the server can legitimately produce is a few KB (a cited passage). Past this, the stream is not ours.

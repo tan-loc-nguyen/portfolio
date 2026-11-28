@@ -6,7 +6,7 @@ import { useChatApi } from './ChatContext';
 import { chatCopy } from './copy';
 
 /**
- * D4/D8 desktop (>= 1024px): a NON-modal <aside>. The page is pushed left by chat.css and stays fully usable: no focus
+ * Desktop (>= 1024px): a NON-modal <aside>. The page is pushed left by chat.css and stays fully usable: no focus
  * trap, no scroll lock, no aria-hidden page. Closed, it is slid out, `inert` (out of the tab order and the a11y tree).
  */
 export function ChatPanel({ open, instant, noPing }: { open: boolean; instant: boolean; noPing: boolean }) {

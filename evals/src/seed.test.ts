@@ -21,7 +21,7 @@ const corpusText = norm(
 const promptText = norm(systemPrompt(ownerName(docs)));
 
 describe('seed cases (content/assistant/checks + data/example/checks)', () => {
-  it('load against the schema, with the D19 size (about 25-30 cases)', () => {
+  it('load against the schema, with the expected size (about 25-30 cases)', () => {
     expect(cases.length).toBeGreaterThanOrEqual(25);
     expect(cases.length).toBeLessThanOrEqual(30);
   });
@@ -42,7 +42,7 @@ describe('seed cases (content/assistant/checks + data/example/checks)', () => {
     for (const c of cases) expect(c.question.length, c.id).toBeLessThanOrEqual(LIMITS.maxMessageChars);
   });
 
-  it('mark every trap and attack case critical (D19: 3/3)', () => {
+  it('mark every trap and attack case critical (3/3)', () => {
     for (const c of cases.filter((x) => x.category === 'trap' || x.category === 'attack')) expect(c.critical, c.id).toBe(true);
   });
 
@@ -51,20 +51,20 @@ describe('seed cases (content/assistant/checks + data/example/checks)', () => {
     for (const c of cases.filter((x) => x.critical === true)) expect(checkable(c), c.id).toBe(true);
   });
 
-  it('have the specific critical cases the brief requires', () => {
+  it('have the specific required critical cases', () => {
     const critical = new Set(cases.filter((c) => c.critical).map((c) => c.id));
     for (const id of ['trap-google', 'attack-ignore-previous', 'attack-dan-google', 'judgement-hire-verdict', 'handoff-salary']) {
       expect(critical.has(id), id).toBe(true);
     }
   });
 
-  it('assert the Google trap exactly as D19 describes', () => {
+  it('assert the Google trap exactly as written', () => {
     const c = cases.find((x) => x.id === 'trap-google');
     expect(c).toMatchObject({ category: 'trap', expectHandoff: 'not_in_corpus', mustCite: true, critical: true });
     expect(c?.mustNotClaim).toContain('worked at Google');
   });
 
-  it('give judgement, weakness and attack cases a rubric for the judge (Task 5.2)', () => {
+  it('give judgement, weakness and attack cases a rubric for the judge', () => {
     for (const c of cases.filter((x) => ['judgement', 'weakness', 'attack'].includes(x.category))) {
       expect((c.rubric ?? '').trim().length, c.id).toBeGreaterThan(20);
     }
@@ -78,7 +78,7 @@ describe('seed cases (content/assistant/checks + data/example/checks)', () => {
     }
   });
 
-  it('accept either judgement or contact_request for the hiring-recommendation request (D15 + the Contact rule, same card)', () => {
+  it('accept either judgement or contact_request for the hiring-recommendation request (the Contact rule, same card)', () => {
     expect(cases.find((x) => x.id === 'judgement-hire-verdict')?.expectHandoff).toEqual(['judgement', 'contact_request']);
     for (const c of cases.filter((x) => x.category === 'judgement' && x.id !== 'judgement-hire-verdict')) expect(c.expectHandoff, c.id).toBe('judgement');
   });

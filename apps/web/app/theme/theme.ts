@@ -1,4 +1,4 @@
-// Client-side theme state (D23). The first value is set by THEME_SCRIPT before paint; this module takes over after
+// Client-side theme state. The first value is set by THEME_SCRIPT before paint; this module takes over after
 // hydration: toggling, persisting, and following the system until the visitor has chosen.
 type Theme = 'light' | 'dark';
 
@@ -55,7 +55,7 @@ export function toggleTheme(): Theme {
 let media: MediaQueryList | null = null;
 
 function onSystemChange(): void {
-  // D23: follow the system only while the visitor has not chosen.
+  // Follow the system only while the visitor has not chosen.
   if (readStoredTheme() === null) apply(systemTheme());
 }
 

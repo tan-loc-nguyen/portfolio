@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// D23: components never use raw colours. Scan app/, e2e/ and test-support/ for hex and colour functions.
+// Components never use raw colours. Scan app/, e2e/ and test-support/ for hex and colour functions.
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIRS = ['app', 'e2e', 'test-support'];
 const EXTENSIONS = /\.(css|ts|tsx|js|jsx|mjs|html|svg)$/;

@@ -1,9 +1,9 @@
--- Chat sessions, messages, abuse limits, unanswered log, retention (D16, D17, D18, D30, D32).
+-- Chat sessions, messages, abuse limits, unanswered log, retention.
 -- Limits (LIMITS in packages/shared) arrive as function parameters; nothing here defaults to them.
 -- RLS on, no policies; service_role only gets INSERT on chat_messages, the rest via security definer functions.
 
 -- ------------------------------------------------------------------- tables
--- ip_hash is the salted hash, never the IP (D16, D18)
+-- ip_hash is the salted hash, never the IP
 create table public.chat_sessions (
   id               uuid primary key,
   ip_hash          text not null,
@@ -12,7 +12,7 @@ create table public.chat_sessions (
   created_at       timestamptz not null default now()
 );
 
--- Server-side conversation copy (D30); complete = false marks a cut-short answer (see begin_turn)
+-- Server-side conversation copy; complete = false marks a cut-short answer (see begin_turn)
 create table public.chat_messages (
   id                bigint generated always as identity primary key,
   session_id        uuid not null references public.chat_sessions (id) on delete cascade,
@@ -23,7 +23,7 @@ create table public.chat_messages (
   created_at        timestamptz not null default now()
 );
 
--- per hashed IP and UTC window (D18)
+-- per hashed IP and UTC window
 create table public.rate_counters (
   ip_hash      text not null,
   bucket       text not null check (bucket in ('hour', 'day')),
@@ -32,7 +32,7 @@ create table public.rate_counters (
   primary key (ip_hash, bucket, window_start)
 );
 
--- D17; session_id is nulled on purge (D30) so the question outlives the chat
+-- session_id is nulled on purge so the question outlives the chat
 create table public.unanswered_questions (
   id                bigint generated always as identity primary key,
   session_id        uuid references public.chat_sessions (id) on delete set null,
@@ -153,8 +153,8 @@ $$;
 
 -- --------------------------------------------------------------- begin_turn
 -- One round trip: not_ready when no active version, else admit_message plus version id and history.
--- security definer: service_role may only read corpus_versions column-wise (D17).
--- History drops incomplete assistant turns and their question (D12) so replay stays alternating;
+-- security definer: service_role may only read corpus_versions column-wise.
+-- History drops incomplete assistant turns and their question so replay stays alternating;
 -- the limit applies after filtering and ordering is by id (a turn's rows share created_at).
 create function public.begin_turn(
   p_session           uuid,
@@ -229,7 +229,7 @@ end;
 $$;
 
 -- ----------------------------------------------------------- log_unanswered
--- D17; false when the session hit p_max rows, an open duplicate exists, or the session is unknown.
+-- False when the session hit p_max rows, an open duplicate exists, or the session is unknown.
 -- The session row lock keeps the cap race-free; the caller truncates and redacts the text.
 create function public.log_unanswered(p_session uuid, p_question text, p_version uuid, p_max int)
 returns boolean
@@ -263,7 +263,7 @@ end;
 $$;
 
 -- ----------------------------------------------------------- purge_old_chats
--- D30 retention: old sessions with messages, plus ended rate-counter windows; unanswered rows are kept.
+-- Retention: old sessions with messages, plus ended rate-counter windows; unanswered rows are kept.
 -- Whole days count as 24 h so the cutoff ignores the session time zone.
 create function public.purge_old_chats(p_retention_days int)
 returns int

@@ -1,7 +1,7 @@
-// Pure geometry around platforms (D31, D33); page coordinates, y down.
+// Pure geometry around platforms; page coordinates, y down.
 import { JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, type Body, type Bounds, type Rect } from './physics';
 
-/** D31's 0.8 safety factor: the largest rise between platforms. */
+/** The 0.8 safety factor: the largest rise between platforms. */
 export const CLIMB_FRACTION = 0.8;
 /** Max x-gap between platforms that still counts as "near" for the climb rule. */
 export const CLIMB_NEAR_PX = 80;
@@ -16,7 +16,7 @@ export function pageRect(box: ClientBox, scroll: { x: number; y: number }): Rect
   return { x: box.left + scroll.x, y: box.top + scroll.y, w: box.width, h: box.height };
 }
 
-/** The content column, minus the chat panel when open (D4). */
+/** The content column, minus the chat panel when open. */
 export function contentBounds(content: { x: number; w: number }, chatPanelLeft: number | null): { minX: number; maxX: number } {
   const right = content.x + content.w;
   return { minX: content.x, maxX: chatPanelLeft === null ? right : Math.max(content.x, Math.min(right, chatPanelLeft)) };
@@ -42,7 +42,7 @@ export function reachesCastle(body: Body, castle: Rect): boolean {
   return cx >= castle.x && cx <= castle.x + castle.w && body.y + SLIME.h > castle.y && body.y < castle.y + castle.h;
 }
 
-/** Run start (D33): centred on `on`, a zero-height spot under the idle sprite, a platform like any other. */
+/** Run start: centred on `on`, a zero-height spot under the idle sprite, a platform like any other. */
 export function startBody(on: Rect): Body {
   return { x: on.x + (on.w - SLIME.w) / 2, y: on.y - SLIME.h, vx: 0, vy: 0, onGround: true, dropping: 0, coyote: 0, buffer: 0 };
 }
@@ -64,7 +64,7 @@ export function findUnclimbable(platforms: Rect[], jumpHeight: number): Rect[] {
   });
 }
 
-/** D31's rule: the visitor can always climb back. */
+/** The rule: the visitor can always climb back. */
 export function canClimbBack(platforms: Rect[], jumpHeight: number = JUMP_HEIGHT_PX): boolean {
   return findUnclimbable(platforms, jumpHeight).length === 0;
 }

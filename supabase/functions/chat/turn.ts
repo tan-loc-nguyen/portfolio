@@ -1,4 +1,4 @@
-// An admitted request (D12, D16, D17, D18, D30, D32): reserve, model call, stream, settle, persist, notices.
+// An admitted request: reserve, model call, stream, settle, persist, notices.
 // Owns the in-flight lock: `db.finish` once on every path before `done` (sent once, last).
 import { CHAT_CONFIG, LIMITS, log, redactPii, runChatTurn } from '@portfolio/shared/chat';
 import type { CorpusDoc, TurnResult } from '@portfolio/shared/chat';
@@ -144,7 +144,7 @@ async function converse(ctx: AdmittedTurn): Promise<Verdict> {
   return { complete, retryable: !complete };
 }
 
-/** The assistant's stored text blocks, PII-redacted like everything else we keep (D30). */
+/** The assistant's stored text blocks, PII-redacted like everything else we keep. */
 function redactedBlocks(blocks: unknown[]): { type: 'text'; text: string }[] {
   return blocks.flatMap((block) => {
     const text = (block as { text?: unknown } | null)?.text;
@@ -152,7 +152,7 @@ function redactedBlocks(blocks: unknown[]): { type: 'text'; text: string }[] {
   });
 }
 
-/** Saves user then assistant row (D30), redacted; the assistant row is kept even if empty or incomplete. */
+/** Saves user then assistant row, redacted; the assistant row is kept even if empty or incomplete. */
 async function persist(ctx: AdmittedTurn, turn: TurnResult | null, complete: boolean): Promise<void> {
   try {
     await ctx.db.saveTurn(ctx.sessionId, { role: 'user', content: [{ type: 'text', text: redactPii(ctx.message) }], versionId: ctx.versionId, complete: true });
@@ -162,7 +162,7 @@ async function persist(ctx: AdmittedTurn, turn: TurnResult | null, complete: boo
   }
 }
 
-/** D17: the `not_in_corpus` question, redacted then cut to the message limit (redaction can lengthen it). */
+/** The `not_in_corpus` question, redacted then cut to the message limit (redaction can lengthen it). */
 async function logUnanswered(ctx: AdmittedTurn): Promise<void> {
   try {
     const question = [...redactPii(ctx.message)].slice(0, LIMITS.maxMessageChars).join('');

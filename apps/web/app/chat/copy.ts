@@ -1,4 +1,4 @@
-// The strings of the ask section and the chat panel (D6, D9). The text is content/assistant/ui-copy.yaml; the
+// The strings of the ask section and the chat panel. The text is content/assistant/ui-copy.yaml; the
 // page uses whoever the profile says, so the owner's first name is a parameter.
 import { fillTemplate } from '@portfolio/shared';
 import { UI } from '../copy';
@@ -10,11 +10,11 @@ export function chatCopy(first: string) {
   return {
     /** The visible text of the prompt button (after the `>` glyph, before the blinking `_`). */
     promptText: fillTemplate(UI.ask.prompt, name),
-    /** D8: the aside's accessible name. */
+    /** The aside's accessible name. */
     asideLabel: fillTemplate(UI.chat.asideLabel, name),
-    /** D6: the expectation line under the chips. */
+    /** The expectation line under the chips. */
     expectation: fillTemplate(UI.ask.expectation, name),
-    /** D9: the dashed placeholder while the panel is open. */
+    /** The dashed placeholder while the panel is open. */
     chatOpenLine: UI.ask.openLine,
     emptyChat: fillTemplate(UI.chat.empty, name),
     inputLabel: UI.chat.inputLabel,

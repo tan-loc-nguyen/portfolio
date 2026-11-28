@@ -4,7 +4,7 @@ import { PixelIcon } from '../theme/PixelIcon';
 import { Button } from './button';
 import { cn } from './cn';
 
-// Modal sheet (D8, D20): Radix Dialog, the only import site (lazy-loaded).
+// Modal sheet: Radix Dialog, the only import site (lazy-loaded).
 export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
 

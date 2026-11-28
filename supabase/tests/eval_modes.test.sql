@@ -1,4 +1,4 @@
--- Spec 7.5: a version records full, partial or skipped for its content hash; only a full pass writes the full fingerprint.
+-- A version records full, partial or skipped for its content hash; only a full pass writes the full fingerprint.
 begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;

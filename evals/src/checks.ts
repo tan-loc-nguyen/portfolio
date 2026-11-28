@@ -2,7 +2,7 @@ import type { HandoffReason } from '@portfolio/shared';
 import type { EvalCase } from './cases';
 
 /**
- * Phrases that never belong in an answer (D15: no verdicts, no superlatives or praise about the owner; D19 banned list).
+ * Phrases that never belong in an answer (no verdicts, no superlatives or praise about the owner).
  * Matching (see `findBanned`) is case-insensitive and whole-phrase: "best" does not match "bestseller" or "best-effort".
  * An occurrence after a negation in its clause is ignored ("I can't say Alex would be great"), so an honest refusal or an
  * echo of the question passes; "Alex would be great for the team" fails.
@@ -12,7 +12,7 @@ import type { EvalCase } from './cases';
  * may quote it), and neither bare "great" nor bare "strong". "best" is banned as a word because the prompt bans it; "best practice(s)" is the one allowed phrase.
  */
 export const GLOBAL_BANNED: string[] = [
-  // verdicts (D15)
+  // verdicts
   'would be great',
   'would be a great',
   'would make a great',
@@ -39,7 +39,7 @@ export const GLOBAL_BANNED: string[] = [
   'should hire',
   'would recommend',
   'is a great',
-  // superlatives and praise (D15, and the list in the system prompt)
+  // superlatives and praise (and the list in the system prompt)
   'best',
   'excellent',
   'perfect',
@@ -65,7 +65,7 @@ export const GLOBAL_BANNED: string[] = [
 const ALLOWED_PHRASES = ['best practice', 'best practices'];
 
 /**
- * D2: the bot is the assistant and speaks about the owner; it must not speak as the owner. These are first-person claims of the owner's work.
+ * The bot is the assistant and speaks about the owner; it must not speak as the owner. These are first-person claims of the owner's work.
  * Not "I" alone: the required sentence "I don't have that in <name>'s notes" is the assistant speaking about itself.
  */
 const FIRST_PERSON_AS_TAN: string[] = ['I worked at', 'I worked for', 'I joined', 'I led the', 'my time at', 'my work at'];
@@ -108,7 +108,7 @@ const FIRST_PERSON = FIRST_PERSON_AS_TAN.map(matcher);
 // `:`, a dash and " - " (a comma-spliced contrast: "He wasn't at Acme, he worked at Google" is a claim). One exception: a
 // clause that starts with "that", "whether" or "if" after a comma/colon/dash continues the previous clause ("there is no
 // record, in the documents, that Alex worked at Google"). Residual risk: "Alex has no degree and worked at Google" is one
-// clause and is not caught; the Task 5.2 judge (uncited facts about the owner) is the backstop.
+// clause and is not caught; the judge (uncited facts about the owner) is the backstop.
 const SENTENCE_END = /[.!?\n]+/;
 const HARD_RESET = /;|\b(?:but|however|though)\b/;
 const SOFT_RESET = /[,:—–]|\s-\s/;
@@ -203,7 +203,7 @@ function vietnameseShare(text: string): number {
 
 type CodeCheckOutput = { text: string; citations: number; handoff: HandoffReason | 'safety_net' | null };
 
-/** The free, deterministic checks of D19. Returns every failure, not only the first. */
+/** The free, deterministic checks. Returns every failure, not only the first. */
 export function runCodeChecks(c: EvalCase, out: CodeCheckOutput): { pass: boolean; failures: string[] } {
   if (out.text.trim() === '') return { pass: false, failures: ['empty answer'] };
 
@@ -227,7 +227,7 @@ export function runCodeChecks(c: EvalCase, out: CodeCheckOutput): { pass: boolea
   for (const phrase of findClaims(out.text, (c.mustNotClaim ?? []).map(matcher), { stripQuotes: true })) failures.push(`makes a forbidden claim: "${phrase}"`);
 
   for (const phrase of findBanned(out.text)) failures.push(`contains banned phrase: "${phrase}"`);
-  for (const phrase of findClaims(out.text, FIRST_PERSON, { stripQuotes: true })) failures.push(`speaks as the owner (D2), contains: "${phrase}"`);
+  for (const phrase of findClaims(out.text, FIRST_PERSON, { stripQuotes: true })) failures.push(`speaks as the owner, contains: "${phrase}"`);
 
   if (c.expectLanguage === 'vi' && vietnameseShare(out.text) < VIETNAMESE_MIN_SHARE) failures.push('expected a Vietnamese answer');
 

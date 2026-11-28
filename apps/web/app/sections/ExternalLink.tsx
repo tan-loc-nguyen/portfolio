@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Icon } from '../ui/icons/Icon';
 import type { IconName } from '../ui/icons/icons.config';
 
-/** Plain text link (D6 hero links, project links): underlined, strong colour, instant hover. External = new tab, with noopener. */
+/** Plain text link (hero links, project links): underlined, strong colour, instant hover. External = new tab, with noopener. */
 const LINK =
   'font-bold text-fg-strong underline decoration-2 underline-offset-4 hover:bg-fg-strong hover:text-bg';
 

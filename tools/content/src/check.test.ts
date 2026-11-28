@@ -144,7 +144,7 @@ describe('content:check (personal)', () => {
   });
 });
 
-describe('release checks per eval mode (spec 7.5)', () => {
+describe('release checks per eval mode', () => {
   const withoutPersonalChecks = () => {
     const { l } = temp({ personal: true });
     rmSync(join(l.personal, 'checks'), { recursive: true });

@@ -1,4 +1,4 @@
-// The transcripts `pnpm record:sse` writes for the web e2e tests (Task 8.2) must stay valid chat events. Plain test (no
+// The transcripts `pnpm record:sse` writes for the web e2e tests must stay valid chat events. Plain test (no
 // Supabase needed): it only reads the committed files.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

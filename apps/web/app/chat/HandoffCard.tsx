@@ -3,7 +3,7 @@ import { SayHello } from '../sections/SayHello';
 import { TextLink } from '../sections/ExternalLink';
 import { buildMailto } from './mailto';
 
-/** The hand-off options (D16): in the initial chunk, the page uses it alone when the chat is not configured. */
+/** The hand-off options: in the initial chunk, the page uses it alone when the chat is not configured. */
 export function HandoffCard({
   first,
   email,

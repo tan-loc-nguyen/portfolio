@@ -1,4 +1,4 @@
-// The hand-off e-mail (D16): `mailto:` with a fixed subject and the visitor's last question in the body.
+// The hand-off e-mail: `mailto:` with a fixed subject and the visitor's last question in the body.
 import { LIMITS } from '@portfolio/shared';
 import { UI } from '../copy';
 

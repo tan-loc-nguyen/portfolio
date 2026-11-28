@@ -4,7 +4,7 @@ import { PixelIcon } from './PixelIcon';
 import { getServerThemeSnapshot, getThemeSnapshot, subscribeTheme, toggleTheme } from './theme';
 
 /**
- * D23: two states only, instant switch (D10), choice remembered. The accessible name states the action
+ * Two states only, instant switch, choice remembered. The accessible name states the action
  * ("Switch to light theme" while dark), so no aria-pressed is needed. The icon shows the theme you will get.
  */
 export function ThemeToggle() {

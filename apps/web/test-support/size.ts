@@ -32,7 +32,7 @@ export function measure(clientDir: string, budgetBytes = BUDGET_BYTES): SizeRepo
   return { files, totalBytes, budgetBytes, ok: files.length > 0 && totalBytes <= budgetBytes };
 }
 
-/** The JS the page does NOT load up front (lazy chunks such as the chat, Task 8.2): reported, never part of the budget. */
+/** The JS the page does NOT load up front (lazy chunks such as the chat): reported, never part of the budget. */
 export function measureLazy(clientDir: string, initialPaths: string[]): { path: string; gzipBytes: number }[] {
   const initial = new Set(initialPaths);
   const assets = join(clientDir, 'assets');

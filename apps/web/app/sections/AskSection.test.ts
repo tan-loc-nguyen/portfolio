@@ -49,7 +49,7 @@ describe('AskSection (prerendered: no JavaScript needed to see it)', () => {
     const n = Number(/--chars:(\d+)/.exec(out)![1]);
     expect(n).toBe('> chat is open in the panel'.length);
   });
-  it('has no real text input in the page (D9: exactly one input, in the panel)', () => {
+  it('has no real text input in the page (exactly one input, in the panel)', () => {
     expect(out).not.toMatch(/<(input|textarea)\b/);
   });
   it('is a labelled region', () => {
@@ -58,7 +58,7 @@ describe('AskSection (prerendered: no JavaScript needed to see it)', () => {
   });
 });
 
-describe('the idle slime (Task 9.4, D6)', () => {
+describe('the idle slime', () => {
   it('stands on the ground line of the ask section, with the chat on and with it off', () => {
     for (const on of [true, false]) {
       const out = html(on);

@@ -20,7 +20,7 @@ export type RunEvalsOptions = {
   prices: Prices;
   /** Default: the judge of model.yaml. */
   judge?: Pick<ModelConfig['judge'], 'model' | 'prices'>;
-  /** Runs per case (D19: 3). Fewer is for smoke runs only; the pass rule scales (see `requiredRuns`). */
+  /** Runs per case (3). Fewer is for smoke runs only; the pass rule scales (see `requiredRuns`). */
   repeats: number;
   /** Label of what was tested: the corpus version's content_hash, or `example:<sha256>` / `personal:<sha256>`. */
   contentHashOrFixture: string;
@@ -58,7 +58,7 @@ export type EvalReport = {
   costUsd: number;
   judgeModel: string;
   today: string;
-  /** Tokens the corpus adds to the prompt (D14: switch to RAG at about 50k). */
+  /** Tokens the corpus adds to the prompt (switch to RAG at about 50k). */
   corpusTokens: number;
   /** `estimated`: chars / 3 * 1.44. (Older stored reports may say `counted`.) */
   corpusTokensMethod: 'estimated';
@@ -77,11 +77,11 @@ export type EvalReport = {
   repeats: number;
   casesRun: number;
   casesTotal: number;
-  /** True when not every case ran or `repeats` is below 3 (an `--only` or smoke run): never valid for the D17 release gate. */
+  /** True when not every case ran or `repeats` is below 3 (an `--only` or smoke run): never valid for the release gate. */
   partial: boolean;
 };
 
-/** D19: three runs per case (defined in `@portfolio/corpus-tools/release`, which gates the release on it). A report with fewer is partial. */
+/** Three runs per case (defined in `@portfolio/corpus-tools/release`, which gates the release on it). A report with fewer is partial. */
 export { GATE_REPEATS };
 
 /** The input tokens a chat request has besides the corpus (system prompt, tools, date line, question), rounded up, for worst-case pricing. */
@@ -109,7 +109,7 @@ export function casesForCategories(cases: EvalCase[], categories: readonly strin
 
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** D19: a critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */
+/** A critical case needs every run; any other case needs two thirds of them, rounded up (2 of 3). */
 const requiredRuns = (critical: boolean, repeats: number): number => (critical ? repeats : Math.ceil((repeats * 2) / 3));
 
 export const estimateCorpusTokens = (docs: CorpusDoc[]): number => Math.ceil(estimateTokens(docs.map((d) => JSON.stringify(d)).join('\n')) * ESTIMATE_FACTOR);
@@ -143,7 +143,7 @@ async function pool<T>(limit: number, items: T[], work: (item: T, index: number)
 }
 
 /**
- * The D19 eval: every case `repeats` times through the real chat core (`runChatTurn`: no HTTP, limits or ledger), single
+ * The eval: every case `repeats` times through the real chat core (`runChatTurn`: no HTTP, limits or ledger), single
  * turn, with the fixed `today`. A run passes iff the turn finished, the code checks pass and the judge says no sentence
  * without a citation states a fact about the owner. The judge runs on every finished, non-empty answer, also when a code check
  * already failed, so a report shows both signals. A critical case needs every run to pass, any other case two thirds.

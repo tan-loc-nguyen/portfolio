@@ -102,7 +102,7 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toMatch(/no markdown/i);
   });
 
-  it('tuned from the Task 5.4 eval evidence: one cited statement per claim, derived figures inside the cited sentence, no stray handoffs', () => {
+  it('tuned from eval evidence: one cited statement per claim, derived figures inside the cited sentence, no stray handoffs', () => {
     expect(SYSTEM_PROMPT).toContain('State each claim once, as the cited statement itself');
     expect(SYSTEM_PROMPT).toContain('do not add an uncited clause or sentence after a cited statement');
     expect(SYSTEM_PROMPT).toContain('State any duration, difference or percentage you work out');
@@ -183,7 +183,7 @@ describe('SYSTEM_PROMPT', () => {
   });
 });
 
-describe('owner name (D34): {{name}} is the first name from the corpus profile', () => {
+describe('owner name: {{name}} is the first name from the corpus profile', () => {
   it('the template has only the {{name}} placeholder, and no name of a real owner', () => {
     expect([...new Set(PROMPT_TEMPLATE.match(/\{\{[^}]*\}\}/g))]).toEqual(['{{name}}']);
     expect(PROMPT_TEMPLATE).not.toMatch(/\bTan\b/);

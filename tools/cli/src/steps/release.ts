@@ -1,4 +1,4 @@
-// Publishing data/personal to the hosted project (spec 7.5), evals picked after their cost is shown, and rolling back.
+// Publishing data/personal to the hosted project, evals picked after their cost is shown, and rolling back.
 import { existsSync, readdirSync } from 'node:fs';
 import { checkContent } from '@portfolio/content-tools';
 import { CATEGORIES } from '@portfolio/content-tools/cases';
@@ -88,7 +88,7 @@ async function ensureTables(ctx: Context, db: CorpusDb, key: string): Promise<vo
   if (!(await hasTables())) throw new IncompleteError('The tables are still not there after the Deploy run: open the run above and look at the step that applies the migrations. Nothing was published.');
 }
 
-/** Every choice is shown with its cases and highest cost before one is made (spec 7.5). */
+/** Every choice is shown with its cases and highest cost before one is made. */
 async function pickEvals(ctx: Context, estimate: Estimate, ownChecks: boolean): Promise<EvalChoice> {
   const categories = CATEGORIES.map((category) => ({ category, ...estimate.of([category]) })).filter((entry) => entry.cases > 0);
   const all = ownChecks ? `All: ${priced(estimate.of())}` : null;
@@ -123,7 +123,7 @@ async function costLimit(ctx: Context, estimate: Estimate, cost: GateEstimate, f
   }
 }
 
-/** The evals' environment (spec 13): a key is asked for only when neither the shell nor .env.local has one; memory only. */
+/** The evals' environment: a key is asked for only when neither the shell nor .env.local has one; memory only. */
 async function evalEnv(ctx: Context, tools: Tools): Promise<NodeJS.ProcessEnv> {
   const env = tools.evalKeyEnv(ctx.root, ctx.env as NodeJS.ProcessEnv);
   for (const provider of new Set([tools.models.chat.provider, tools.models.judge.provider])) {

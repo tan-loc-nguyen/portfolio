@@ -1,4 +1,4 @@
-// A citation's `anchor` comes from the corpus (D21). The page only ever uses it as an element id, after checking it has
+// A citation's `anchor` comes from the corpus. The page only ever uses it as an element id, after checking it has
 // the shape of one: never as HTML, never as an href, never inside a selector.
 const ANCHOR_RE = /^[a-z0-9][a-z0-9-]*$/;
 

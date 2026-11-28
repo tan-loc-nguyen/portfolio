@@ -2,7 +2,7 @@ import type { ProfileFm } from '../content/types';
 import { UI } from '../copy';
 import { TextLink } from './ExternalLink';
 
-/** D6: name with blinking cursor, one-line summary, plain links. The ask section (Task 8.2) goes right after this. */
+/** Name with blinking cursor, one-line summary, plain links. The ask section goes right after this. */
 export function Hero({ profile, isEmpty }: { profile: ProfileFm; isEmpty: boolean }) {
   const cut = profile.name.lastIndexOf(' ') + 1;
   const lead = profile.name.slice(0, cut);

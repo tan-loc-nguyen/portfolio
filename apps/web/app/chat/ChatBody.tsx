@@ -26,7 +26,7 @@ export function ChatBody() {
   const length = codePoints(trimmed);
   const notice = chat.lastNotice ? noticeCopy(chat.lastNotice, first, { retryable: chat.unavailableRetryable }) : null;
   const lastId = chat.messages[chat.messages.length - 1]?.id;
-  // D16: a card belongs to the turn that triggered it (reducer) and is shown under that turn's answer.
+  // A card belongs to the turn that triggered it (reducer) and is shown under that turn's answer.
   const cardFor = (afterId: string | null) =>
     chat.cards
       .filter((c) => c.afterId === afterId)
@@ -54,7 +54,7 @@ export function ChatBody() {
     </div>
   ) : null;
 
-  // D8: focus moves to the input on open (and again on every "open" while already open). Never steals it otherwise.
+  // Focus moves to the input on open (and again on every "open" while already open). Never steals it otherwise.
   useEffect(() => {
     if (!open || !openStore.takeFocus()) return; // only a user's open moves the focus: a remount (resize) must not
     const input = inputRef.current;

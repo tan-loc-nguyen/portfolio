@@ -5,7 +5,7 @@ import { LAYOUTS, type LayoutFixture } from './layoutFixtures';
 import { collectibleReachable, collectibleJumpReachable, reachablePlatforms } from './simulate';
 import { buildWorld } from './world';
 
-// D33 / round B: one collectible per content section, placed at RUNTIME from the measured page: floating about one jump above a
+// One collectible per content section, placed at RUNTIME from the measured page: floating about one jump above a
 // platform near the top of its section, anchored to the section id (a layout shift moves it, nothing is hand-tuned).
 
 const SECTIONS = ['experience', 'projects', 'skills', 'contact'];

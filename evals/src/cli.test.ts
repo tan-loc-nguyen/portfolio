@@ -183,7 +183,7 @@ describe('formatReport', () => {
 
   it('prints the corpus token count with its method, the cost, and the verdict', () => {
     expect(out).toContain('corpus tokens: 6000 (estimated)');
-    expect(out).toContain('RAG TODO at ~50000');
+    expect(out).toContain('consider retrieval at ~50000');
     expect(out).toContain('cost: $0.0123');
     expect(out).toContain('FAILED');
   });

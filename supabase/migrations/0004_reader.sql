@@ -1,5 +1,5 @@
--- Read-only access to the active corpus for the site build and eval job (D19, D21, D28).
--- NOLOGIN, no password in the repo: the owner enables login out of band (README).
+-- Read-only access to the active corpus for the site build and eval job.
+-- NOLOGIN, no password in the repo: the owner enables login out of band.
 -- Owner-rights view (not security_invoker) so the role never touches the closed tables.
 
 do $$

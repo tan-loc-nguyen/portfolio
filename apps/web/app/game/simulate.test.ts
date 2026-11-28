@@ -5,7 +5,7 @@ import { buildWorld } from './world';
 import { botInput, climbGaps, newBotMemory, reachablePlatforms, runBot } from './simulate';
 import { LAYOUTS } from './layoutFixtures';
 
-// D33: the world is the page itself (every visible element at its ink bounds) and nothing else. A scripted bot driven through the REAL
+// The world is the page itself (every visible element at its ink bounds) and nothing else. A scripted bot driven through the REAL
 // physics must always be able to reach the castle by dropping, from the start and from anywhere on the page (climbing back up is
 // never required to finish). The bot only goes DOWN (the castle is at the bottom). Which places cannot be climbed back from is a
 // separate, documented fact (`climbGaps`), the to-do list for designing stones once the content is final.

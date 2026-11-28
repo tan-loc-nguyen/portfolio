@@ -1,6 +1,6 @@
 # Sources for fun-facts.json (NOT shipped, not imported by any module)
 
-The OWNER must review the list before launch (Phase 11 checklist). One source per fact, same order as the JSON.
+Review the list before you publish your site. One source per fact, same order as the JSON.
 Verified by fetching the page (quote in brackets) unless marked "own arithmetic".
 
 1. Wombat cube poop: https://en.wikipedia.org/wiki/Wombat ["Wombats leave distinctive cube-shaped faeces"]

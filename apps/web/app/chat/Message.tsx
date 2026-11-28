@@ -8,7 +8,7 @@ const quoteKey = (messageId: string, c: Citation) => `${messageId}:${c.n}`;
 
 /**
  * One line of the conversation. Everything the model or the corpus supplied is rendered as a React TEXT NODE: no
- * markup, no markdown, no auto-linking, no dangerouslySetInnerHTML (Review Focus 4). The model's [n] markers are not in
+ * markup, no markdown, no auto-linking, no dangerouslySetInnerHTML. The model's [n] markers are not in
  * the text (citations arrive as their own events), so the sources are buttons built from `message.citations`,
  * one per page section (numbered 1..k in the order shown).
  */

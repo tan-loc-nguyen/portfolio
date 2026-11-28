@@ -1,4 +1,4 @@
-// Run state and the ending (D25, D31, D10): pure functions over an immutable RunState; `now` is injected.
+// Run state and the ending: pure functions over an immutable RunState; `now` is injected.
 // Facts are dealt per STABLE collectible id up front; N = ids dealt.
 
 type RunPhase = 'playing' | 'entering' | 'fireworks' | 'cleared';
@@ -15,7 +15,7 @@ export type RunState = {
 
 /** The walk into the castle. */
 export const ENTER_MS = 900;
-/** D31: about 3 s. */
+/** About 3 s. */
 export const FIREWORKS_MS = 3000;
 /** Used when the fact pool is smaller than the collectible count. */
 export const FALLBACK_FACT = 'Nothing to see here, but nice find.';

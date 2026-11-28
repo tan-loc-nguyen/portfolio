@@ -1,4 +1,4 @@
-// Spec 7.8: before any deployment the user sees what is untested.
+// Before any deployment the user sees what is untested.
 import { describe, expect, it } from 'vitest';
 import type { ActiveVersion } from './db';
 import { untestedReasons } from './warnings';

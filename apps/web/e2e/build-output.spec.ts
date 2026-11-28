@@ -14,7 +14,7 @@ function walk(dir: string): string[] {
   });
 }
 
-test.describe('prerendered output (D22)', () => {
+test.describe('prerendered output', () => {
   test('index.html is real HTML with lang, title, viewport and the inline theme script before any stylesheet', () => {
     expect(existsSync(join(CLIENT, 'index.html'))).toBe(true);
     const h = html();
@@ -55,7 +55,7 @@ test.describe('prerendered output (D22)', () => {
     expect(everything).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 
-  // Task 10.1 adds the CI version of this scan.
+  // CI runs its own version of this scan.
   test('contains no secret names or key shapes', () => {
     // cf-connecting-ip: the dev-only functions proxy (dev/functionsDevProxy.ts) must never reach a build.
     const FORBIDDEN = [
@@ -76,7 +76,7 @@ test.describe('prerendered output (D22)', () => {
     expect((await request.post('/functions/v1/chat', { data: {} })).status()).toBe(404);
   });
 
-  // D28: supabase-js and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules
+  // supabase-js and `@portfolio/shared/node` are imported by load.server.ts only. React Router drops .server modules
   // from the client build; this proves it on the real output. The control reads the packages' own source, so the
   // markers are known to be real strings of the libraries (a typo would otherwise make the absence check vacuous).
   test('supabase-js and the corpus reader never reach the client output', () => {
@@ -102,12 +102,12 @@ test.describe('prerendered output (D22)', () => {
   });
 });
 
-// Task 7.3: /__ui (the UI showcase) is a test route. The production build must not contain it; the showcase build is
-// the one place it exists, and even there the home page must not load the dialog library (Task 8.2 lazy-loads the
+// /__ui (the UI showcase) is a test route. The production build must not contain it; the showcase build is
+// the one place it exists, and even there the home page must not load the dialog library (the chat lazy-loads the
 // Sheet on first open: initial JS stays within budget).
 const SHOWCASE = fileURLToPath(new URL('../build-showcase/client/', import.meta.url));
 
-test.describe('the UI showcase route (Task 7.3)', () => {
+test.describe('the UI showcase route', () => {
   test('the production build has no /__ui page and no showcase code; the dialog library is only in the lazy chat chunk', () => {
     expect(existsSync(join(CLIENT, '__ui'))).toBe(false);
     expect(existsSync(join(CLIENT, '__ui.html'))).toBe(false);
@@ -116,7 +116,7 @@ test.describe('the UI showcase route (Task 7.3)', () => {
       .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
     const offenders = everything.filter(({ text }) => /__ui\b|showcase-marker/.test(text)).map(({ p }) => p.slice(CLIENT.length));
     expect(offenders).toEqual([]);
-    // Task 8.2: the Sheet (Radix Dialog) is now part of the chat. It must be in exactly the lazy ChatRoot chunk, never in
+    // The Sheet (Radix Dialog) is now part of the chat. It must be in exactly the lazy ChatRoot chunk, never in
     // a chunk index.html loads up front (the budget test in `pnpm size` checks the bytes, this checks the placement).
     const withDialog = everything.filter(({ text }) => text.includes('data-scroll-locked')).map(({ p }) => p.slice(CLIENT.length));
     expect(withDialog).toHaveLength(1);
@@ -159,10 +159,10 @@ test.describe('the UI showcase route (Task 7.3)', () => {
   });
 });
 
-// Task 9.4: the game is a lazy easter egg. It is its own chunk (never in the initial JS), and its e2e test hook exists in the
+// The game is a lazy easter egg. It is its own chunk (never in the initial JS), and its e2e test hook exists in the
 // showcase build only.
-test.describe('the game (Task 9.4)', () => {
-  // (D33: the placement sets are unused by the run, so their storage key is no longer in the chunk; the run's fallback fact stands in.)
+test.describe('the game', () => {
+  // (the placement sets are unused by the run, so their storage key is no longer in the chunk; the run's fallback fact stands in.)
   const MARKERS = ['portfolio:game-best', 'Nothing to see here, but nice find.', 'Wombat poop'];
   const assets = (dir: string) => walk(join(dir, 'assets')).filter((p) => p.endsWith('.js'));
 

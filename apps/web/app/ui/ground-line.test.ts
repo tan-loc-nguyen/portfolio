@@ -11,7 +11,7 @@ import { Skills } from '../sections/Skills';
 import { SlimeButton } from '../game/entry/SlimeButton';
 import { GroundLine } from './ground-line';
 
-// D33: the dashed section dividers are REAL elements (not a CSS pseudo-element), marked as platforms, so the game finds them by its generic
+// The dashed section dividers are REAL elements (not a CSS pseudo-element), marked as platforms, so the game finds them by its generic
 // rule (app/game/visibleThings.ts) and removing one removes its platform with no game-code change.
 
 const render = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);

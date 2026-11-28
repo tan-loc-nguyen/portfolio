@@ -5,7 +5,7 @@ import { Button } from './button';
 import { Chip } from './chip';
 import { Input, Textarea } from './input';
 
-// Pure render checks (no DOM library): the markup contract the e2e and the chat UI (Task 8.2) rely on.
+// Pure render checks (no DOM library): the markup contract the e2e and the chat UI rely on.
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 
 describe('Button', () => {
@@ -53,7 +53,7 @@ describe('Chip', () => {
     expect(out).toContain('What has Alex built?');
   });
 
-  it('can be disabled (a question is already being answered, D9)', () => {
+  it('can be disabled (a question is already being answered)', () => {
     expect(html(h(Chip, { disabled: true }, 'q'))).toMatch(/ disabled=""/);
   });
 });

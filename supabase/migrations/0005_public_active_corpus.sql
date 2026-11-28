@@ -1,5 +1,5 @@
 -- The active corpus is public (the page renders it, the bot quotes it): the build and the eval job read it with
--- the publishable (anon) key over PostgREST. Supersedes the corpus_reader role of 0004 (D21).
+-- the publishable (anon) key over PostgREST. Supersedes the corpus_reader role of 0004.
 -- Owner-rights view (not security_invoker): anon gets this view only, never the base tables.
 
 grant select on public.active_corpus to anon;

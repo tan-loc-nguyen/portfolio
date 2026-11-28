@@ -1,4 +1,4 @@
-// TEST ONLY (Task 6.4): child processes for the integration harness. Plain Node, no workspace imports.
+// TEST ONLY: child processes for the integration harness. Plain Node, no workspace imports.
 //
 // Every child gets a SCRUBBED environment (nothing the developer's shell exports for a real project can reach the Supabase
 // CLI, pnpm or the corpus tooling), runs in its own process group (Ctrl-C does not reach it, so the harness cleans up itself)

@@ -9,7 +9,7 @@ import type { TargetKind } from './target';
 type FingerprintCheck = { ok: boolean; reason?: string; mode: EvalMode | null };
 
 /**
- * D19: the free check. The active version must have a FULL passing eval recorded for the fingerprint of today's prompt,
+ * The free check. The active version must have a FULL passing eval recorded for the fingerprint of today's prompt,
  * tools, config and model plus its own content. No model calls; it only reads the database and the repo.
  */
 export async function checkFingerprint(db: CorpusDb, target: TargetKind, cfg: ChatConfig = CHAT_CONFIG): Promise<FingerprintCheck> {
@@ -34,7 +34,7 @@ type RecheckDeps<R extends GateReport> = {
   db: CorpusDb;
   /** Named in the commands the messages suggest. */
   target: TargetKind;
-  /** Runs the full D19 eval against these documents; `contentHash` is the active version's `content_hash` (the report label). */
+  /** Runs the full eval against these documents; `contentHash` is the active version's `content_hash` (the report label). */
   runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;
   /** Called with the report as soon as the evals finish, before any database change. */
   onReport?: (report: R) => void | Promise<void>;

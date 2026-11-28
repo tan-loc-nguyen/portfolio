@@ -407,7 +407,7 @@ describe('secrets step: the database password', () => {
   });
 });
 
-describe('secrets step: a failure part-way (Review Focus 4)', () => {
+describe('secrets step: a failure part-way', () => {
   it.each([
     'github secret SUPABASE_ACCESS_TOKEN',
     'github secret VERCEL_TOKEN',
@@ -605,7 +605,7 @@ describe('secrets step: detect', () => {
   });
 });
 
-describe('secrets step: the repo is the one you were shown (F1)', () => {
+describe('secrets step: the repo is the one you were shown', () => {
   it('stops when the saved repo now leads to another one, naming both, before any question or write', async () => {
     const fake = platforms({ ...EXISTING, renamedTo: 'someone/else' });
     const result = on(fake);
@@ -624,7 +624,7 @@ describe('secrets step: the repo is the one you were shown (F1)', () => {
   });
 });
 
-describe('secrets step: a replacement that did not happen is not forgotten (F2)', () => {
+describe('secrets step: a replacement that did not happen is not forgotten', () => {
   const OLD = { ANTHROPIC_API_KEY: 'old-provider', VERCEL_TOKEN: 'old-VERCEL_TOKEN', IP_HASH_SALT: 'old-salt-0123456789' };
   type Name = keyof typeof OLD;
   const valueOf = (fake: Fake, name: Name) => (name === 'VERCEL_TOKEN' ? fake.state.github.get(name) : fake.functionsOf(REF).get(name));
@@ -717,7 +717,7 @@ describe('secrets step: a replacement that did not happen is not forgotten (F2)'
   });
 });
 
-describe('secrets step: a private repo (F3)', () => {
+describe('secrets step: a private repo', () => {
   const PLAN = /private repo has no environments, environment secrets or environment variables.*GitHub Pro or Team.*public/s;
 
   it('says so before the first paste', async () => {
@@ -781,7 +781,7 @@ describe('secrets step: a private repo (F3)', () => {
   });
 });
 
-describe('secrets step: which project a kept secret is for (F5)', () => {
+describe('secrets step: which project a kept secret is for', () => {
   const OTHER_PROJECT = { repo: REPO, ref: 'oldref' };
   const KEEP_ALL = [SENT.access, 'keep', 'keep', 'keep', 'keep', 'keep', true];
 
@@ -861,7 +861,7 @@ describe('secrets step: which project a kept secret is for (F5)', () => {
   });
 });
 
-describe('secrets step: a list it cannot read is not an empty one (F7)', () => {
+describe('secrets step: a list it cannot read is not an empty one', () => {
   it('stops instead of replacing the provider key and the salt', async () => {
     const fake = platforms({ ...EXISTING, functionList: [{ NAME: 'ANTHROPIC_API_KEY' }, { NAME: 'IP_HASH_SALT' }] });
     const result = scripted(fake);
@@ -873,7 +873,7 @@ describe('secrets step: a list it cannot read is not an empty one (F7)', () => {
   });
 });
 
-describe('secrets step: a replacement is remembered when the run stops before the summary (F2)', () => {
+describe('secrets step: a replacement is remembered when the run stops before the summary', () => {
   const notReplaced = (name: string) => `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`;
 
   /** Everything set, and a finished run on record. `options` can be changed afterwards: the fakes read it at each call. */

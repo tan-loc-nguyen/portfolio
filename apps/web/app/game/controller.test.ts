@@ -173,7 +173,7 @@ describe('start', () => {
   });
 });
 
-describe('loop performance (review issue 16A)', () => {
+describe('loop performance', () => {
   it('never measures inside the frame loop: 60 frames make 0 measure calls (measure() throws while a frame runs)', () => {
     const { f } = started();
     const before = f.calls.measure;
@@ -389,7 +389,7 @@ describe('cleanup (no leaks)', () => {
   });
 });
 
-describe('keys and wheel belong to widgets (review 9.4)', () => {
+describe('keys and wheel belong to widgets', () => {
   /** A target inside `region` (what `closest` finds): the chat aside, its focusable Conversation region. */
   const inside = (region: string) => ({ tagName: 'DIV', closest: (sel: string) => (sel.startsWith('input') ? null : sel.includes(region) ? {} : null) });
 
@@ -602,7 +602,7 @@ describe('collecting and the ending', () => {
   });
 });
 
-/** The fixture page without some sections (D29): their elements cut out, everything below moved up. */
+/** The fixture page without some sections: their elements cut out, everything below moved up. */
 function withoutSections(l: LayoutFixture, ids: string[]): LayoutFixture {
   let out = l;
   for (const id of ids) {
@@ -618,7 +618,7 @@ function withoutSections(l: LayoutFixture, ids: string[]): LayoutFixture {
   return out;
 }
 
-describe('the run flow with N collectibles (round B)', () => {
+describe('the run flow with N collectibles', () => {
   const endFrames = Math.ceil((ENTER_MS + FIREWORKS_MS + 500) / STEP_MS);
   const touch = (f: ReturnType<typeof fakeHost>, game: ReturnType<typeof createGame>, c: { x: number; y: number }) => {
     game.state.body = { ...game.state.body, x: c.x - 12, y: c.y - 5, vx: 0, vy: 0, onGround: false };

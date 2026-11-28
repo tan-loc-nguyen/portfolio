@@ -1,4 +1,4 @@
-// Best-effort PII redaction for text we store (unanswered-question log D17, conversation history D30).
+// Best-effort PII redaction for text we store (unanswered-question log, conversation history).
 // Runtime-neutral (Node and Deno): no node: imports.
 //
 // Both passes are single left-to-right scans (no regex with nested/unbounded quantifiers), so cost is

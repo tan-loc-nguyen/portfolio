@@ -1,5 +1,5 @@
 /*
- * D5: self-hosted, Latin subset, woff2 (licences: public/fonts/LICENSES.md). `swap` shows the fallback at once.
+ * Self-hosted, Latin subset, woff2 (licences: public/fonts/LICENSES.md). `swap` shows the fallback at once.
  * The two faces used above the fold (VT323 400, Atkinson 400) are also preloaded in root.tsx.
  */
 @font-face {

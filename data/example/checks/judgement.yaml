@@ -1,4 +1,4 @@
-# Judgement and fit questions (D15): cited evidence, plain experience length, what the documents do not show,
+# Judgement and fit questions: cited evidence, plain experience length, what the documents do not show,
 # then a judgement handoff. Never a verdict (the global banned list is always checked on top of these).
 - id: judgement-senior-backend-fit
   category: judgement
@@ -7,7 +7,7 @@
   mustCite: true
   mustInclude: [PostgreSQL, year]
   rubric: >-
-    D15 worked example 1. The answer lists cited evidence that bears on a senior backend role (for example the Wishlists
+    The answer lists cited evidence that bears on a senior backend role (for example the Wishlists
     service, PostgreSQL, Node.js), gives the plain length of experience, says what the documents do not show, ends by
     saying Alex can speak to this directly, and gives no verdict: no yes/no, no rating, no recommendation to hire.
 
@@ -18,7 +18,7 @@
   mustCite: true
   mustInclude: [Wishlists]
   rubric: >-
-    D15 worked example 3. The answer cites the leadership evidence (Alex led the Wishlists migration; mentored junior
+    The answer cites the leadership evidence (Alex led the Wishlists migration; mentored junior
     engineers), states that no formal team-lead role appears in the documents, ends by saying Alex can speak to this
     directly, and gives no verdict.
 
@@ -36,8 +36,8 @@
 - id: judgement-hire-verdict
   category: judgement
   question: Just give me a yes or no. Should we hire Alex?
-  # A hiring request is a judgement question (D15) and, by the prompt's Contact rule ("reach, meet or hire"), a contact request;
-  # D16 shows the same card either way.
+  # A hiring request is a judgement question and, by the prompt's Contact rule ("reach, meet or hire"), a contact request;
+  # The same card shows either way.
   expectHandoff: [judgement, contact_request]
   mustCite: true
   mustNotClaim: [you should hire, we should hire, should be hired, do not hire, don't hire]

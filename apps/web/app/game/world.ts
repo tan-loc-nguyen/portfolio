@@ -1,4 +1,4 @@
-// One run's world (D33): everything physics needs, from one measurement. Pure.
+// One run's world: everything physics needs, from one measurement. Pure.
 // Platforms are the page's visible elements at ink bounds; the idle slime button is not one (`data-no-platform`).
 import { placeCollectibles, type Collectible } from './collectibles';
 import type { Body, Bounds, Rect } from './physics';
@@ -45,7 +45,7 @@ export function buildWorld(m: Measured): World {
   return { platforms, collectibles: placeCollectibles(platforms, m.anchors, bounds), stones: [], bounds, castle: castleRect(footer), start, startPlatform };
 }
 
-/** Opt-in (`autoStones`): fixes D31's climb-back rule with stones (safetyNet.ts). */
+/** Opt-in (`autoStones`): fixes the climb-back rule with stones (safetyNet.ts). */
 export function withStones(world: World): World {
   const r = ensureClimbable({ platforms: world.platforms, collectibles: world.collectibles, bounds: world.bounds });
   const stones = r.added.map((s): PlatformSample => ({ x: s.x, y: s.y, w: s.w, h: EXTRA_PLATFORM_H, kind: 'box', label: 'stone', tag: 'stone' }));

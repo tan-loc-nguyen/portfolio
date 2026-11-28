@@ -115,7 +115,7 @@ describe('which way the slime looks', () => {
   });
 });
 
-describe('slimeFrame (D31: idle 2-frame bob, jump stretched, land squashed, walk wobble)', () => {
+describe('slimeFrame (idle 2-frame bob, jump stretched, land squashed, walk wobble)', () => {
   const base = { onGround: true, vx: 0, tick: 100, landedTick: -1000 };
   it('picks the frame from the physics state', () => {
     expect(slimeFrame({ ...base, onGround: false })).toBe('jump');
@@ -170,7 +170,7 @@ describe('drawScene', () => {
     expect(a.ops).toEqual(b.ops);
   });
 
-  it('draws NOTHING for platforms (D33): with no slime, gem, castle or fireworks the canvas stays empty', () => {
+  it('draws NOTHING for platforms: with no slime, gem, castle or fireworks the canvas stays empty', () => {
     const r = recorder();
     drawScene(r.ctx, scene({ showSlime: false }));
     expect(r.fills()).toEqual([]);

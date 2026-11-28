@@ -1,4 +1,4 @@
-// The one interface between the chat core and a model provider (spec 7.7). Runtime-neutral.
+// The one interface between the chat core and a model provider. Runtime-neutral.
 import type { CorpusDoc } from '../../corpus/schema.ts';
 import type { Usage } from '../../pricing.ts';
 import type { ChatConfig } from '../config.ts';

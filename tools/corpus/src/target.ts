@@ -1,4 +1,4 @@
-// Which database a command writes to (spec 7.5): the local stack, or the hosted project this clone picked. Never .env.local.
+// Which database a command writes to: the local stack, or the hosted project this clone picked. Never .env.local.
 import type { State } from '@portfolio/platform-tools/state';
 import type { Supabase } from '@portfolio/platform-tools/supabase';
 

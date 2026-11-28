@@ -3,7 +3,7 @@ import type { CorpusDoc, Frontmatter } from '@portfolio/shared';
 
 type VersionStatus = 'draft' | 'ready' | 'active' | 'archived';
 
-/** What was checked for a version's content: every case, some categories, or nothing (spec 7.5). */
+/** What was checked for a version's content: every case, some categories, or nothing. */
 export type EvalMode = 'full' | 'partial' | 'skipped';
 
 export type CorpusVersion = {
@@ -11,7 +11,7 @@ export type CorpusVersion = {
   /** Computed by a database trigger over the version's documents; never recompute it in TypeScript. */
   content_hash: string | null;
   eval_passed_at: string | null;
-  /** sha-256 of the content hash and the chat request the last passing eval ran on (D19); null before any fingerprinted pass. */
+  /** sha-256 of the content hash and the chat request the last passing eval ran on; null before any fingerprinted pass. */
   eval_fingerprint: string | null;
 } & Pick<ActiveVersion, 'eval_mode' | 'eval_cases' | 'eval_full_fingerprint'>;
 
@@ -39,7 +39,7 @@ export function toCitationRate(rate: unknown, mode: EvalMode | null, passedAt: s
 
 /**
  * The corpus tools' view of the database. Everything the owner's service key may do, and nothing more:
- * there is no way to set status / content_hash / eval_* directly (D17: only the two gate functions do).
+ * there is no way to set status / content_hash / eval_* directly (only the two gate functions do).
  */
 export interface CorpusDb {
   /** Creates an empty draft version and returns its id. */

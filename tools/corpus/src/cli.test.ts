@@ -46,7 +46,7 @@ describe('parseArgs', () => {
   });
 });
 
-describe('resolveImportDir (D34)', () => {
+describe('resolveImportDir', () => {
   it('uses the given directory as it is', () => {
     expect(resolveImportDir('some/dir', '/nowhere')).toBe('some/dir');
   });
@@ -141,7 +141,7 @@ describe('parseArgs: release', () => {
   });
 });
 
-describe('parseArgs: recheck and fingerprint-check (D19 eval fingerprint)', () => {
+describe('parseArgs: recheck and fingerprint-check (eval fingerprint)', () => {
   it('parses recheck with and without --max-cost', () => {
     expect(parseArgs(['recheck'])).toEqual({ command: 'recheck', maxCostUsd: undefined });
     expect(parseArgs(['recheck', '--max-cost', '5'])).toEqual({ command: 'recheck', maxCostUsd: 5 });

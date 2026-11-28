@@ -14,7 +14,7 @@ import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, casesForCategories, configuredPric
 import type { EvalReport } from './runner';
 import { caseDirsFor } from './sources';
 
-const DEFAULT_MAX_COST_USD = 3; // the evals default (`runEvals`); Task 5.4 measures the real cost and pins it
+const DEFAULT_MAX_COST_USD = 3; // the evals default (`runEvals`)
 const CHAT_MAX_TOKENS = 4096; // LIMITS.maxTokens: the most output a chat turn may use
 
 type GateProjection = { turns: number; upperBoundUsd: number; mayExceedMaxCost: boolean };
@@ -32,7 +32,7 @@ export function projectGateCost(o: { prices: Prices; judgePrices?: Prices; corpu
   return { turns, upperBoundUsd, mayExceedMaxCost: upperBoundUsd > o.maxCostUsd };
 }
 
-/** The full D19 gate run (same cases, repeats and cost projection) that `release` and `recheck` both use. */
+/** The full gate run (same cases, repeats and cost projection) that `release` and `recheck` both use. */
 function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCases>; casesTotal?: number; model: string; prices: Prices; maxCostUsd: number }) {
   return (docs: CorpusDoc[], contentHash: string) => {
     const corpusTokens = estimateCorpusTokens(docs);
@@ -56,7 +56,7 @@ function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCase
   };
 }
 
-/** What each choice would cost, for the picker (spec 7.5), with no key and no call: `of()` is all, `of(categories)` a pick. */
+/** What each choice would cost, for the picker, with no key and no call: `of()` is all, `of(categories)` a pick. */
 export function estimateGate({ docs, dirs = caseDirsFor({ kind: 'active' }, { ownOptional: true }) }: { docs: CorpusDoc[]; dirs?: string[] }) {
   const all = loadCases(dirs);
   const corpusTokens = estimateCorpusTokens(docs);
@@ -86,7 +86,7 @@ type Gate = {
 };
 
 /**
- * The eval gate of `release` and `publish`: the cases of the chosen mode, run D19 style. The keys are checked first,
+ * The eval gate of `release` and `publish`: the cases of the chosen mode, run the same way. The keys are checked first,
  * so a missing key or a model without a price refuses before anything is read or written.
  */
 export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_COST_USD }: GateOptions): Promise<Gate> {
@@ -105,7 +105,7 @@ export async function createGate({ env, choice, model, maxCostUsd = DEFAULT_MAX_
 }
 
 /**
- * The real wiring of `pnpm corpus release <draftId>` (D17, D19). It lives here, not in `tools/corpus`, because this
+ * The real wiring of `pnpm corpus release <draftId>`. It lives here, not in `tools/corpus`, because this
  * package already depends on `@portfolio/corpus-tools`; `tools/corpus/src/cli.ts` loads this file on demand.
  *
  * The keys (see `resolveEvalKeys`) are checked before anything else, so a missing key refuses before any database call.
@@ -138,7 +138,7 @@ export const releaseCommand: ReleaseCommand = async ({ args, target, db, hook, e
 };
 
 /**
- * `pnpm corpus recheck` (D19): the same full eval on the ALREADY ACTIVE corpus, after a prompt, tool, config or model
+ * `pnpm corpus recheck`: the same full eval on the ALREADY ACTIVE corpus, after a prompt, tool, config or model
  * change; on a trustworthy pass the new eval fingerprint is recorded, so `fingerprint-check` passes. The keys are
  * checked before any database call.
  */

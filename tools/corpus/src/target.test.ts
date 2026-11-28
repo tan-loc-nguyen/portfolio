@@ -1,4 +1,4 @@
-// Spec 7.5: a release goes to the database the user picked, never to whatever .env.local points at.
+// A release goes to the database the user picked, never to whatever .env.local points at.
 import { describe, expect, it, vi } from 'vitest';
 import type { State } from '@portfolio/platform-tools/state';
 import { resolveTarget } from './target';

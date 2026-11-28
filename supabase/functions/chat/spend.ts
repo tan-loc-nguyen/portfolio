@@ -1,4 +1,4 @@
-// Spend ledger around one model call (D18, D32). Runtime-neutral: no Deno globals.
+// Spend ledger around one model call. Runtime-neutral: no Deno globals.
 // Reserve 2x the token estimate (citations cost ~1.6x); release only when the call provably never happened;
 // otherwise settle at the computed cost when usage is final and no fallback was used, else at the reserved amount.
 import { LIMITS, estimateTokens, log, worstCaseUsd } from '@portfolio/shared/chat';

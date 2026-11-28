@@ -1,4 +1,4 @@
-// TEST ONLY (Task 6.4): the harness's teardown as a pure, testable unit (fakes in teardown.test.ts), plus signal cleanup.
+// TEST ONLY: the harness's teardown as a pure, testable unit (fakes in teardown.test.ts), plus signal cleanup.
 //
 // A `Rig` is filled in AS resources are created, so a teardown that runs at any moment (afterAll after a hook timeout,
 // SIGINT/SIGTERM, a failed start) stops exactly what exists.

@@ -1,4 +1,4 @@
-// Spec 7.4: Deploy's step order, what each step may see, and what its shell scripts do. Nothing here contacts GitHub or Vercel.
+// Deploy's step order, what each step may see, and what its shell scripts do. Nothing here contacts GitHub or Vercel.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

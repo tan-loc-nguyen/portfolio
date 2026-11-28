@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, readTokens, resolve, type ThemeName } from '../../test-support/tokens';
 
-// This file is allowed to hold hex literals (with tokens.css): it pins the values D5/D31 fix verbatim.
+// This file is allowed to hold hex literals (with tokens.css): it pins the colour values verbatim.
 const PINNED: Record<ThemeName, Record<string, string>> = {
   light: {
     '--bg': '#fdf6e3',
@@ -34,7 +34,7 @@ const themes = readTokens();
 describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
   const map = themes[theme];
 
-  it('has the values pinned by D5 and D31, verbatim', () => {
+  it('has the agreed colour values, verbatim', () => {
     for (const [name, value] of Object.entries(PINNED[theme])) expect(map[name], name).toBe(value);
     expect(map['--on-accent']).toBe('#002b36');
   });
@@ -66,14 +66,14 @@ describe('contrastRatio', () => {
   it('matches known values', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrastRatio('#ffffff', '#ffffff')).toBeCloseTo(1, 5);
-    // D5 states these figures.
+    // The agreed contrast figures.
     expect(contrastRatio('#586e75', '#fdf6e3')).toBeCloseTo(4.99, 2);
     expect(contrastRatio('#93a1a1', '#002b36')).toBeCloseTo(5.61, 2);
     expect(contrastRatio('#002b36', '#859900')).toBeCloseTo(4.69, 2);
   });
 });
 
-describe('--fg on --bg2 (documented D5 gap)', () => {
+describe('--fg on --bg2 (documented gap)', () => {
   it('is below AA in light (4.39:1), which is why panels use --fg-on-bg2', () => {
     expect(contrastRatio(themes.light['--fg']!, themes.light['--bg2']!)).toBeLessThan(4.5);
     expect(resolve(themes.light, '--fg-on-bg2')).toBe(themes.light['--fg-strong']);
@@ -82,13 +82,13 @@ describe('--fg on --bg2 (documented D5 gap)', () => {
 });
 
 describe('shared tokens', () => {
-  it('has the D7 pixel unit and the D10 motion tokens exactly', () => {
+  it('has the pixel unit and the motion tokens exactly', () => {
     expect(themes.root['--px']).toBe('3px');
     expect(themes.root['--frame']).toBe('40ms');
     expect(themes.root['--move']).toBe('240ms steps(6)');
     expect(themes.root['--blink']).toBe('1s steps(1)');
     expect(themes.root['--ping']).toBe('240ms steps(1) 2');
-    // Task 8.2: stepped like the rest, every animation of the chat UI uses one of the tokens
+    // Stepped like the rest, every animation of the chat UI uses one of the tokens
     expect(themes.root['--flash']).toBe('480ms steps(4)');
     expect(themes.root['--nudge']).toBe('320ms steps(2) 3');
   });

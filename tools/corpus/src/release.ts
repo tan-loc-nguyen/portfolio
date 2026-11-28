@@ -35,7 +35,7 @@ export type GateReport = {
   results: Array<{ id: string; run: number; pass: boolean; failures: string[]; answer: string; judge: string }>;
 };
 
-/** What the user chose to check before a release (spec 7.5). */
+/** What the user chose to check before a release. */
 export type EvalChoice = { mode: 'all' } | { mode: 'pick'; categories: readonly string[] } | { mode: 'none' };
 
 /** A choice with the cases it selects, as the gate that runs it reports them. */
@@ -47,7 +47,7 @@ export function recordedMode({ mode }: Pick<EvalChoice, 'mode'>): EvalMode {
   return mode === 'all' ? 'full' : 'partial';
 }
 
-/** D19: the release gate is three runs per case (`@portfolio/evals` imports this one). */
+/** The release gate is three runs per case (`@portfolio/evals` imports this one). */
 export const GATE_REPEATS = 3;
 
 /** The evals-side entry of `pnpm corpus release` (it cannot be a package import: `evals` depends on this package). Pinned by a test. */
@@ -79,7 +79,7 @@ export function trimReport(report: GateReport): Record<string, unknown> {
 }
 
 /**
- * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete D19 run on this content.
+ * Why a report that claims `pass` cannot be trusted for the gate, or null when it is a complete gate run on this content.
  * The headline counts and the arrays must agree: a report with the right numbers but no (or invented) results is refused.
  */
 function untrustworthy(report: GateReport, hash: string, selection: EvalSelection): string | null {
@@ -137,7 +137,7 @@ type EvaluateDeps<R extends GateReport> = {
   target: TargetKind;
   /** Default: every case. */
   evals?: EvalSelection;
-  /** Runs the D19 eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
+  /** Runs the eval against these documents; `contentHash` is the draft's `content_hash` (the report label). */
   runEvals: (docs: CorpusDoc[], contentHash: string) => Promise<R>;
   /** Called with the report as soon as the evals finish, before any database change. */
   onReport?: (report: R) => void;
@@ -212,11 +212,11 @@ export async function activateReady(versionId: string, { db, target, hook, log }
 
 type ReleaseDeps<R extends GateReport> = EvaluateDeps<R> & {
   evals?: Exclude<EvalSelection, { mode: 'none' }>;
-  /** Rebuilds the site after activation (D21). */
+  /** Rebuilds the site after activation. */
   hook: () => Promise<void>;
 };
 
-/** `pnpm corpus release` with evals: evaluate and record, then activate and fire the deploy hook (D17). */
+/** `pnpm corpus release` with evals: evaluate and record, then activate and fire the deploy hook. */
 export async function releaseDraft<R extends GateReport>(versionId: string, deps: ReleaseDeps<R>): Promise<R> {
   const { db, hook, log = console.log } = deps;
   const { pass, report } = await evaluateDraft(versionId, deps);

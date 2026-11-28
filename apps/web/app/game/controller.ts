@@ -1,8 +1,8 @@
-// The game controller (Task 9.4): the loop that ties the pure modules (physics, world, run, camera, render) together. It knows
+// The game controller: the loop that ties the pure modules (physics, world, run, camera, render) together. It knows
 // nothing about React or the real DOM: everything it touches comes through `GameHost`, so the unit tests drive it with a fake clock,
 // a fake raf and counters (no jsdom/happy-dom). domHost.ts is the real implementation.
 //
-// LOOP PERFORMANCE (review issue 16A). Layout is measured ONLY by `host.measure()`, and that is called from `start`, `restart` and
+// LOOP PERFORMANCE. Layout is measured ONLY by `host.measure()`, and that is called from `start`, `restart` and
 // `remeasure` (ResizeObserver on <main>, window resize, document.fonts.ready, chat panel open/close), never from `frame`. A frame
 // does: fixed-step physics against the platforms within one viewport height of the slime, collectible/castle checks, and, on each
 // `--frame` tick, the camera step, one `scrollTo` and one canvas draw. `requestAnimationFrame` is scheduled only while the game
@@ -63,7 +63,7 @@ export type GameHooks = {
 export type GameOptions = {
   /** The first run's clock waits for `beginClock()`; "play again" starts at once. */
   deferClock?: boolean;
-  /** Fill the page's climb-back gaps with stepping stones (safetyNet.ts). OFF by default (D33): the page is the level and nothing extra is added or drawn. */
+  /** Fill the page's climb-back gaps with stepping stones (safetyNet.ts). OFF by default: the page is the level and nothing extra is added or drawn. */
   autoStones?: boolean;
 };
 
@@ -395,7 +395,7 @@ export function createGame(host: GameHost, facts: string[], hooks: GameHooks = {
       lastCameraT = t;
       return;
     }
-    // Draw on the --frame cadence (25 fps stepped motion, D10); on every animation frame under reduced motion (frame = 0).
+    // Draw on the --frame cadence (25 fps stepped motion); on every animation frame under reduced motion (frame = 0).
     if (unit === 0 || curTick !== lastRenderTick) {
       lastRenderTick = curTick;
       drawNow(t, (t - lastCameraT) / STEP_MS);

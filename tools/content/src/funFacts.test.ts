@@ -9,7 +9,7 @@ const problems = (v: unknown) => {
   return r.success ? [] : r.error.issues.map((i) => i.message);
 };
 
-describe('fun-facts.json (D25: random fun facts that are NOT about the owner; the owner reviews them before launch)', () => {
+describe('fun-facts.json (random fun facts that are NOT about the owner; the owner reviews them before launch)', () => {
   it('the committed file is valid and each fact has a source line with a URL, in order', () => {
     const facts = readFunFacts(LAYOUT);
     expect(facts.ok).toBe(true);

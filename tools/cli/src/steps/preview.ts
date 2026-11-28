@@ -1,4 +1,4 @@
-// The local previews (spec 7.6): the page alone, or the page and the chat on this clone's own local database.
+// The local previews: the page alone, or the page and the chat on this clone's own local database.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';

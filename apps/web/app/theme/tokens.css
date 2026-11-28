@@ -1,5 +1,5 @@
 /*
- * Design tokens (D5, D7, D10, D23, D31): the ONLY file with colour literals (test-support/no-hex.test.ts).
+ * Design tokens: the ONLY file with colour literals (test-support/no-hex.test.ts).
  * No data-theme = light, so the page reads even if theme-script.ts never runs.
  */
 
@@ -7,7 +7,7 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  /* D5 light */
+  /* Light */
   --bg: #fdf6e3;
   --bg2: #eee8d5;
   --fg: #586e75;
@@ -16,14 +16,14 @@
   --muted: #5c7279;
   /* >= 3:1 on --bg (3.05): rules, borders */
   --line: #7f9193;
-  /* D5: large text, icons, cursor, button backgrounds; never small text on --bg (2.97:1) */
+  /* Large text, icons, cursor, button backgrounds; never small text on --bg (2.97:1) */
   --accent: #859900;
   --on-accent: #002b36;
   /* --fg is 4.39:1 on --bg2 in light (below AA) */
   --fg-on-bg2: var(--fg-strong);
   --glow: transparent;
 
-  /* D31 slime, light */
+  /* Slime, light */
   --slime-outline: #0d4a73;
   --slime-body: #268bd2;
   --slime-shade: #4aa3e0;
@@ -34,7 +34,7 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* D5 dark */
+  /* Dark */
   --bg: #002b36;
   --bg2: #073642;
   --fg: #93a1a1;
@@ -46,10 +46,10 @@
   --accent: #859900;
   --on-accent: #002b36;
   --fg-on-bg2: var(--fg);
-  /* D5: glow in dark only */
+  /* Glow in dark only */
   --glow: rgb(133 153 0 / 0.55);
 
-  /* D31 slime, dark */
+  /* Slime, dark */
   --slime-outline: #1a5f8f;
   --slime-body: #3b9de3;
   --slime-shade: #62b3ec;
@@ -57,22 +57,22 @@
   --slime-eye: #002b36;
 }
 
-/* D7: one pixel unit drives corner cuts and shadow offsets */
+/* One pixel unit drives corner cuts and shadow offsets */
 :root {
   --px: 3px;
 
-  /* D10 motion: one frame = 40 ms; feedback (hover, press, focus, theme) is instant, no token */
+  /* Motion: one frame = 40 ms; feedback (hover, press, focus, theme) is instant, no token */
   --frame: 40ms;
   --move: 240ms steps(6);
   /* 3 frames accent, 3 frames normal, twice */
   --ping: 240ms steps(1) 2;
   --blink: 1s steps(1);
-  /* citation flash (12 frames) and ask arrow nudge (D9) */
+  /* citation flash (12 frames) and ask arrow nudge */
   --flash: 480ms steps(4);
   --nudge: 320ms steps(2) 3;
 }
 
-/* D10: stepped motion becomes instant */
+/* Stepped motion becomes instant */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --frame: 0ms;

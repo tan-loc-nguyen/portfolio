@@ -1,4 +1,4 @@
-// The ONE thing the prerendered page and the lazy game chunk share (Task 9.4), like chat/openStore.ts: tiny, in the initial
+// The ONE thing the prerendered page and the lazy game chunk share, like chat/openStore.ts: tiny, in the initial
 // chunk, no game code. The idle slime button calls `start`; GameHost mounts the lazy game while `running`;
 // the game announces through `announce` (the live region lives in GameHost so it exists before anything is said).
 
@@ -12,7 +12,7 @@ type GameSnapshot = {
 
 type EntryPoint = 'ask';
 
-/** `(hover: none) and (pointer: coarse)`: a phone or tablet without a pointer or keyboard (D24: desktop only). */
+/** `(hover: none) and (pointer: coarse)`: a phone or tablet without a pointer or keyboard (desktop only). */
 const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
 export const isTouchOnly = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_ONLY_QUERY).matches;
 

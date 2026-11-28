@@ -3,7 +3,7 @@ import type { Route } from './+types/root';
 import './app.css';
 import { THEME_SCRIPT } from './theme/theme-script';
 
-// The two faces used above the fold (D5). The browser needs `crossorigin` even for same-origin font preloads.
+// The two faces used above the fold. The browser needs `crossorigin` even for same-origin font preloads.
 export const links: Route.LinksFunction = () => [
   { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
   { rel: 'preload', href: '/fonts/vt323-latin-400-normal.woff2', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
@@ -23,7 +23,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
         <meta name="color-scheme" content="light dark" />
-        {/* Before the stylesheet and any other script: sets data-theme before first paint (D23). */}
+        {/* Before the stylesheet and any other script: sets data-theme before first paint. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <Meta />
         <Links />

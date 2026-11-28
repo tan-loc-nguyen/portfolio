@@ -1,4 +1,4 @@
-// TEST ONLY (Task 6.4): starts everything the chat integration suite and `pnpm record:sse` need, and always tears it down.
+// TEST ONLY: starts everything the chat integration suite and `pnpm record:sse` need, and always tears it down.
 //
 //   local Supabase (Docker) -> db reset -> fixture corpus seeded + activated -> Claude test model config -> fake Anthropic ->
 //   temp env file (os.tmpdir, mode 0600, outside the repo) -> `supabase functions serve chat --env-file <it>` ->

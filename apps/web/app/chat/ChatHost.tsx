@@ -22,7 +22,7 @@ class LoadBoundary extends Component<{ info: ChatInfo; open: boolean; pending: s
 
 /**
  * Static (initial chunk). Mounts the lazy chat from the first open on and keeps it mounted when the panel is closed
- * (D8: the conversation, and a running answer, survive a close: closing hides, it never unmounts). Also tells the
+ * (the conversation, and a running answer, survive a close: closing hides, it never unmounts). Also tells the
  * stylesheet whether the panel is open (the page is pushed at >= 1024px).
  */
 export function ChatHost({ info }: { info: ChatInfo }) {

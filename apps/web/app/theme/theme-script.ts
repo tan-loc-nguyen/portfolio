@@ -1,5 +1,5 @@
 /**
- * Inline <head> script (D23): runs before first paint so the prerendered page never flashes the wrong theme.
+ * Inline <head> script: runs before first paint so the prerendered page never flashes the wrong theme.
  * Order: valid `localStorage.theme` (light|dark), else the system setting, else light. Every browser API sits in
  * try/catch (blocked storage throws on access; matchMedia may be missing). It only touches `data-theme` on <html>.
  *

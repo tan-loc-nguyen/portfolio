@@ -18,7 +18,7 @@ function stretch(l: LayoutFixture, factor: number): LayoutFixture {
   };
 }
 
-/** D29: a corpus without skills and projects: those sections' elements are gone and everything below moves up. */
+/** A corpus without skills and projects: those sections' elements are gone and everything below moves up. */
 function withoutSections(l: LayoutFixture): LayoutFixture {
   const from = l.anchors['skills']!.y;
   const to = l.anchors['contact']!.y;
@@ -48,7 +48,7 @@ function unreachable(all: Rect[], added: Rect[], reach: Set<number>): Rect[] {
 const floorOf = (w: Pick<World, 'bounds'>): Rect => ({ x: w.bounds.minX, y: w.bounds.floorY, w: w.bounds.maxX - w.bounds.minX, h: 10 });
 const run = (w: World, jump?: number) => ensureClimbable({ platforms: w.platforms, collectibles: w.collectibles, floorY: w.bounds.floorY, bounds: w.bounds }, jump);
 
-// D33: the net is OFF by default in the run (the page itself is the level; stones are deferred). These tests keep the algorithm honest on
+// The net is OFF by default in the run (the page itself is the level; stones are deferred). These tests keep the algorithm honest on
 // the REAL platform lists (every visible element at its ink bounds), for the day the stones are designed from the gap report.
 const cases = LAYOUTS.map((l) => ({ l, label: l.name }));
 
@@ -88,7 +88,7 @@ describe.each([1.15, 1.3, 1.6])('ensureClimbable on layouts stretched by %s', (f
 
 describe('ensureClimbable: where the stones go', () => {
   const stretched = cases.map((c) => ({ ...c, w: buildWorld(stretch(c.l.layout, 1.6)) }));
-  it('the page as it is (D33: no stones) breaks the rule at every layout, stretched or not, and the net adds stones there (the test has teeth)', () => {
+  it('the page as it is (no stones) breaks the rule at every layout, stretched or not, and the net adds stones there (the test has teeth)', () => {
     expect(stretched.every(({ w }) => !canClimbBack([...w.platforms, floorOf(w)]))).toBe(true);
     for (const { w } of stretched) expect(run(w).added.length).toBeGreaterThan(0);
     for (const { l } of cases) {
@@ -175,7 +175,7 @@ describe('ensureClimbable: collectibles', () => {
     expect(collectibleTouchable(at(300, 494), p)).toBe(false);
     expect(collectibleTouchable(at(120, 500 + COLLECTIBLE.h + 5), p)).toBe(false);
   });
-  it('missing sections (D29: no skills, no projects) stay climbable', () => {
+  it('missing sections (no skills, no projects) stay climbable', () => {
     for (const { l, label } of cases) {
       for (const factor of [1, 1.3]) {
         const w = buildWorld(stretch(withoutSections(l.layout), factor));

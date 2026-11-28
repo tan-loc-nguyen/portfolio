@@ -1,4 +1,4 @@
-// Camera (D31, D10): dead zone, eased stepping, snap under reduced motion; pure numbers, no DOM or timers.
+// Camera: dead zone, eased stepping, snap under reduced motion; pure numbers, no DOM or timers.
 // `bodyY` is one page y of the slime (its centre), `scrollY` the viewport top, both in page px.
 
 /** Middle 40 % of the viewport: bodyY - scrollY in [0.3 H, 0.7 H]. */

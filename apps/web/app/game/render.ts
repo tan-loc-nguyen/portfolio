@@ -1,8 +1,8 @@
-// Canvas drawing for the game (Task 9.4, D31, D10). Pure functions of a `Scene` and a 2D context: no DOM access, no state, no
+// Canvas drawing for the game. Pure functions of a `Scene` and a 2D context: no DOM access, no state, no
 // allocation in the per-frame path (sprites are memoised as colour runs). Colours come from the page's design tokens through a
 // `Palette` (sprites.ts PALETTE): there is no colour literal here.
 //
-// Stepped (D10): positions are rounded to whole CSS px (so whole device px at ratio 1 and 2), and every animation (the gem bob and
+// Stepped: positions are rounded to whole CSS px (so whole device px at ratio 1 and 2), and every animation (the gem bob and
 // sparkle, the walk wobble, the idle bob, the fireworks) is chosen from `tick`, the number of `--frame` (40 ms) units elapsed.
 import { SLIME } from './physics';
 import type { Rect } from './physics';
@@ -63,7 +63,7 @@ export function createPaletteCache(readVar: (name: string) => string, themeKey: 
   };
 }
 
-/** The backing store is the CSS size times min(devicePixelRatio, 2): crisp on retina without a 3x-9x pixel bill (review issue 16A). */
+/** The backing store is the CSS size times min(devicePixelRatio, 2): crisp on retina without a 3x-9x pixel bill. */
 const MAX_RATIO = 2;
 export function canvasSize(innerWidth: number, innerHeight: number, dpr: number): { cssW: number; cssH: number; pxW: number; pxH: number; ratio: number } {
   const ratio = Math.min(Number.isFinite(dpr) && dpr > 0 ? dpr : 1, MAX_RATIO);
@@ -108,7 +108,7 @@ export function drawSprite(
 const SPRITE_FACES: -1 | 1 = -1;
 export const flipForFacing = (facing: -1 | 1): boolean => facing !== SPRITE_FACES;
 
-/** Which slime frame the physics state shows (D31: idle 2-frame bob, jump stretched, land squashed, walk wobble). */
+/** Which slime frame the physics state shows (idle 2-frame bob, jump stretched, land squashed, walk wobble). */
 export function slimeFrame(s: { onGround: boolean; vx: number; tick: number; landedTick: number }): SlimeFrame {
   if (!s.onGround) return 'jump';
   if (s.tick - s.landedTick < 3) return 'land';
@@ -141,7 +141,7 @@ export type Scene = {
   /** Viewport y of the sticky header's bottom edge: the page scrolls under it, so nothing is drawn above this line. */
   clipTop: number;
   collectibles: readonly { id: string; x: number; y: number }[];
-  /** Stepping stones of the opt-in safety net (`autoStones`); empty by default: nothing but the slime, gems and castle is drawn (D33). */
+  /** Stepping stones of the opt-in safety net (`autoStones`); empty by default: nothing but the slime, gems and castle is drawn. */
   stones: readonly Rect[];
   collected: readonly string[];
   castle: Rect | null;

@@ -109,7 +109,7 @@ describe('send: request shape', () => {
   });
 });
 
-describe('send: double submit (Review Focus 1)', () => {
+describe('send: double submit', () => {
   it('two rapid sends in the same tick make exactly one fetch', async () => {
     const { chat, fetchFn } = setup();
     chat.send('one');
@@ -297,7 +297,7 @@ describe('streaming the recorded transcripts', () => {
   });
 });
 
-describe('client timeout (D32): 15 s without any bytes', () => {
+describe('client timeout: 15 s without any bytes', () => {
   it('silence for 15 s marks the answer incomplete, notices unavailable (retryable) and aborts the request', async () => {
     const { chat, lives, calls } = setup();
     chat.send('q');

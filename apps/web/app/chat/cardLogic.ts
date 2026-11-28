@@ -1,7 +1,7 @@
 import { CARD_NOTICES, type ChatEvent, type ServerNotice } from '@portfolio/shared';
 
 /**
- * D16: does this notice put a hand-off card on the turn it arrived in? The shared list marks nudge, session_limit,
+ * Does this notice put a hand-off card on the turn it arrived in? The shared list marks nudge, session_limit,
  * spend_cap, unavailable and not_ready as cards; `rate_limited` is not in it (the visitor can try again later) but gets
  * the contact line too. busy, too_long and empty are inline only.
  */

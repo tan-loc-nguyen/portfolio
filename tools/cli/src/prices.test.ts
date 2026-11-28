@@ -244,7 +244,7 @@ function rootWith(text = MODEL_YAML): { root: string; read: () => string } {
 describe('writing model.yaml', () => {
   const entry = { provider: 'openai' as const, model: 'gpt-test', prices: { input: 3, output: 12, cacheRead: 0.3, cacheWrite: 3.75 } };
 
-  it('model.yaml written validates with the Phase 8 validator', () => {
+  it('model.yaml written validates with the content validator', () => {
     const { root, read } = rootWith();
     saveModelFile(root, withEntries(MODEL_YAML, { chat: entry, judge: { ...entry, provider: 'openrouter', model: 'vendor/model-a:free', prices: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } }));
     const parsed = parseModelConfig(read());

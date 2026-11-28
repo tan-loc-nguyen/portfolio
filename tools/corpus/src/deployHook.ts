@@ -18,7 +18,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 export const DEPLOY_HOOK_NAME = 'corpus-release';
 
 /**
- * Triggers a Vercel deploy hook (D21): `POST <hook URL>`, no auth header and no body; Vercel answers 2xx with
+ * Triggers a Vercel deploy hook: `POST <hook URL>`, no auth header and no body; Vercel answers 2xx with
  * `{ job: { id, state, createdAt } }` (https://vercel.com/docs/deploy-hooks). The URL is a bearer secret: anyone
  * holding it can start builds. So it must be https, redirects are not followed (no secret is re-sent to another host),
  * and no error or log line ever contains it, the response body, or the underlying network error text.

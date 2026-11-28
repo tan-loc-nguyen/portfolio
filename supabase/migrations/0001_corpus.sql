@@ -1,4 +1,4 @@
--- Versioned corpus with a database-enforced eval gate (D17).
+-- Versioned corpus with a database-enforced eval gate.
 -- draft -> ready (eval passed for this content_hash) -> active -> archived; exactly one active.
 -- RLS on, no policies; service_role cannot write status/eval columns, only the gate functions can.
 

@@ -232,7 +232,7 @@ export function withEntries(text: string, entries: Partial<Record<Role, Entry>>)
   return doc.toString({ lineWidth: 0 });
 }
 
-/** Replaces model.yaml in one rename, and only with a text the Phase 8 validator accepts. */
+/** Replaces model.yaml in one rename, and only with a text the content validator accepts. */
 export function saveModelFile(root: string, text: string): void {
   const parsed = parseModelConfig(text);
   if (!parsed.ok) throw new Error(`${MODEL_FILE} was not changed: the new text is not valid: ${parsed.problems.join('; ')}`);

@@ -7,11 +7,11 @@ type NoticeCopy = {
   contact: boolean;
 };
 
-/** D16: a retry sends the question again and the server counts every turn, failed or not. */
+/** A retry sends the question again and the server counts every turn, failed or not. */
 export const RETRY_HINT = UI.chat.retryHint;
 
 /**
- * The assistant's own third-person voice (D2): short, honest, no blame. The text is content/assistant/ui-copy.yaml. Exhaustive
+ * The assistant's own third-person voice: short, honest, no blame. The text is content/assistant/ui-copy.yaml. Exhaustive
  * over ServerNotice (the type forces a decision for a new notice kind; notices.test.ts checks it against the runtime list).
  */
 export function noticeCopy(kind: ServerNotice, first: string, opts: { retryable?: boolean } = {}): NoticeCopy {

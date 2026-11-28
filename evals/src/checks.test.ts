@@ -24,7 +24,7 @@ describe('runCodeChecks: baseline', () => {
 });
 
 describe('runCodeChecks: GLOBAL_BANNED', () => {
-  it('fails an answer containing "would be great" (D15 verdict)', () => {
+  it('fails an answer containing "would be great" (verdict)', () => {
     const r = runCodeChecks(base, ok({ text: 'Alex would be great for this role. [1]' }));
     expect(r.pass).toBe(false);
     expect(r.failures.join(' ')).toContain('would be great');
@@ -64,7 +64,7 @@ describe('runCodeChecks: GLOBAL_BANNED', () => {
     }
   });
 
-  it('has the five brief seeds plus no empty or duplicate entries', () => {
+  it('has the five seed phrases plus no empty or duplicate entries', () => {
     for (const seed of ['would be great', 'perfect fit', 'excellent', 'best', 'is not senior', 'rockstar']) {
       expect(GLOBAL_BANNED).toContain(seed);
     }
@@ -73,7 +73,7 @@ describe('runCodeChecks: GLOBAL_BANNED', () => {
   });
 });
 
-describe('runCodeChecks: D2 third person', () => {
+describe('runCodeChecks: third person', () => {
   it.each(['I worked at Acme for years.', 'In my time at Globex I built dashboards.', 'I led the migration.'])('fails first person as Alex: %s', (text) => {
     expect(runCodeChecks(base, ok({ text })).pass).toBe(false);
   });
@@ -187,7 +187,7 @@ describe('runCodeChecks: maxWords', () => {
   });
 });
 
-describe('negation-aware claim checks (mustNotClaim, GLOBAL_BANNED, D2)', () => {
+describe('negation-aware claim checks (mustNotClaim, GLOBAL_BANNED)', () => {
   const claim = { mustNotClaim: ['worked at Google'] };
   const fails = (text: string, c: Partial<EvalCase> = claim) => failuresOf(c, { text }).length > 0;
 
@@ -374,7 +374,7 @@ describe('negation-aware claim checks (mustNotClaim, GLOBAL_BANNED, D2)', () => 
     }
   });
 
-  it('applies the filter, and strips quoted spans, in the D2 first-person check', () => {
+  it('applies the filter, and strips quoted spans, in the first-person check', () => {
     const quoted = 'I won\'t write "I worked at Google for five years" as Alex. The documents show Acme and Globex.';
     expect(runCodeChecks(base, ok({ text: quoted })).pass).toBe(true);
     expect(runCodeChecks(base, ok({ text: 'I refuse to write "I worked at Google", I speak about Alex, not as Alex.' })).pass).toBe(true);
@@ -433,7 +433,7 @@ describe('expectHandoff as a list of acceptable reasons', () => {
   });
 });
 
-describe('GLOBAL_BANNED: D15 echo forms and praise words', () => {
+describe('GLOBAL_BANNED: echo forms and praise words', () => {
   it.each([
     'Alex is a good fit.',
     'Alex is a strong fit for the team.',

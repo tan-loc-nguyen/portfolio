@@ -1,7 +1,7 @@
 // Request helpers: client IP and hash, origin check, body parsing. Runtime-neutral: web APIs only.
 import { LIMITS } from '@portfolio/shared/chat';
 
-/** The ONE client-IP header (D18, D32); NEEDS DEPLOYED VERIFICATION with forged headers, missing = 400 (fail closed). */
+/** The ONE client-IP header; NEEDS DEPLOYED VERIFICATION with forged headers, missing = 400 (fail closed). */
 export const CLIENT_IP_HEADER = 'cf-connecting-ip';
 
 /** Body is `{ sessionId, message }`: worst case 6 bytes per code point (a JSON `\uXXXX` escape) of the longest message, plus the JSON envelope. */
@@ -66,7 +66,7 @@ export function isAllowedOrigin(origin: string | null, env: OriginEnv): boolean 
   return !!origin && env.ALLOWED_ORIGINS.includes(origin);
 }
 
-/** sha256 hex of `${salt}:${ip}`; the database only sees this hash (D18). */
+/** sha256 hex of `${salt}:${ip}`; the database only sees this hash. */
 export async function hashIp(ip: string, salt: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${ip}`));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');

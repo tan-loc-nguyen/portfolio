@@ -1,12 +1,12 @@
 /*
- * The idle slime on the ask section's ground line (Task 9.4; D6, D31). Initial CSS, so it stays small: colours only through the
- * --slime-* tokens, motion only through the --blink token (D10). The game's own styles (canvas, CRT, toast, end card) are
+ * The idle slime on the ask section's ground line. Initial CSS, so it stays small: colours only through the
+ * --slime-* tokens, motion only through the --blink token. The game's own styles (canvas, CRT, toast, end card) are
  * game.css, loaded with the lazy chunk.
  */
 @layer components {
   /* Full width, as tall as the button, and its bottom edge IS the section's bottom edge (the negative margins undo .ask's padding):
      the slime's feet are on the ground line, which hangs just BELOW that edge, so its top is the sprite's bottom. The game's slime
-     starts exactly there, on the ground line (D33: the button is not a platform, it is the slime). */
+     starts exactly there, on the ground line (the button is not a platform, it is the slime). */
   .ask-ground {
     position: relative;
     display: flex;
@@ -24,7 +24,7 @@
     }
   }
 
-  /* The section's ground line is a real <GroundLine /> (D33), here at the BOTTOM edge instead of the top. */
+  /* The section's ground line is a real <GroundLine />, here at the BOTTOM edge instead of the top. */
   .ask-ground .ground-line {
     inset: auto 0 calc(var(--px) * -1);
   }
@@ -61,7 +61,7 @@
     forced-color-adjust: none;
   }
 
-  /* D31 idle: a 2-frame bob (a one-pixel squash, feet stay on the ground). */
+  /* Idle: a 2-frame bob (a one-pixel squash, feet stay on the ground). */
   @keyframes slime-bob {
     50% {
       transform: scaleY(0.909);

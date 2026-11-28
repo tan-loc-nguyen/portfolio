@@ -1,4 +1,4 @@
-// Citation markers for providers without native citations (spec 7.7): `[[<slug>]]`, split across chunks anywhere. Runtime-neutral.
+// Citation markers for providers without native citations: `[[<slug>]]`, split across chunks anywhere. Runtime-neutral.
 // The visible text never holds `[[`.
 
 export function createMarkerParser(slugs: readonly string[]): { push(chunk: string): { text: string; cited: string[] }; end(): { text: string } } {

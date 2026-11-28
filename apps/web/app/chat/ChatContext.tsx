@@ -3,7 +3,7 @@ import type { Citation } from './chatReducer';
 import type { ChatInfo } from './ChatHost';
 import type { useChat } from './useChat';
 
-/** What every part of the panel reads: the ONE chat instance (D8) plus the shared panel state. */
+/** What every part of the panel reads: the ONE chat instance plus the shared panel state. */
 export type ChatApi = ReturnType<typeof useChat> & {
   info: ChatInfo;
   draft: string;

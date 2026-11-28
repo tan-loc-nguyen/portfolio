@@ -86,7 +86,7 @@ describe.each(['light', 'dark'] as const)('%s: control colours (WCAG 1.4.3 text 
     expect(CSS.replace(/\.px-tag\s*\{[^{}]*\}/, '')).not.toMatch(/var\(--line\)/);
   });
 
-  it('shadow is the border colour and one --px offset (D7); only the primary and default buttons have one', () => {
+  it('shadow is the border colour and one --px offset; only the primary and default buttons have one', () => {
     expect(rule('.px-btn')['--sd']).toBe('var(--px)');
     expect(states['chip']!['--sd']).toBeUndefined();
     expect(rule('.px-btn:disabled')['--sd']).toBe('0px');

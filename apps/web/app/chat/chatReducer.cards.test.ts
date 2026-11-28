@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatEvent, ServerNotice } from '@portfolio/shared';
 import { chatReducer, initialState, type ChatAction, type ChatState } from './chatReducer';
 
-// Task 8.2 fix round 1 (D16): the hand-off card belongs to the TURN that triggered it, and its mailto question is the
+// The hand-off card belongs to the TURN that triggered it, and its mailto question is the
 // question of THAT turn (the unanswered one), never a later one.
 const done = (complete = true, retryable = false): ChatEvent => ({ type: 'done', complete, retryable, visitorMessages: 1 });
 const notice = (kind: ServerNotice): ChatEvent => ({ type: 'notice', kind });

@@ -1,4 +1,4 @@
-// Test-only simulation helpers (Task 9.2, review issue 11): a scripted bot and a jump-reachability graph, both driven
+// Test-only simulation helpers: a scripted bot and a jump-reachability graph, both driven
 // through the REAL physics (`advance` / `step`), so they cannot cheat. Nothing in the app imports this file.
 import { advance, IDLE_INPUT, JUMP_HEIGHT_PX, MIN_STAND_OVERLAP_PX, SLIME, STEP_MS, step, type Body, type Bounds, type Input, type Rect } from './physics';
 import { CLIMB_NEAR_PX, findUnclimbable, reachesCastle } from './platforms';
@@ -173,7 +173,7 @@ export function collectibleReachable(c: Rect, platforms: Rect[], reachable: Set<
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Gaps (D33): the page is the level and there are no stones, so some platforms have nothing within climbing reach above them. That is
+// Gaps: the page is the level and there are no stones, so some platforms have nothing within climbing reach above them. That is
 // allowed (climbing back is never required: the visitor can always drop to the castle), but it is the to-do list for designing stones
 // once the content is final, and the input of the dev gap report.
 
@@ -190,7 +190,7 @@ type Gap = {
 
 const xGap = (a: Rect, b: Rect) => Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
 
-/** The platforms (the castle ground included) that break D31's climb rule: no platform within 0.8 jump heights above, near horizontally. Top to bottom. */
+/** The platforms (the castle ground included) that break the climb rule: no platform within 0.8 jump heights above, near horizontally. Top to bottom. */
 export function climbGaps(platforms: readonly (Rect & { label?: string })[], bounds: Bounds, jumpHeight: number = JUMP_HEIGHT_PX): Gap[] {
   const floor: Rect & { label?: string } = { x: bounds.minX, y: bounds.floorY, w: Math.max(1, bounds.maxX - bounds.minX), h: 10, label: 'castle ground' };
   const all = [...platforms, floor];

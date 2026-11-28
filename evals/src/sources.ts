@@ -39,7 +39,7 @@ function assertValid(docs: CorpusDoc[], where: string): void {
 /**
  * A corpus read from a directory of .md files (`example` or `personal`). The label is `<kind>:<sha256 over the .md files'
  * names and content>`, computed here in Node. It names what was tested in the report and is NOT the database content_hash:
- * it never satisfies the D17 gate.
+ * it never satisfies the release gate.
  */
 export async function loadCorpusDir(dir: string, kind: 'example' | 'personal'): Promise<Corpus> {
   if (!existsSync(dir)) throw new Error(`${dir} is missing. ${kind === 'personal' ? PERSONAL_HINT : 'It is committed: restore it from git.'}`);
@@ -74,7 +74,7 @@ async function loadActive(env: NodeJS.ProcessEnv): Promise<Corpus> {
   return activeRowsToDocs(await readActiveRows(url, key, { signal: AbortSignal.timeout(15_000) }));
 }
 
-/** A specific version through the service-role `CorpusDb` adapter: what `corpus:release` evaluates (Task 5.3). */
+/** A specific version through the service-role `CorpusDb` adapter: what `corpus:release` evaluates. */
 async function loadVersion(env: NodeJS.ProcessEnv, versionId: string): Promise<Corpus> {
   const url = env['SUPABASE_URL'];
   const key = env['SUPABASE_SERVICE_ROLE_KEY'];

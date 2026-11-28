@@ -69,7 +69,7 @@ describe('releaseDraft', () => {
     expect((await db.getVersion(draft)).status).toBe('active');
   });
 
-  it('records the eval fingerprint of the draft hash with the pass (D19)', async () => {
+  it('records the eval fingerprint of the draft hash with the pass', async () => {
     await releaseDraft(draft, { db, target: 'local', runEvals: async (_d, h) => report(h), hook: hook(), log });
     expect((await db.getVersion(draft)).eval_fingerprint).toBe(await evalFingerprint(hash));
   });
@@ -348,7 +348,7 @@ describe('parseReleaseArgs', () => {
 });
 
 describe('release wiring', () => {
-  it('GATE_REPEATS is 3 (D19)', () => expect(GATE_REPEATS).toBe(3));
+  it('GATE_REPEATS is 3', () => expect(GATE_REPEATS).toBe(3));
   it('the evals entry that `pnpm corpus release` loads exists at the pinned relative path', () => {
     expect(existsSync(fileURLToPath(RELEASE_COMMAND_URL))).toBe(true);
   });

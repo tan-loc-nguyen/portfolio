@@ -1,4 +1,4 @@
-// What is untested right now (spec 7.8): shown before every start of the Deploy workflow (Deploy, the domain switch, a release without tables) and by "Check before push".
+// What is untested right now: shown before every start of the Deploy workflow (Deploy, the domain switch, a release without tables) and by "Check before push".
 import { resolveTarget } from '@portfolio/corpus-tools/target';
 import { forForker, portfolioCommand } from '@portfolio/platform-tools/commands';
 import type { CiState } from '@portfolio/platform-tools/github';

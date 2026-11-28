@@ -5,9 +5,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLASSIC_SCROLLBARS } from './ci-gap';
 
-// Task 8.2: the ask section, the panel (desktop aside / mobile sheet), the hand-off card. The endpoint is a fake one
+// The ask section, the panel (desktop aside / mobile sheet), the hand-off card. The endpoint is a fake one
 // (playwright.config.ts builds with SUPABASE_URL=http://127.0.0.1:4173/__fake-supabase, so the chat client calls .../__fake-supabase/functions/v1/chat) answered with `page.route`
-// REPLAYING the recorded transcripts of Task 6.4 (fixtures/*.sse). Notices with no transcript are written by hand, and
+// REPLAYING the recorded transcripts (fixtures/*.sse). Notices with no transcript are written by hand, and
 // every hand-written event is validated against ChatEventSchema before it is served. `route.fulfill` delivers the whole
 // body at once (no chunking): the timing of a stream is covered by the 8.1 unit tests.
 
@@ -54,7 +54,7 @@ async function ready(page: Page) {
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible(); // hydrated
 }
 
-/** D8: after a close the focus is on a real element of the page (the opener, or the ask button / nav button), never on <body>. */
+/** After a close the focus is on a real element of the page (the opener, or the ask button / nav button), never on <body>. */
 const expectFocusOnAnOpener = (page: Page) =>
   expect
     .poll(() => page.evaluate(() => {
@@ -79,8 +79,8 @@ async function ask(page: Page, text: string) {
 const settled = (page: Page) =>
   page.waitForFunction(() => document.getAnimations().filter((a) => a.playState !== 'finished' && a.effect?.getTiming().iterations !== Infinity).length === 0);
 
-test.describe('static page: the ask section and the lazy chunk (ruling 1)', () => {
-  test('the ask section sits right after the hero, with the spec strings', async ({ page }) => {
+test.describe('static page: the ask section and the lazy chunk', () => {
+  test('the ask section sits right after the hero, with its exact strings', async ({ page }) => {
     await ready(page);
     const order = await page.evaluate(() => {
       const ids = ['top', 'ask', 'experience'].map((id) => document.getElementById(id));
@@ -141,7 +141,7 @@ test.describe('static page: the ask section and the lazy chunk (ruling 1)', () =
   });
 });
 
-test.describe('opening: chips, focus, focus return (D8, D9)', () => {
+test.describe('opening: chips, focus, focus return', () => {
   test('a chip opens the panel at once with its question pending, then the streamed answer follows', async ({ page }) => {
     const calls = await mockChat(page, CITED, { delayMs: 500 });
     await ready(page);
@@ -231,7 +231,7 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
     // it can be closed (and reopened) even in this state
     await page.getByRole('button', { name: 'Close chat' }).click();
     await expect(failure).toHaveCount(0);
-    await expectFocusOnAnOpener(page); // not <body>: the close button's view is gone, the focus went back (D8)
+    await expectFocusOnAnOpener(page); // not <body>: the close button's view is gone, the focus went back
     await chip(page).click();
     await expect(failure).toBeVisible();
     await page.keyboard.press('Escape'); // Esc closes it too, and returns the focus the same way
@@ -246,7 +246,7 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
     expect(calls.map((c) => c.message)).toEqual([CHIP]);
   });
 
-  test('double-clicking a chip sends exactly one request (Review Focus 1)', async ({ page }) => {
+  test('double-clicking a chip sends exactly one request', async ({ page }) => {
     const calls = await mockChat(page, CITED);
     await ready(page);
     await chip(page).dblclick();
@@ -323,7 +323,7 @@ test.describe('opening: chips, focus, focus return (D8, D9)', () => {
   });
 });
 
-test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3)', () => {
+test.describe('desktop: a NON-modal panel that pushes the page', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test('the page is pushed (no overlap), stays usable, nothing is trapped or locked, and the ask section turns dashed', async ({ page }) => {
@@ -519,7 +519,7 @@ test.describe('desktop: a NON-modal panel that pushes the page (D4, D8, ruling 3
   }
 });
 
-test.describe('conversation: citations, announcements, persistence (D8, D15)', () => {
+test.describe('conversation: citations, announcements, persistence', () => {
   test('citation buttons are named "Source n: slug", scroll to the section and flash it', async ({ page }) => {
     await mockChat(page, CITED);
     await ready(page);
@@ -659,7 +659,7 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
     await expect(input(page)).toBeFocused();
   });
 
-  test('the conversation persists across close and reopen (D8) and a close during streaming does not abort the answer (ruling 2)', async ({ page }) => {
+  test('the conversation persists across close and reopen and a close during streaming does not abort the answer', async ({ page }) => {
     const calls = await mockChat(page, CITED, { delayMs: 800 });
     await ready(page);
     await chip(page).click();
@@ -691,7 +691,7 @@ test.describe('conversation: citations, announcements, persistence (D8, D15)', (
   });
 });
 
-test.describe('XSS (Review Focus 4): model and corpus text is only ever text', () => {
+test.describe('XSS: model and corpus text is only ever text', () => {
   test('markup, markdown and javascript: links in an answer render literally', async ({ page }) => {
     const dialogs: string[] = [];
     page.on('dialog', async (d) => {
@@ -735,7 +735,7 @@ test.describe('XSS (Review Focus 4): model and corpus text is only ever text', (
   });
 });
 
-test.describe('hand-off card, notices and limits (D16)', () => {
+test.describe('hand-off card, notices and limits', () => {
   test('a handoff event shows ONE card: the lead, "Say hi?", LinkedIn and Email (mailto with the subject and the encoded question), nothing else', async ({ page }) => {
     await mockChat(page, HANDOFF);
     await ready(page);
@@ -1110,7 +1110,7 @@ for (const address of ['alexander.long@example.com', 'alexander.longname@example
   }
 }
 
-test.describe('mobile: the modal full-screen sheet with a history entry (D8, ruling 3)', () => {
+test.describe('mobile: the modal full-screen sheet with a history entry', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test('opens full screen as a modal dialog with the input focused; the page behind is aria-hidden', async ({ page }) => {
@@ -1275,7 +1275,7 @@ test.describe('mobile: the modal full-screen sheet with a history entry (D8, rul
   });
 });
 
-test.describe('ask section hand-off: the prompt moves to the panel, a dashed socket stays (D9)', () => {
+test.describe('ask section hand-off: the prompt moves to the panel, a dashed socket stays', () => {
   const bar = (page: Page) => page.locator('#ask [data-chat-opener="ask"]');
   const go = (page: Page) => page.locator('#ask [data-chat-opener="go"]');
   const focusable = (page: Page, sel: string) => page.evaluate((q) => { const el = document.querySelector<HTMLElement>(q)!; el.focus(); return document.activeElement === el; }, sel);
@@ -1399,7 +1399,7 @@ test.describe('forced colors (Windows High Contrast)', () => {
   }
 });
 
-test.describe('the ask button is in the header at EVERY width (D4)', () => {
+test.describe('the ask button is in the header at EVERY width', () => {
   for (const width of [320, 360, 390, 480, 640, 767, 768, 1024, 1280]) {
     test(`${width}px: a 40px target, no horizontal scroll, nothing cut off, and it opens the chat`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });

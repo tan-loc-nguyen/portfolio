@@ -17,7 +17,7 @@ function useModalPage(active: boolean, ref: React.RefObject<HTMLElement | null>)
 }
 
 /**
- * Close, and give the focus back to what opened the chat (D8): the real panel does it in ChatRoot, these two views have no ChatRoot.
+ * Close, and give the focus back to what opened the chat: the real panel does it in ChatRoot, these two views have no ChatRoot.
  * After the next frame: the view has unmounted by then and the page is no longer inert (below 1024 px these views are modal).
  */
 function closeAndRestoreFocus() {

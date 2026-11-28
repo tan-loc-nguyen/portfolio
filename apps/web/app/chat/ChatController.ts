@@ -8,7 +8,7 @@ import { SseFrameTooLargeError, parseSse } from './sse';
 
 export const STORAGE_KEYS = { session: 'portfolio.chat.session', messages: 'portfolio.chat.messages', cards: 'portfolio.chat.cards', closed: 'portfolio.chat.closed' } as const;
 
-// The mirror is display only (D30): keep it small so it can never hit the quota on its own.
+// The mirror is display only: keep it small so it can never hit the quota on its own.
 const MAX_STORED_MESSAGES = 40;
 const MAX_STORED_CHARS = 200_000;
 
@@ -133,7 +133,7 @@ export class ChatController {
   private state: ChatState;
   private snapshot: ChatSnapshot;
   private readonly listeners = new Set<() => void>();
-  /** The in-flight request. Set synchronously by send(): it is the double-submit guard (Review Focus 1). */
+  /** The in-flight request. Set synchronously by send(): it is the double-submit guard. */
   private current: Run | null = null;
 
   constructor(options: ChatControllerOptions = {}) {
@@ -217,7 +217,7 @@ export class ChatController {
     }
   }
 
-  /** (Re)starts the 15 s silence timer: called on request start and on every chunk, pings included (D32). */
+  /** (Re)starts the 15 s silence timer: called on request start and on every chunk, pings included. */
   private arm(run: Run): void {
     if (this.current !== run) return;
     clearTimeout(run.timer);
@@ -282,7 +282,7 @@ export class ChatController {
     }
   }
 
-  /** Display-only copy for reloads (D30). Written when a turn ends, never per token; the cards go with the messages they sit under. */
+  /** Display-only copy for reloads. Written when a turn ends, never per token; the cards go with the messages they sit under. */
   private persist(messages: UiMessage[], cards: TurnCard[]): void {
     try {
       let kept = messages.slice(-MAX_STORED_MESSAGES);

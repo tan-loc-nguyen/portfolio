@@ -1,4 +1,4 @@
-// Spec 7.8: what is untested, shown before any deployment.
+// What is untested, shown before any deployment.
 import type { CiState } from '@portfolio/platform-tools/github';
 import { evalFingerprint } from '@portfolio/shared/chat';
 import type { ActiveVersion, CorpusDb, EvalMode } from './db';

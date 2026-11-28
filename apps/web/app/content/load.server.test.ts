@@ -83,7 +83,7 @@ const personalCorpus = () => {
   return corpus;
 };
 
-describe('local build: data/personal, else the example (spec 7.6)', () => {
+describe('local build: data/personal, else the example', () => {
   it('local with data/personal reads it and warns once', async () => {
     const warn = quiet();
     const content = await loadReal({ warn, env: LOCAL, personalDir: personalCorpus() });
@@ -149,7 +149,7 @@ describe('the example option (test builds)', () => {
   });
 });
 
-describe('deploy build: the active corpus or a failed build (spec 7.6)', () => {
+describe('deploy build: the active corpus or a failed build', () => {
   it('deploy build without SUPABASE_URL fails naming it', async () => {
     const load = (env: NodeJS.ProcessEnv) => loadReal({ warn: quiet(), env: { ...DEPLOY, ...env }, personalDir: personalCorpus() });
     await expect(load({})).rejects.toThrow(/SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY not set/);

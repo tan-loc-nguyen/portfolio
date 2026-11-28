@@ -104,7 +104,7 @@ type EvalKey = { key: string; shared: boolean };
 
 export const SHARED_KEY_WARNING = 'eval runs count against the same provider limit as your live chat';
 
-/** `<PROVIDER>_EVAL_API_KEY`, else `<PROVIDER>_API_KEY` (spec 13); null when both are unset or blank. */
+/** `<PROVIDER>_EVAL_API_KEY`, else `<PROVIDER>_API_KEY`; null when both are unset or blank. */
 export function resolveEvalKey(provider: Provider, env: NodeJS.ProcessEnv): EvalKey | null {
   const names = PROVIDER_KEY_NAMES[provider];
   const chat = env[names.chat]?.trim() ?? '';
@@ -130,7 +130,7 @@ export function resolveEvalKeys(env: NodeJS.ProcessEnv, config: ModelConfig = MO
   return { chat: chat.key, judge: judge.key };
 }
 
-const RAG_TODO_TOKENS = 50_000; // D14: switch to retrieval at about this corpus size
+const RETRIEVAL_TOKENS = 50_000; // switch to retrieval at about this corpus size
 const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max)}...` : text);
 
 /** The table, the failures, the corpus token count and the cost, as text. */
@@ -148,7 +148,7 @@ export function formatReport(report: EvalReport): string {
   const out = [lines.join('\n')];
   if (failures.length > 0) out.push(`\nfailures:\n${failures.join('\n')}`);
   out.push(
-    `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), RAG TODO at ~${RAG_TODO_TOKENS} (D14)`,
+    `\ncorpus tokens: ${report.corpusTokens} (${report.corpusTokensMethod}), consider retrieval at ~${RETRIEVAL_TOKENS}`,
     `cost: $${report.costUsd.toFixed(4)} (chat + judge; a failed call, retried or not, counts at its worst-case price)${report.costComplete ? '' : `, cost incomplete: ${report.unpricedCalls} call(s) had unknown or non-final usage and are charged at their worst case; the report fails`}`,
   );
   const { cited, expected } = report.citationRate;

@@ -7,7 +7,7 @@ import { openStore } from './openStore';
 import { visualViewportVars } from './viewport';
 
 /**
- * D8 mobile (< 1024px): the modal full-screen sheet (Radix Dialog from Task 7.3: focus trap, Esc, aria-hidden page,
+ * Mobile (< 1024px): the modal full-screen sheet (Radix Dialog: focus trap, Esc, aria-hidden page,
  * scroll lock). Opening and closing keep the history entry in step (ChatRoot), so Back closes it.
  */
 export function ChatSheet({ open, instant, noPing }: { open: boolean; instant: boolean; noPing: boolean }) {
@@ -49,7 +49,7 @@ export function ChatSheet({ open, instant, noPing }: { open: boolean; instant: b
         data-chat-sheet=""
         {...(instant ? { 'data-instant': '' } : {})}
         {...(noPing ? { 'data-no-ping': '' } : {})}
-        // The input, not the first button, gets the focus (D8).
+        // The input, not the first button, gets the focus.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           // ChatBody already moved the focus for a user's open; a remount (resize) keeps whatever has it

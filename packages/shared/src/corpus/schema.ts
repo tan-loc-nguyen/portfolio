@@ -4,7 +4,7 @@ import { z } from 'zod';
 const DOC_TYPES = ['profile', 'experience', 'skills', 'project', 'how-i-work'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
-/** Page section ids; no authored anchor may equal one of these (D21). */
+/** Page section ids; no authored anchor may equal one of these. */
 export const RESERVED_ANCHORS = ['top', 'experience', 'skills', 'projects', 'contact'] as const;
 
 const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/;

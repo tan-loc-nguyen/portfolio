@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Task 9.4, review issue 12: the keyboard path through the whole page, now with the idle slime button in it. Desktop viewport (1280 wide: one-row header, the chat panel is a desktop aside), both themes, production build.
+// The keyboard path through the whole page, now with the idle slime button in it. Desktop viewport (1280 wide: one-row header, the chat panel is a desktop aside), both themes, production build.
 //
 // The plan's list is the intent: nav, hero links, ask prompt, 3 chips, idle slime, project links, contact links. The real DOM differs in these ways (documented, not hidden):
 //  - the skip link is the first stop, and the nav also has "contact";
-//  - the header has the theme toggle and then the compact ask button (Task 8.2) AFTER the nav links (the header is a nav,
+//  - the header has the theme toggle and then the compact ask button AFTER the nav links (the header is a nav,
 //    then the actions, the ask button right-most);
 //  - the fictional project has two links (live project, source code); the contact section has the "Say hi?" button, then
-//    GitHub, LinkedIn and Email (the plan only says "contact links").
+//    GitHub, LinkedIn and Email ("contact links").
 const ORDER = [
   'Skip to content',
   'experience',

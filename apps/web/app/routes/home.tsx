@@ -13,7 +13,7 @@ import { Hero } from '../sections/Hero';
 import { Projects } from '../sections/Projects';
 import { Skills } from '../sections/Skills';
 
-// Build-time (D21, D22): runs once while React Router prerenders `/`; nothing of it ships to the browser.
+// Build-time: runs once while React Router prerenders `/`; nothing of it ships to the browser.
 export async function loader() {
   // e2e and game scripts build with `--mode example-corpus`, so they never depend on data/personal (a mode `example` would load .env.example).
   const options = { example: import.meta.env.MODE === 'example-corpus' };
@@ -61,7 +61,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const hasProjects = content.projects.length > 0;
   const chat = chatEnabled();
 
-  // Sections without content are left out, and so are their nav links (D29: hero and contact only).
+  // Sections without content are left out, and so are their nav links (hero and contact only).
   const nav: NavItem[] = [
     ...(hasExperience ? [{ href: '#experience', label: 'experience' }] : []),
     ...(hasProjects ? [{ href: '#projects', label: 'projects' }] : []),
@@ -89,8 +89,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       <div className="mx-auto max-w-4xl px-5 sm:px-8">
         <Footer name={profile.name} year={year} />
       </div>
-      {/* The chat itself is a separate chunk, mounted on the first open (D8) and kept mounted after. */}
-      {/* The game (D24): a lazy easter egg; this is only its live region and the mount point (Task 9.4). */}
+      {/* The chat itself is a separate chunk, mounted on the first open and kept mounted after. */}
+      {/* The game: a lazy easter egg; this is only its live region and the mount point. */}
       <GameHost first={firstName(profile.name)} />
       {chat ? <ChatHost info={{ first: firstName(profile.name), email: profile.email, linkedin: profile.links.linkedin }} /> : null}
     </>

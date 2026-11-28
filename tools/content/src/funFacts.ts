@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// D25: random fun facts that are NOT about the owner; the owner reviews them before launch.
+// Random fun facts that are NOT about the owner; the owner reviews them before launch.
 const fact = z
   .string()
   .min(20)

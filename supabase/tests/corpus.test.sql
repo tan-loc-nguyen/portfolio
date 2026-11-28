@@ -1,4 +1,4 @@
--- Task 2.1 (D17): versioned corpus with a database-enforced eval gate.
+-- Versioned corpus with a database-enforced eval gate.
 begin;
 set local client_min_messages = warning; -- quiet "extension already exists" notice
 create extension if not exists pgtap with schema extensions;

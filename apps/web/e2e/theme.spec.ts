@@ -71,7 +71,7 @@ test.describe('toggle', () => {
   test('is keyboard operable with a visible focus ring', async ({ page }) => {
     await page.goto('/');
     const button = toggle(page, 'Switch to light theme');
-    // the skip link and the section links come first in the tab order (Task 7.2): Tab until the toggle has focus
+    // the skip link and the section links come first in the tab order: Tab until the toggle has focus
     for (let i = 0; i < 8 && !(await button.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(button).toBeFocused();
     const outline = await button.evaluate((el) => {
@@ -141,7 +141,7 @@ test.describe('motion tokens', () => {
       return Object.fromEntries(['--px', '--frame', '--move', '--ping', '--blink'].map((n) => [n, ms(s.getPropertyValue(n).trim())]));
     });
 
-  test('are the D10 values', async ({ page }) => {
+  test('are the agreed values', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/');
     expect(await tokens(page)).toEqual({

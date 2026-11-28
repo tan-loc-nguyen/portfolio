@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const SECTIONS = ['top', 'experience', 'projects', 'skills', 'contact'];
 const ANCHORS = ['experience-acme', 'experience-globex', 'project-wishlists'];
 
-test.describe('prerendered HTML, JavaScript off (D22)', () => {
+test.describe('prerendered HTML, JavaScript off', () => {
   test.use({ javaScriptEnabled: false });
 
   test('carries the content, every section id, every item anchor and the og tags', async ({ page, request }) => {
@@ -116,7 +116,7 @@ test.describe('structure and semantics', () => {
     await expect(page.locator('a[href^="mailto:"]')).not.toHaveCount(0);
   });
 
-  test('pixel corners on things you can press (D7) and on the skill/tech tags, which stay plain list items', async ({ page }) => {
+  test('pixel corners on things you can press and on the skill/tech tags, which stay plain list items', async ({ page }) => {
     await page.goto('/');
     expect(await page.locator('.px-corners:not(a):not(button):not(li.px-tag)').count()).toBe(0);
     expect(await page.locator('.px-corners').count()).toBeGreaterThan(1); // the toggle and the email button
@@ -141,7 +141,7 @@ test.describe('structure and semantics', () => {
     }
     expect(order.slice(0, 5)).toEqual(['Skip to content', 'experience', 'projects', 'skills', 'contact']);
     expect(order[5]).toMatch(/^Switch to (light|dark) theme$/);
-    expect(order[6]).toBe("Ask Alex's assistant"); // Task 8.2: the header ask button (D4), right-most at every width
+    expect(order[6]).toBe("Ask Alex's assistant"); // the header ask button, right-most at every width
   });
 
   test('the skip link is hidden until focused, then visible with a focus ring', async ({ page }) => {
@@ -168,7 +168,7 @@ test.describe('structure and semantics', () => {
   });
 });
 
-test.describe('no horizontal scroll (D3, mobile first)', () => {
+test.describe('no horizontal scroll (mobile first)', () => {
   for (const [width, height] of [[320, 568], [360, 740], [390, 844], [1280, 800]] as const) {
     test(`at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
@@ -301,7 +301,7 @@ const cursorOf = (page: Page) =>
   page.locator('h1 .cursor').evaluate((e) => ({ animation: getComputedStyle(e).animationName, glow: getComputedStyle(e).boxShadow }));
 const scrollBehavior = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
 
-test.describe('motion (D5, D10)', () => {
+test.describe('motion', () => {
   test('the cursor blinks and scrolling is smooth by default', async ({ page }) => {
     await page.goto('/');
     expect((await cursorOf(page)).animation).toBe('cursor-blink');

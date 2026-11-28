@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 export type NavItem = { href: string; label: string };
 
 /**
- * Sticky header. Plain anchor links (they work without JS), the theme toggle and the ask button (D4: the chat is reachable
+ * Sticky header. Plain anchor links (they work without JS), the theme toggle and the ask button (the chat is reachable
  * from anywhere, so it is in the header at EVERY width, right-most; only when the chat is wired up).
  * From 768px: one row (brand, links, toggle, ask). Below that: row one has the brand (from 400px), the toggle and the compact `>_`
  * ask button, row two the links (no hamburger: nothing needs JS). Focus order stays links, toggle, ask at every

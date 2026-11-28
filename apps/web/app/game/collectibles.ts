@@ -1,4 +1,4 @@
-// Collectibles (D33, D25): placed at runtime, one per existing section (D29), id `${sectionId}:0`.
+// Collectibles: placed at runtime, one per existing section, id `${sectionId}:0`.
 import { JUMP_HEIGHT_PX, type Bounds, type Rect } from './physics';
 import { CLIMB_FRACTION } from './platforms';
 import type { PlatformSample } from './visibleThings';
@@ -12,7 +12,7 @@ export type Collectible = Rect & { id: string };
 /** In page order. */
 export const COLLECTIBLE_SECTIONS = ['experience', 'projects', 'skills', 'contact'] as const;
 
-/** Gap above the platform: 0.8 jump heights (D31), so a normal jump reaches it. */
+/** Gap above the platform: 0.8 jump heights, so a normal jump reaches it. */
 export function collectibleRise(jumpHeight: number = JUMP_HEIGHT_PX): number {
   return Math.floor(CLIMB_FRACTION * jumpHeight);
 }

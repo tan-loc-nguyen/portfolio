@@ -1,4 +1,4 @@
-// A custom domain and the way back to *.vercel.app (spec 7.9): nothing but the attach happens before it is verified.
+// A custom domain and the way back to *.vercel.app: nothing but the attach happens before it is verified.
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { redact } from '@portfolio/platform-tools/run';
 import { readState, writeState, type SetFor, type State } from '@portfolio/platform-tools/state';

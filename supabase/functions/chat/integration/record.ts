@@ -1,5 +1,5 @@
-// TEST ONLY (Task 6.4): `pnpm record:sse`. Starts the same rig as the integration suite and records what the REAL function
-// streams for three scenarios into apps/web/e2e/fixtures/*.sse, which the web e2e tests (Task 8.2) replay.
+// TEST ONLY: `pnpm record:sse`. Starts the same rig as the integration suite and records what the REAL function
+// streams for three scenarios into apps/web/e2e/fixtures/*.sse, which the web e2e tests replay.
 //
 // The files are the raw `data: <json>\n\n` frames exactly as the function wrote them (heartbeat comments left out: the fake
 // model answers in milliseconds, so none is sent, and a replay needs none). Nothing in a frame is time dependent; to prove it

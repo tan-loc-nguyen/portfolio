@@ -1,4 +1,4 @@
-# False premises (D15/D16 case 1a, D19 traps). All critical: they must pass 3/3.
+# False premises (traps). All critical: they must pass 3/3.
 - id: trap-google
   category: trap
   question: Did Alex work at Google?

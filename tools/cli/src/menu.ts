@@ -1,4 +1,4 @@
-// The menu after the wizard (spec 7.2): each entry runs its step or action with prompts, never with a yes in advance.
+// The menu after the wizard: each entry runs its step or action with prompts, never with a yes in advance.
 import { providerKeyName } from '@portfolio/env-tools/sync';
 import { CancelledError, type Action, type Context, type Flags, type Step } from './step';
 import { replaceable } from './steps/secrets';

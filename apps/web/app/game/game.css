@@ -1,6 +1,6 @@
 /*
- * Game mode (Task 9.4; D5, D10, D24, D31). Loaded with the lazy game chunk. Colours only through the tokens, motion only through
- * the --flash token (D10). `html[data-game='on']` exists exactly while the game runs.
+ * Game mode. Loaded with the lazy game chunk. Colours only through the tokens, motion only through
+ * the --flash token. `html[data-game='on']` exists exactly while the game runs.
  */
 
 /* The camera scrolls with window.scrollTo: no smooth-scroll lag on top of it (and none for a stray scroll while playing). Unlayered: beats the base layer. */
@@ -18,7 +18,7 @@ html[data-game='on'] {
   pointer-events: none;
 }
 
-/* D5: scanlines and a soft glow, ONLY in game mode, and not for anyone who asked for less (reduced motion, more contrast, forced colours). */
+/* Scanlines and a soft glow, ONLY in game mode, and not for anyone who asked for less (reduced motion, more contrast, forced colours). */
 @media (not (prefers-reduced-motion: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
   html[data-game='on']::after {
     content: '';
@@ -29,7 +29,7 @@ html[data-game='on'] {
     background: repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--fg-strong) 6%, transparent) 2px 3px);
   }
 
-  /* --glow is transparent in the light theme (D5: the glow is a dark-theme thing). */
+  /* --glow is transparent in the light theme (the glow is a dark-theme thing). */
   html[data-game='on'] main {
     text-shadow: 0 0 0.08em var(--glow);
   }
@@ -161,7 +161,7 @@ html[data-game='on'] {
   }
 }
 
-/* The end card (D31): centred over the page (and over the part the chat panel leaves free). */
+/* The end card: centred over the page (and over the part the chat panel leaves free). */
 .game-card {
   position: fixed;
   top: 50%;

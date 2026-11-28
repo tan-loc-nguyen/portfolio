@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DESKTOP_QUERY, modeFor } from './mode';
 
-describe('chat mode (D4/D8)', () => {
+describe('chat mode', () => {
   it('desktop (>= 1024px) is the non-modal aside, below that the modal full-screen sheet', () => {
     expect(modeFor(true)).toBe('aside');
     expect(modeFor(false)).toBe('sheet');

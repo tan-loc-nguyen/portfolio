@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-// `pnpm -F @portfolio/web game:report` (round B): the dev gap report. Run here against the page this suite already serves (the built
+// `pnpm -F @portfolio/web game:report`: the dev gap report. Run here against the page this suite already serves (the built
 // fixtures page, `--url`: no second build); the pure logic is unit tested in app/game/gapReport.test.ts.
 const run = promisify(execFile);
 

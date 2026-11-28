@@ -3,7 +3,7 @@ import { advance, IDLE_INPUT, SLIME, STEP_MS, type Body, type Input, type Rect }
 import { LAYOUTS } from './layoutFixtures';
 import { buildWorld, type World } from './world';
 
-// D33 with realistic geometry: the layout fixtures are the REAL page (every visible element at its ink bounds), run through the REAL
+// Platforms with realistic geometry: the layout fixtures are the REAL page (every visible element at its ink bounds), run through the REAL
 // physics. These are the owner's two examples.
 
 const noInput: Input = IDLE_INPUT;

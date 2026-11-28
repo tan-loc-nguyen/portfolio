@@ -1,4 +1,4 @@
-// The real DOM behind GameHost (Task 9.4): the measuring query layer, the canvas, listeners, observers. Tested end to end by
+// The real DOM behind GameHost: the measuring query layer, the canvas, listeners, observers. Tested end to end by
 // e2e/game.spec.ts (the controller itself is unit tested with a fake host).
 import { openStore } from '../chat/openStore';
 import { DESKTOP_QUERY } from '../chat/mode';

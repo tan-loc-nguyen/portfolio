@@ -102,7 +102,7 @@ export function isLocalUrl(url: string | undefined): boolean {
 const PLACEHOLDER_EMAIL = /@(?:[a-z0-9-]+\.)*example\.(?:com|net|org)$/i;
 
 /**
- * D29: fixture (fictional) content must never be imported into a real database. Refuses a directory under
+ * Fixture (fictional) content must never be imported into a real database. Refuses a directory under
  * `data/example`, or any corpus whose profile email is on an example domain, unless the target is local.
  */
 export function assertImportAllowed(dir: string, docs: readonly CorpusDoc[], supabaseUrl: string | undefined): void {
@@ -121,7 +121,7 @@ export function assertImportAllowed(dir: string, docs: readonly CorpusDoc[], sup
   if (reasons.length > 0 && !isLocalUrl(supabaseUrl)) {
     throw new Error(
       `Refusing to import fixture content into a non-local database: ${reasons.join('; ')}. ` +
-        'Fixtures are fictional and must never reach production (D29). Use --target local, ' +
+        'Fixtures are fictional and must never reach production. Use --target local, ' +
         'or import your real corpus directory instead.',
     );
   }

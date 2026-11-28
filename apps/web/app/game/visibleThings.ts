@@ -1,4 +1,4 @@
-// "What is a platform?" (D33): the SINGLE source of truth for the slime game and for the fixture generator (scripts/game-measure.ts).
+// "What is a platform?": the SINGLE source of truth for the slime game and for the fixture generator (scripts/game-measure.ts).
 //
 // THE RULE. Every human-visible element that exists before the game starts is a platform: elements that own visible text (headings,
 // dates, role lines, paragraphs, list items, chips), links, buttons, inputs, images, and anything marked `data-platform` (the dashed
@@ -137,7 +137,7 @@ export type PaintFacts = {
 
 /**
  * True when the element draws a box of its own: a background, a visible border, or an absolutely positioned ::before/::after that
- * paints a fill (the pixel buttons and fields of D7 draw their fill and border that way, on a transparent, borderless element). Such
+ * paints a fill (the pixel buttons and fields draw their fill and border that way, on a transparent, borderless element). Such
  * an element is a platform at its border box; plain text is a platform at its ink.
  */
 export function paintsOwnBox(f: PaintFacts): boolean {

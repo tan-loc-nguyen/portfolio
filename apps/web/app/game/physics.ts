@@ -1,4 +1,4 @@
-// Game physics (D24, D31): pure, deterministic, no DOM, no imports.
+// Game physics: pure, deterministic, no DOM, no imports.
 // Page coordinates in CSS px, y down; Body x/y is the top-left of the SLIME box; velocity px/s, timers ms.
 
 export type Rect = { x: number; y: number; w: number; h: number };
