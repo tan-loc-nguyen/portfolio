@@ -1,6 +1,7 @@
 // The menu after the wizard: each entry runs its step or action with prompts, never with a yes in advance.
 import { providerKeyName } from '@portfolio/env-tools/sync';
 import { CancelledError, type Action, type Context, type Flags, type Step } from './step';
+import { openQuestionCount } from './steps/review';
 import { replaceable } from './steps/secrets';
 import { PUSH_REMINDER } from './untested';
 import { runStep } from './wizard';
@@ -65,9 +66,12 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
   }
 
   ctx.log(PUSH_REMINDER);
+  // asked once, and again after a review: it takes a call to the live project
+  let waiting = await openQuestionCount(ctx);
   for (;;) {
     const choice = await ctx.ui.select('Anything else? Nothing here is required.', [
       { value: 'corpus', label: 'Corpus: preview, release, roll back' },
+      { value: 'review', label: waiting ? `Review questions (${waiting} new)` : 'Review questions' },
       { value: 'status', label: 'Status' },
       { value: 'deploy', label: 'Deploy now' },
       { value: 'check', label: 'Check before push' },
@@ -79,6 +83,10 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
     if (choice === 'corpus') await corpus();
     else if (choice === 'settings') await settings();
     else if (choice === 'deploy') await step('deploy');
+    else if (choice === 'review') {
+      await action('review');
+      waiting = await openQuestionCount(ctx);
+    }
     else if (choice === 'step') {
       const id = await pick('Which step?', steps.map((s) => ({ value: s.id, label: s.title })));
       if (id !== 'back') await step(id);

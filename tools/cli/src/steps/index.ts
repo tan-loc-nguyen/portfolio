@@ -7,6 +7,7 @@ import { evalKeyAction } from './evalKey';
 import { githubStep } from './github';
 import { loginStep } from './login';
 import { previewAction } from './preview';
+import { reviewAction } from './review';
 import { providerStep } from './provider';
 import { releaseStep, rollbackAction } from './release';
 import { secretsStep } from './secrets';
@@ -19,4 +20,4 @@ import { vercelStep } from './vercel';
 export const STEPS: Step[] = [toolsStep, accountsStep, loginStep, githubStep, supabaseStep, vercelStep, providerStep, secretsStep, dataStep, releaseStep, deployStep];
 
 /** What the menu does besides the steps, each with a command of its own. */
-export const ACTIONS: Action[] = [previewAction, rollbackAction, statusAction, checkAction, domainAction, evalKeyAction];
+export const ACTIONS: Action[] = [previewAction, rollbackAction, reviewAction, statusAction, checkAction, domainAction, evalKeyAction];

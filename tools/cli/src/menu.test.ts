@@ -23,11 +23,28 @@ function menu(answers: Array<boolean | string>, failing: Record<string, Error> =
 }
 
 describe('the menu', () => {
-  it('offers corpus, status, deploy, check before push, settings and the setup steps', async () => {
+  it('offers corpus, the review of questions, status, deploy, check before push, settings and the setup steps', async () => {
     const result = menu(['exit']);
     await result.run();
-    expect(result.asked[0]?.values).toEqual(['corpus', 'status', 'deploy', 'check', 'settings', 'step', 'exit']);
+    expect(result.asked[0]?.values).toEqual(['corpus', 'review', 'status', 'deploy', 'check', 'settings', 'step', 'exit']);
     expect(result.output()).toMatch(/plain git push shows no warning/);
+  });
+
+  it.each([
+    [2, 'Review questions (2 new)'],
+    [0, 'Review questions'],
+  ])('with %i saved, the entry reads "%s"', async (saved, label) => {
+    const { onPlatforms } = await import('./testLive');
+    const result = await onPlatforms({ answers: ['exit'] });
+    result.db.countOpenQuestions = async () => saved;
+    await runMenu([], [], result.ctx);
+    expect(result.asked[0]?.labels?.[1]).toBe(label);
+  });
+
+  it('shows the entry without a number when the count cannot be read, and the menu still works', async () => {
+    const result = menu(['exit']);
+    await result.run();
+    expect(result.asked[0]?.labels?.[1]).toBe('Review questions');
   });
 
   it('says nothing is required and starts on Exit, so it is not read as another setup question', async () => {
@@ -49,6 +66,7 @@ describe('the menu', () => {
     [['corpus', 'preview', 'chat'], 'preview', { chat: true }],
     [['corpus', 'release'], 'release', {}],
     [['corpus', 'rollback'], 'rollback', {}],
+    [['review'], 'review', {}],
     [['status'], 'status', {}],
     [['deploy'], 'deploy', {}],
     [['check'], 'check', {}],

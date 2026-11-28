@@ -43,7 +43,7 @@ describe('the wizard steps', () => {
   });
 
   it('gives every other menu action a command of its own', () => {
-    expect(ACTIONS.map((a) => a.id)).toEqual(['preview', 'rollback', 'status', 'check', 'domain', 'eval-key']);
+    expect(ACTIONS.map((a) => a.id)).toEqual(['preview', 'rollback', 'review', 'status', 'check', 'domain', 'eval-key']);
   });
 });
 

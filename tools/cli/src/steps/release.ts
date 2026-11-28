@@ -26,7 +26,7 @@ type Estimate = ReturnType<EvalsEntry['estimateGate']>;
 const NO_TABLES = /could not find the (table|function)|(relation|column) .* does not exist/i;
 /** The same, as codes: PostgREST's "not in the schema cache" and Postgres's "undefined table". */
 const NO_TABLES_CODES = ['PGRST205', '42P01'];
-const noTables = (error: unknown) => NO_TABLES_CODES.includes(String((error as { code?: unknown } | null)?.code)) || NO_TABLES.test(messageOf(error));
+export const noTables = (error: unknown) => NO_TABLES_CODES.includes(String((error as { code?: unknown } | null)?.code)) || NO_TABLES.test(messageOf(error));
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const usd = (value: number) => `$${value.toFixed(2)}`;
