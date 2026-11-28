@@ -1,15 +1,18 @@
 import { recheckActive } from '@portfolio/corpus-tools/fingerprint';
 import type { RecheckCommand } from '@portfolio/corpus-tools/fingerprint';
+import { PROVIDER_KEY_NAMES } from '@portfolio/corpus-tools/eval-keys';
+import type { ReviewAssistant } from '@portfolio/corpus-tools/review';
 import { releaseDraft } from '@portfolio/corpus-tools/release';
 import type { EvalChoice, EvalSelection, ReleaseCommand } from '@portfolio/corpus-tools/release';
-import { worstCaseUsd } from '@portfolio/shared';
+import { ownerName, worstCaseUsd } from '@portfolio/shared';
 import type { CorpusDoc, Prices } from '@portfolio/shared';
 import { CHAT_CONFIG, MODEL_CONFIG } from '@portfolio/shared/chat';
 import { loadCases } from './cases';
-import { formatReport, resolveEvalKeys } from './cli';
-import { evalClients } from './clients';
+import { formatReport, resolveEvalKey, resolveEvalKeys } from './cli';
+import { evalClients, judgeFor } from './clients';
 import type { EvalClients } from './clients';
 import { worstJudgeUsd } from './judge';
+import { draftAddition, groupQuestions, worstReviewUsd } from './review';
 import { GATE_REPEATS, REQUEST_MARGIN_TOKENS, casesForCategories, configuredPrices, estimateCorpusTokens, runEvals } from './runner';
 import type { EvalReport } from './runner';
 import { caseDirsFor } from './sources';
@@ -53,6 +56,25 @@ function gateRunner(o: { clients: EvalClients; cases: ReturnType<typeof loadCase
       casesTotal: o.casesTotal ?? o.cases.length,
       maxCostUsd: o.maxCostUsd,
     });
+  };
+}
+
+/** Grouping and drafting for the review of saved questions: the judge's model, with the judge provider's key. */
+export function reviewAssistant({ env }: { env: NodeJS.ProcessEnv }): ReviewAssistant {
+  const { provider, model, prices } = MODEL_CONFIG.judge;
+  const found = resolveEvalKey(provider, env);
+  if (found === null) {
+    const names = PROVIDER_KEY_NAMES[provider];
+    throw new Error(`missing environment variable: ${names.eval} (or ${names.chat}), the key for ${provider}`);
+  }
+  const client = judgeFor(found.key);
+  const judge = { model, prices };
+  return {
+    model,
+    groupCostUsd: (docs, questions) => worstReviewUsd(prices, 'group', docs, JSON.stringify(questions)),
+    draftCostUsd: (docs) => worstReviewUsd(prices, 'draft', docs, 'x'.repeat(4000)),
+    group: (docs, questions) => groupQuestions(client, judge, { name: ownerName(docs), docs, questions }),
+    draft: (docs, input) => draftAddition(client, judge, { name: ownerName(docs), docs, ...input }),
   };
 }
 

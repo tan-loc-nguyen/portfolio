@@ -36,6 +36,9 @@ function judgeClient(provider: Provider, apiKey: string, fetchFn?: typeof global
   }
 }
 
+/** The judge's model alone, for work that needs no chat client. */
+export const judgeFor = (apiKey: string, config: ModelConfig = MODEL_CONFIG): JudgeClient => judgeClient(config.judge.provider, apiKey);
+
 /** The only real eval clients. A role's key is only ever given to that role's provider. `fetchFn` is for tests. */
 export function evalClients(keys: { chat: string; judge: string }, config: ModelConfig = MODEL_CONFIG, fetchFn?: typeof globalThis.fetch): EvalClients {
   return { chat: chatClient(config.chat.provider, keys.chat, fetchFn), judge: judgeClient(config.judge.provider, keys.judge, fetchFn) };

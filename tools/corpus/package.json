@@ -13,6 +13,7 @@
     "./fake-db": "./src/fake-db.ts",
     "./fingerprint": "./src/fingerprint.ts",
     "./release": "./src/release.ts",
+    "./review": "./src/review.ts",
     "./target": "./src/target.ts",
     "./warnings": "./src/warnings.ts"
   },
