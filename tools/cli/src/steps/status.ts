@@ -16,7 +16,7 @@ const ENVIRONMENT = 'production';
 /** Runs one part; a part that cannot be read says so and the rest still show. */
 async function part(ctx: Context, title: string, known: string[], read: () => Promise<void>): Promise<void> {
   try {
-    await read();
+    await ctx.task(`Reading: ${title.replace(/:$/, '')}`, read, { quiet: true });
   } catch (error) {
     ctx.log(`${title}\n  could not be read: ${forForker(redact(error instanceof Error ? error.message : String(error), known))}`);
   }

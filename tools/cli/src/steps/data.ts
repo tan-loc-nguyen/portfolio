@@ -43,7 +43,8 @@ function report(ctx: Context): number {
   const { errors, warnings } = check(ctx.root);
   for (const warning of warnings) ctx.log(`warning: ${forForker(warning)}`);
   for (const error of errors) ctx.log(`  - ${forForker(error)}`);
-  ctx.log(errors.length === 0 ? 'content:check passed.' : `content:check found ${errors.length} problem${errors.length === 1 ? '' : 's'}.`);
+  if (errors.length === 0) ctx.log('content:check passed.', 'success');
+  else ctx.log(`content:check found ${errors.length} problem${errors.length === 1 ? '' : 's'}.`, 'error');
   return errors.length;
 }
 

@@ -18,7 +18,7 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
       await run();
     } catch (error) {
       if (error instanceof CancelledError) throw error;
-      ctx.log(error instanceof Error ? error.message : String(error));
+      ctx.log(error instanceof Error ? error.message : String(error), 'error');
     }
   };
   const step = (id: string, flags: Flags = {}) =>
@@ -26,7 +26,7 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
       const found = steps.find((s) => s.id === id);
       if (!found) return;
       await runStep(found, ctx, flags);
-      ctx.log(`${found.title}: done.`);
+      ctx.log(`${found.title}: done.`, 'success');
     });
   const action = (id: string, flags: Flags = {}) => attempt(async () => actions.find((a) => a.id === id)?.run(ctx, flags));
 
@@ -66,7 +66,7 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
 
   ctx.log(PUSH_REMINDER);
   for (;;) {
-    const choice = await ctx.ui.select('What now?', [
+    const choice = await ctx.ui.select('Anything else? Nothing here is required.', [
       { value: 'corpus', label: 'Corpus: preview, release, roll back' },
       { value: 'status', label: 'Status' },
       { value: 'deploy', label: 'Deploy now' },
@@ -74,7 +74,7 @@ export async function runMenu(steps: Step[], actions: Action[], ctx: Context): P
       { value: 'settings', label: 'Settings' },
       { value: 'step', label: 'Run a setup step again' },
       { value: 'exit', label: 'Exit' },
-    ]);
+    ], 'exit');
     if (choice === 'exit') return;
     if (choice === 'corpus') await corpus();
     else if (choice === 'settings') await settings();

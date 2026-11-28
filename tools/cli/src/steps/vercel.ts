@@ -172,7 +172,7 @@ async function create(ctx: Context, flags: Flags, repo: string): Promise<void> {
   markCreating(ctx.root, 'vercel', { orgId: scope.orgId ?? '', name });
   let project: VercelProject;
   try {
-    project = await ctx.vercel.createProject(name, scope.orgId);
+    project = await ctx.task(`Creating the Vercel project ${name}`, () => ctx.vercel.createProject(name, scope.orgId));
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // the reply can be lost after the project was made: look before calling it failed

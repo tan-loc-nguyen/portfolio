@@ -28,14 +28,14 @@ async function failureHint(ctx: Context, repo: string, id: number): Promise<stri
 
 /** Starts the workflow and waits. Resolves to the run's page, and only when the deploy job really ran and succeeded. */
 export async function runDeploy(ctx: Context, repo: string): Promise<string> {
-  const id = await ctx.github.runWorkflow(repo, WORKFLOW);
+  const id = await ctx.task('Starting the Deploy workflow', () => ctx.github.runWorkflow(repo, WORKFLOW), { quiet: true });
   const url = runUrl(repo, id);
   ctx.log(`Deploy run: ${url}`);
   ctx.log('Watching it, which takes a few minutes. Ctrl+C stops the watching, not the run.');
   const unknown = (error: unknown) => {
     throw new IncompleteError(`${error instanceof Error ? error.message : String(error)}\nWhether it deployed is not known: look at ${url}`);
   };
-  if (!(await ctx.github.watchRun(repo, id).catch(unknown))) {
+  if (!(await ctx.task('Watching the Deploy run', () => ctx.github.watchRun(repo, id)).catch(unknown))) {
     throw new IncompleteError(`The Deploy run FAILED: ${url}${await failureHint(ctx, repo, id)}`);
   }
   const jobs = await ctx.github.runJobs(repo, id).catch(unknown);
@@ -112,6 +112,6 @@ export const deployStep: Step = {
     if (!(await confirmed(ctx, flags, 'Start the Deploy workflow now? It changes your production site.', false))) throw new IncompleteError('Nothing was deployed.');
     const run = await runDeploy(ctx, repo);
     await assertSiteBuilt(ctx, active, run);
-    ctx.log(`Live: ${siteUrl}`);
+    ctx.log(`Live: ${siteUrl}`, 'success');
   },
 };

@@ -7,6 +7,7 @@ import type { CliResult } from '@portfolio/platform-tools/run';
 import type { StepId } from '@portfolio/platform-tools/state';
 import type { Supabase } from '@portfolio/platform-tools/supabase';
 import type { Vercel } from '@portfolio/platform-tools/vercel';
+import type { Level, TaskOptions } from './output';
 import type { ProcessSpec, Running } from './processes';
 import type { Probe } from './steps/tools';
 
@@ -36,7 +37,8 @@ export type Action = {
 /** Each prompt throws CancelledError on Ctrl-C or Esc. */
 export type Prompts = {
   confirm(message: string, initial: boolean): Promise<boolean>;
-  select<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T>;
+  /** The cursor starts on `initial`, else on the first option. */
+  select<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>, initial?: T): Promise<T>;
   /** At least one. */
   multiselect<T extends string>(message: string, options: Array<{ value: T; label: string; hint?: string }>): Promise<T[]>;
   /** An empty answer is `fallback`. */
@@ -57,7 +59,9 @@ export type Context = {
   /** False for `portfolio <step>`: nothing may wait for an answer. */
   interactive: boolean;
   ui: Prompts;
-  log(line: string): void;
+  log(line: string, level?: Level): void;
+  /** A spinner while `run` waits. `run` must not ask anything or hand the terminal to another program. */
+  task<T>(message: string, run: () => Promise<T>, options?: TaskOptions): Promise<T>;
   handoff: Handoff;
   /** This process's environment: where a step without a terminal reads what it would ask for. */
   env: Readonly<Record<string, string | undefined>>;

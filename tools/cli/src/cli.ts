@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { portfolioCommand } from '@portfolio/platform-tools/commands';
 import { runMenu } from './menu';
+import type { Level } from './output';
 import { CancelledError, UsageError, type Action, type Context, type Flags, type Step } from './step';
 import { runStep, runWizard } from './wizard';
 
@@ -10,7 +11,7 @@ export type Deps = {
   actions: Action[];
   /** A person can answer prompts. */
   tty: boolean;
-  log(line: string): void;
+  log(line: string, level?: Level): void;
   error(line: string): void;
   context(interactive: boolean): Context;
 };
@@ -55,7 +56,7 @@ function parseCommand(args: string[], deps: Deps): { command: Command; flags: Fl
 async function wizardAndMenu(deps: Deps): Promise<void> {
   const ctx = deps.context(true);
   await runWizard(deps.steps, ctx);
-  ctx.log('\nSetup is complete.');
+  ctx.log('Setup is complete.\nNothing else is required. The menu that follows is optional.', 'done');
   await runMenu(deps.steps, deps.actions, ctx);
 }
 
@@ -74,7 +75,7 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
       const ctx = deps.context(false);
       if (isStep(command)) await runStep(command, ctx, flags);
       else await command.run(ctx, flags);
-      deps.log(`${command.title}: done.`);
+      deps.log(`${command.title}: done.`, 'success');
       return 0;
     }
     if (!deps.tty) {

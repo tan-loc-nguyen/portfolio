@@ -60,7 +60,7 @@ async function attach(ctx: Context, flags: Flags, project: VercelProject, domain
     ctx.log(`${domain} is already on the project ${project.name}: it is not added again.`);
     return;
   }
-  ctx.log(RELEASE_FIRST);
+  ctx.log(RELEASE_FIRST, 'warn');
   const question = `Add ${domain} to the Vercel project ${project.name}?`;
   if (flags['yes'] === true) ctx.log(question);
   if (!(await confirmed(ctx, flags, question, false))) throw new IncompleteError('Nothing was changed.');
@@ -82,7 +82,7 @@ async function waitForDns(ctx: Context, project: VercelProject, domain: string, 
     let failure = '';
     try {
       const result = await ctx.vercel.domainsVerify(project, domain);
-      if (result.ok) return void ctx.log(`${domain} is verified.`);
+      if (result.ok) return void ctx.log(`${domain} is verified.`, 'success');
       if (result.details !== shown) ctx.log((shown = result.details));
     } catch (error) {
       // the first look shows whether looking works at all; later ones may meet a passing network fault
@@ -95,7 +95,7 @@ async function waitForDns(ctx: Context, project: VercelProject, domain: string, 
       );
     }
     if (look === 0) ctx.log(`Add the records above at your domain registrar. Looking again every ${LOOK_MS / 1000} s for up to ${minutes} min. Ctrl+C stops; running this again carries on and adds nothing twice.`);
-    await ctx.sleep(LOOK_MS);
+    await ctx.task('Waiting for the DNS', () => ctx.sleep(LOOK_MS), { quiet: true });
   }
 }
 
@@ -139,7 +139,7 @@ async function switchSite(ctx: Context, flags: Flags, url: string, targets: Targ
   } catch (error) {
     throw new IncompleteError(`${messageOf(error)}\nThe address is already switched to ${url} in all three places; the site follows with the next good deploy: \`${portfolioCommand('deploy')}\`.`);
   }
-  ctx.log(`Live: ${url}`);
+  ctx.log(`Live: ${url}`, 'success');
 }
 
 async function run(ctx: Context, flags: Flags, known: string[]): Promise<void> {

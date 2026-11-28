@@ -75,7 +75,7 @@ export async function requireModelOnMain<T extends { stop: string | null }>(ctx:
 
 /** That, then what is untested. */
 export async function checkBeforeDeploy(ctx: Context, nothing: string): Promise<Untested> {
-  const found = await requireModelOnMain(ctx, () => untested(ctx), nothing);
+  const found = await requireModelOnMain(ctx, () => ctx.task('Checking what is untested', () => untested(ctx), { quiet: true }), nothing);
   printWarnings(ctx, found.reasons);
   return found;
 }

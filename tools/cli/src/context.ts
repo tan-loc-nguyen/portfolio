@@ -8,6 +8,7 @@ import { listeners } from '@portfolio/platform-tools/local-stack';
 import { runProcess, workspaceRoot } from '@portfolio/platform-tools/run';
 import { createSupabase } from '@portfolio/platform-tools/supabase';
 import { createVercel } from '@portfolio/platform-tools/vercel';
+import { terminalOutput as output } from './output';
 import { catchSignals, portInUse, startProcess } from './processes';
 import type { Context } from './step';
 import { probeVersion } from './steps/tools';
@@ -20,7 +21,8 @@ export function createContext(interactive: boolean): Context {
     os: process.platform,
     interactive,
     ui: clackPrompts,
-    log: (line) => console.log(line),
+    log: (line, level) => output.log(line, level),
+    task: (message, run, options) => output.task(message, run, options),
     handoff: {},
     env: process.env,
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
@@ -37,7 +39,7 @@ export function createContext(interactive: boolean): Context {
       const [file = '', ...args] = command.split(' ');
       // without a terminal the installer gets a closed stdin, so a question from it cannot hang the run
       const result = await runProcess(file, args, { interactive });
-      for (const output of [result.stdout, result.stderr]) if (output.trim() !== '') console.log(output.trim());
+      for (const printed of [result.stdout, result.stderr]) if (printed.trim() !== '') output.log(printed.trim());
       return result.code;
     },
     node: (args) => runProcess(process.execPath, args, { cwd: root }, 'node'),
@@ -48,6 +50,6 @@ export function createContext(interactive: boolean): Context {
     onSignal: catchSignals,
     raise: (signal) => void process.kill(process.pid, signal),
     loadEvals: async () => (await import('@portfolio/corpus-tools/cli')).loadEvalsEntry(),
-    triggerHook: (url) => triggerDeployHook(url, { warn: (line) => console.log(forForker(line)) }),
+    triggerHook: (url) => triggerDeployHook(url, { warn: (line) => output.log(forForker(line), 'warn') }),
   };
 }

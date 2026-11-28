@@ -215,18 +215,19 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   const { ref, name: supabaseName } = target.supabase;
 
   // only reads until the summary is confirmed; Vercel first, as its CLI is the one that can be missing
-  const project = await ctx.vercel.findProject(target.vercel.projectId, target.vercel.orgId);
+  const reading = <T>(read: () => Promise<T>) => ctx.task('Reading what your projects already have', read, { quiet: true });
+  const project = await reading(() => ctx.vercel.findProject(target.vercel.projectId, target.vercel.orgId));
   if (!project) throw new IncompleteError(`This login cannot see the Vercel project ${target.vercel.name}: run \`${portfolioCommand('vercel')}\`. Nothing was changed.`);
-  const onVercel = await ctx.vercel.envNames(project);
-  const found = await ctx.github.findRepo(repo);
+  const onVercel = await reading(() => ctx.vercel.envNames(project));
+  const found = await reading(() => ctx.github.findRepo(repo));
   if (found) assertRepoName(found, repo);
   if (!found?.canAdminister) {
     throw new IncompleteError(`Your GitHub login has no admin rights on ${repo}, or cannot see it. Setting its production environment and secrets needs them. Nothing was changed.`);
   }
   const isPrivate = sameText(found.visibility, 'private');
   if (isPrivate) ctx.log(`${repo} is private. ${PRIVATE_REPO}`);
-  const onFunction = await ctx.supabase.listFunctionSecretNames(ref);
-  const keys = await ctx.supabase.apiKeys(ref);
+  const onFunction = await reading(() => ctx.supabase.listFunctionSecretNames(ref));
+  const keys = await reading(() => ctx.supabase.apiKeys(ref));
   known.push(keys.serviceRoleKey);
   // the one write before the summary: it holds nothing yet
   const onGithub = await openEnvironment(ctx, flags, repo, isPrivate);

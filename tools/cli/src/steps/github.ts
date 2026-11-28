@@ -277,7 +277,7 @@ async function createOwn(ctx: Context, flags: Flags, me: string): Promise<void> 
     );
   }
   record(ctx, created);
-  ctx.log(`Your repo: ${created.url}`);
+  ctx.log(`Your repo: ${created.url}`, 'success');
 }
 
 export const githubStep: Step = {

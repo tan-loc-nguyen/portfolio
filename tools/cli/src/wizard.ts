@@ -24,14 +24,14 @@ export async function runStep(step: Step, ctx: Context, flags: Flags): Promise<v
 export async function runWizard(steps: Step[], ctx: Context): Promise<void> {
   for (const [index, step] of steps.entries()) {
     const label = `Step ${index + 1} of ${steps.length}: ${step.title}`;
-    const status = await step.detect(ctx);
+    const status = await ctx.task(`Checking: ${step.title}`, () => step.detect(ctx), { quiet: true });
     if (status === 'done') {
       record(ctx, step.id);
-      ctx.log(`${label} (already done)`);
+      ctx.log(`${label} (already done)`, 'success');
       continue;
     }
     forget(ctx, step.id);
-    ctx.log(`\n${label}${status === 'partial' ? ' (partly done)' : ''}`);
+    ctx.log(`\n${label}${status === 'partial' ? ' (partly done)' : ''}`, 'step');
     await runStep(step, ctx, {});
   }
 }

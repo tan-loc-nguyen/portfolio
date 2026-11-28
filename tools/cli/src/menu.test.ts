@@ -30,6 +30,20 @@ describe('the menu', () => {
     expect(result.output()).toMatch(/plain git push shows no warning/);
   });
 
+  it('says nothing is required and starts on Exit, so it is not read as another setup question', async () => {
+    const result = menu(['exit']);
+    await result.run();
+    expect(result.asked[0]?.message).toMatch(/Anything else\? Nothing here is required/);
+    expect(result.asked[0]?.picked).toBe('exit');
+  });
+
+  it('shows a failure as an error and a finished step as a success', async () => {
+    const result = menu(['deploy', 'step', 'tools', 'exit'], { deploy: new IncompleteError('not deployed') });
+    await result.run();
+    expect(result.levels).toContainEqual(['error', 'not deployed']);
+    expect(result.levels.some(([level, line]) => level === 'success' && /: done\.$/.test(line))).toBe(true);
+  });
+
   it.each([
     [['corpus', 'preview', 'page'], 'preview', {}],
     [['corpus', 'preview', 'chat'], 'preview', { chat: true }],

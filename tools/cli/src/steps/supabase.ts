@@ -68,7 +68,7 @@ async function waitUntilReady(ctx: Context, saved: SupabaseProject, justCreated:
   if (!justCreated && saved.status === HEALTHY) return;
   const label = `Supabase project ${saved.name} (${saved.ref})`;
   for (let poll = 0; poll <= POLLS; poll++) {
-    if (poll > 0) await ctx.sleep(POLL_MS);
+    if (poll > 0) await ctx.task('Waiting for the project to be ready', () => ctx.sleep(POLL_MS), { quiet: true });
     if (poll === 1) ctx.log(`Waiting for ${label} to be ready (up to 5 minutes)...`);
     // a failed look says nothing about the project, so it is tried again
     const project = (await ctx.supabase.listProjects().catch(() => [])).find((p) => p.ref === saved.ref);
@@ -181,7 +181,7 @@ async function create(ctx: Context, flags: Flags): Promise<void> {
   markCreating(ctx.root, 'supabase', { orgId: org.id, name });
   let project: SupabaseProject;
   try {
-    const made = await ctx.supabase.createProject({ orgId: org.id, name, region, dbPassword: password.value });
+    const made = await ctx.task(`Creating the Supabase project ${name}`, () => ctx.supabase.createProject({ orgId: org.id, name, region, dbPassword: password.value }));
     project = { ...made, name: made.name || name, orgId: made.orgId || org.id };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);

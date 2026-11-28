@@ -36,7 +36,7 @@ export function tempRoot(prefix = 'portfolio-'): string {
 
 /** Answers the prompts in order; a prompt that was not expected fails the test. */
 export function fakePrompts(answers: Array<boolean | string | string[]> = []) {
-  const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; values?: string[]; labels?: string[] }> = [];
+  const asked: Array<{ kind: keyof Prompts; message: string; initial?: boolean; picked?: string; values?: string[]; labels?: string[] }> = [];
   const next = (kind: keyof Prompts, message: string) => {
     if (answers.length === 0) throw new Error(`unexpected ${kind} prompt: ${message}`);
     return answers.shift();
@@ -46,8 +46,8 @@ export function fakePrompts(answers: Array<boolean | string | string[]> = []) {
       asked.push({ kind: 'confirm', message, initial });
       return next('confirm', message) as boolean;
     },
-    async select<T extends string>(message: string, options: Array<{ value: T; label: string }>) {
-      asked.push({ kind: 'select', message, values: options.map((o) => o.value), labels: options.map((o) => o.label) });
+    async select<T extends string>(message: string, options: Array<{ value: T; label: string }>, initial?: T) {
+      asked.push({ kind: 'select', ...(initial !== undefined && { picked: initial }), message, values: options.map((o) => o.value), labels: options.map((o) => o.label) });
       return next('select', message) as T;
     },
     async multiselect<T extends string>(message: string, options: Array<{ value: T; label: string }>) {
@@ -108,7 +108,7 @@ export function fakeGit(remotes: Record<string, string> = {}, replies: Record<st
   return { git, remotes, calls, changes };
 }
 
-export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'supabaseApi' | 'vercel' | 'log' | 'ui'>> & { answers?: Array<boolean | string | string[]>; script?: FakeCall[]; run?: Runner; fetch?: typeof fetch };
+export type FakeOptions = Partial<Omit<Context, 'github' | 'supabase' | 'supabaseApi' | 'vercel' | 'log' | 'task' | 'ui'>> & { answers?: Array<boolean | string | string[]>; script?: FakeCall[]; run?: Runner; fetch?: typeof fetch };
 
 const unexpected = (what: string) => () => {
   throw new Error(`unexpected ${what}`);
@@ -124,6 +124,10 @@ export function fakeContext(options: FakeOptions = {}) {
     });
   const prompts = fakePrompts(answers);
   const lines: string[] = [];
+  /** The level given with each line that has one. */
+  const levels: Array<[string, string]> = [];
+  /** What a spinner would have said. */
+  const tasks: string[] = [];
   const runner = fakeRunner(script ?? []);
   const run = given ?? runner;
   const git = fakeGit();
@@ -156,7 +160,14 @@ export function fakeContext(options: FakeOptions = {}) {
     triggerHook: async () => unexpected('deploy hook')(),
     ...overrides,
     ui: prompts.ui,
-    log: (line) => void lines.push(line),
+    log: (line, level) => {
+      lines.push(line);
+      if (level) levels.push([level, line]);
+    },
+    task: (message, run) => {
+      tasks.push(message);
+      return run();
+    },
     github: createGithub(run, {
       originUrl: async () => {
         const result = await ctx.git(['remote', 'get-url', 'origin']);
@@ -167,5 +178,5 @@ export function fakeContext(options: FakeOptions = {}) {
     supabaseApi: (accessToken) => createSupabase({ run, fetch, accessToken }),
     vercel: createVercel({ run }),
   };
-  return { ctx, lines, output: () => lines.join('\n'), asked: prompts.asked, runner };
+  return { ctx, lines, levels, tasks, output: () => lines.join('\n'), asked: prompts.asked, runner };
 }
