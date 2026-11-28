@@ -19,7 +19,6 @@ export default defineConfig(
       '.superpowers/**',
       '.playwright-mcp/**',
       'local/**',
-      'corpus.local/**',
       '**/.react-router/**',
       '**/generated/**',
       '**/playwright-report/**',

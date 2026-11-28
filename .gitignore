@@ -22,7 +22,6 @@ playwright-report/
 test-results/
 
 # owner's private corpus markdown
-corpus.local/
 corpus.backup/
 
 # misc

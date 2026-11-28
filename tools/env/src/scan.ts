@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'build', 'build-showcase', 'dist', 'local', '.superpowers', '.playwright-mcp', 'test-results',
-  'playwright-report', '.react-router', 'corpus.local', 'e2e', '.temp', '.branches',
+  'playwright-report', '.react-router', 'e2e', '.temp', '.branches',
 ]);
 const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TESTS = /\.(test|spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
