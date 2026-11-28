@@ -74,6 +74,7 @@ describe('deploy now', () => {
     expect(error?.message).toMatch(/content\/assistant\/model\.yaml on GitHub's main names another provider.*git push origin HEAD:main/s);
     // a push is never named without the check of where it goes
     expect(error?.message).toContain(originCheck(REPO));
+    expect(error?.message.indexOf(originCheck(REPO))).toBeLessThan(error?.message.indexOf('git push origin HEAD:main') ?? -1);
     // the log is searched, never shown
     expect(`${result.output()}${error?.message}`).not.toContain('SENTINEL');
     expect(result.output()).not.toContain('Live:');

@@ -254,6 +254,20 @@ describe('runProcess with timeoutMs', () => {
     expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
   }, 30_000);
 
+  // the launcher is gone, the call has ended, and what it started ignores every signal but the forced one
+  it.skipIf(process.platform === 'win32')('a stop signal in the grace period still forces out a grandchild whose launcher has already exited', async () => {
+    const file = pidFile();
+    const stubborn = `process.on('SIGTERM', () => {}); process.on('SIGINT', () => {}); ${HANG}`;
+    const launcher = `const child = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(stubborn)}], { stdio: 'ignore' }); ${writePid(file, 'child.pid')} ${HANG}`;
+    const { child, ended } = driver(`await runProcess(process.execPath, ['-e', ${JSON.stringify(launcher)}], { timeoutMs: 1500 }).catch(() => console.log('timed out'));`);
+    await new Promise<void>((seen) => child.stdout.on('data', (chunk: Buffer) => chunk.toString().includes('timed out') && seen()));
+    // long enough for the launcher to die of its SIGTERM and the call to close, well inside the 2 s of grace
+    await new Promise((done) => setTimeout(done, 600));
+    child.kill('SIGINT');
+    expect(await ended).toMatchObject({ code: null, signal: 'SIGINT' });
+    expect(await killed(Number(readFileSync(file, 'utf8')))).toBe(true);
+  }, 30_000);
+
   it('leaves a child that finishes in time alone', async () => {
     expect(await node('console.log(1)', { timeoutMs: 10_000 })).toMatchObject({ stdout: '1\n', code: 0 });
   });
@@ -290,7 +304,7 @@ describe.skipIf(process.platform === 'win32')('a signal while a timed call runs'
     const count = () => (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const).map((s) => process.listenerCount(s));
     const before = count();
     const during = before.map((n) => n + 1);
-    const after = () => vi.waitFor(() => expect(count()).toEqual(before));
+    const after = (timeout = 1000) => vi.waitFor(() => expect(count()).toEqual(before), { timeout });
 
     const finishing = node('setTimeout(() => {}, 100)', { timeoutMs: 10_000 });
     expect(count()).toEqual(during);
@@ -298,7 +312,9 @@ describe.skipIf(process.platform === 'win32')('a signal while a timed call runs'
     await after();
 
     await expect(node('setTimeout(() => {}, 20_000)', { timeoutMs: 200 })).rejects.toThrow(CliTimeoutError);
-    await after();
+    // after a timeout it listens on until the forced kill, 2 s later
+    expect(count()).toEqual(during);
+    await after(5000);
 
     await expect(runProcess('/nonexistent/tool', [], { timeoutMs: 1000 })).rejects.toThrow(CliError);
     await after();

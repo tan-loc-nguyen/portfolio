@@ -1,14 +1,30 @@
 // What the Supabase and Vercel steps share: the --project/--create flags and the record of a started creation.
 import { readState, writeState, type PendingProject, type State } from '@portfolio/platform-tools/state';
-import { UsageError, type Flags } from '../step';
+import { redact } from '@portfolio/platform-tools/run';
+import { UsageError, type Context, type Flags, type Prompts } from '../step';
 
-// the prefixes of the keys and tokens this setup handles, with enough after them to be one
-const TOKEN_LIKE = /^(sk-|sbp_|sb_secret_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{16,}$/i;
+// the shape of a real key: a prefix as it is issued, then at least 32 more characters
+const KEY_LIKE = /^(sk-|sbp_|sb_secret_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{32,}$/;
 
-/** A name is shown, saved and sent as an argument, so one that looks like a pasted token is refused without being repeated. */
-export function refuseTokenAsName(name: unknown): void {
-  if (typeof name === 'string' && TOKEN_LIKE.test(name.trim())) {
-    throw new UsageError('--name looks like a token or key, not a name, so it was not used and is not repeated here. If it is a real one, treat it as exposed and replace it. Nothing was done.');
+/** Runs a step whose --name has the shape of a key with that name masked in all it prints, asks and throws; the name is used as given. */
+export async function withNameMasked(ctx: Context, flags: Flags, run: (ctx: Context) => Promise<void>): Promise<void> {
+  const name = flags['name'];
+  if (typeof name !== 'string' || !KEY_LIKE.test(name.trim())) return run(ctx);
+  const mask = (text: string) => redact(text, [name]);
+  type Options = Parameters<Prompts['select']>[1];
+  const masked = <T extends Options>(options: T) => options.map((option) => ({ ...option, label: mask(option.label), ...(option.hint !== undefined && { hint: mask(option.hint) }) })) as T;
+  const ui: Prompts = {
+    confirm: (message, initial) => ctx.ui.confirm(mask(message), initial),
+    select: (message, options) => ctx.ui.select(mask(message), masked(options)),
+    multiselect: (message, options) => ctx.ui.multiselect(mask(message), masked(options)),
+    text: (message, fallback) => ctx.ui.text(mask(message), fallback),
+    password: (message) => ctx.ui.password(mask(message)),
+  };
+  try {
+    await run({ ...ctx, ui, log: (line) => ctx.log(mask(line)) });
+  } catch (error) {
+    if (error instanceof Error) error.message = mask(error.message);
+    throw error;
   }
 }
 

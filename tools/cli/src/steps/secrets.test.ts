@@ -1029,30 +1029,50 @@ describe('secrets step: an unfinished replacement and a switch of project or rep
     expect((await run(back, { yes: true, replace: 'SUPABASE_DB_PASSWORD' }))?.message).toContain(`${name} was NOT replaced`);
   }
 
-  // the old key stays on the function, and main may still run on it
-  it('a change of chat provider does not drop an unfinished replacement of the old provider key', async () => {
+  // the old key stays on the function, and main may still run on it: a reminder, in the safe order, that stops nothing
+  it('after a change of chat provider, an unfinished replacement of the old key is a reminder that stays until the key is off the function', async () => {
     const { fake, root } = await stopped('ANTHROPIC_API_KEY');
     mkdirSync(join(root, 'content/assistant'), { recursive: true });
     writeFileSync(join(root, 'content/assistant/model.yaml'), 'chat:\n  provider: openai\n');
     const env = { ...ENV, OPENAI_API_KEY: 'sk-SENTINELopenai5555' };
-    const moved = scripted(fake, { root, state: {}, env });
-    expect(await secretsStep.detect(moved.ctx)).toBe('partial');
-    const error = await run(moved, { yes: true });
-    expect(error).toBeInstanceOf(IncompleteError);
-    expect(error?.message).toMatch(/ANTHROPIC_API_KEY was NOT replaced.*chat provider has changed.*delete ANTHROPIC_API_KEY/s);
-    // that flag would be refused now
-    expect(error?.message).not.toContain('--replace ANTHROPIC_API_KEY');
-    expect(fake.functionsOf(REF).get('OPENAI_API_KEY')).toBe(env.OPENAI_API_KEY);
-    expect(readState(root).secrets?.replacing).toEqual(['ANTHROPIC_API_KEY']);
-    expect(await secretsStep.detect(moved.ctx)).toBe('partial');
-    assertNoLeak(fake, moved, error);
+    const NOTICE = /ANTHROPIC_API_KEY.*chat provider has changed.*First push.*deploy finish.*Only then revoke.*delete ANTHROPIC_API_KEY from the function's secrets.*until it is no longer listed/s;
+    for (let runs = 0; runs < 2; runs++) {
+      const moved = scripted(fake, { root, state: {}, env });
+      expect(await secretsStep.detect(moved.ctx)).not.toBe('todo');
+      expect(await run(moved, { yes: true })).toBeUndefined();
+      const out = moved.output();
+      expect(out).toMatch(NOTICE);
+      // nothing tells them to pass a flag that would be refused now
+      expect(out).not.toContain('--replace ANTHROPIC_API_KEY');
+      // the push block is still reached, and the reminder comes after it
+      expect(out.indexOf('Your production settings are written')).toBeLessThan(out.indexOf('git push origin HEAD:main'));
+      expect(out.indexOf('git push origin HEAD:main')).toBeLessThan(out.search(NOTICE));
+      expect(fake.functionsOf(REF).get('OPENAI_API_KEY')).toBe(env.OPENAI_API_KEY);
+      expect(fake.functionsOf(REF).get('ANTHROPIC_API_KEY')).toBe('old-provider');
+      expect(readState(root).secrets?.replacing).toEqual(['ANTHROPIC_API_KEY']);
+      expect(await secretsStep.detect(moved.ctx)).toBe('done');
+      assertNoLeak(fake, moved);
+    }
 
-    // off the function, nothing old can be live
+    // off the function, the record goes and nothing more is said
     fake.functionsOf(REF).delete('ANTHROPIC_API_KEY');
     const after = scripted(fake, { root, state: {}, env });
     expect(await run(after, { yes: true })).toBeUndefined();
+    expect(after.output()).not.toMatch(/chat provider has changed/);
     expect(readState(root).secrets?.replacing).toBeUndefined();
     expect(await secretsStep.detect(after.ctx)).toBe('done');
+  });
+
+  it('back on the provider whose key was to be replaced, that replacement blocks again', async () => {
+    const { fake, root } = await stopped('ANTHROPIC_API_KEY');
+    const model = join(root, 'content/assistant/model.yaml');
+    mkdirSync(join(root, 'content/assistant'), { recursive: true });
+    writeFileSync(model, 'chat:\n  provider: openai\n');
+    await secretsStep.run(scripted(fake, { root, state: {}, env: { ...ENV, OPENAI_API_KEY: 'sk-SENTINELopenai5555' } }).ctx, { yes: true });
+    writeFileSync(model, 'chat:\n  provider: anthropic\n');
+    const back = scripted(fake, { root, state: {} });
+    expect(await secretsStep.detect(back.ctx)).toBe('partial');
+    expect((await run(back, { yes: true }))?.message).toContain('ANTHROPIC_API_KEY was NOT replaced: run again with --replace ANTHROPIC_API_KEY');
   });
 
   it.each(['ANTHROPIC_API_KEY', 'IP_HASH_SALT'])('a run on another Supabase project that stops does not drop %s: back on the first, it is not done', async (name) => {

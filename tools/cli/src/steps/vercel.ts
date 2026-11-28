@@ -5,7 +5,7 @@ import { ToolMissingError } from '@portfolio/platform-tools/run';
 import { readState, writeState } from '@portfolio/platform-tools/state';
 import type { GitLink, VercelProject, VercelScope } from '@portfolio/platform-tools/vercel';
 import { confirmed, IncompleteError, MissingFlagError, UsageError, type Context, type Flags, type Step, type StepStatus } from '../step';
-import { checkProjectFlags, markCreating, PROJECT_FLAGS, refuseTokenAsName } from './projects';
+import { checkProjectFlags, markCreating, PROJECT_FLAGS, withNameMasked } from './projects';
 
 /** The corpus release calls this hook, and it has to build what CI tested: main. */
 const HOOK = 'corpus-release';
@@ -242,7 +242,6 @@ function checkFlags(ctx: Context, flags: Flags): void {
   checkProjectFlags(flags, ['name', 'replace']);
   const { name, project } = flags;
   if (typeof name === 'string' && !NEW_NAME.test(name)) throw new UsageError(`--name cannot be used: ${NAME_RULE}`);
-  refuseTokenAsName(name);
   if (typeof project === 'string' && !ID_OR_NAME.test(project)) throw new UsageError('--project is a project name or id (letters, digits, - _ .)');
   if (!ctx.interactive && flags['create'] === true && name === undefined) throw new MissingFlagError('--name', 'needed to create a project');
 }
@@ -333,7 +332,7 @@ export const vercelStep: Step = {
 
   async run(ctx, flags) {
     try {
-      await run(ctx, flags);
+      await withNameMasked(ctx, flags, (masked) => run(masked, flags));
     } catch (error) {
       if (error instanceof ToolMissingError) throw new IncompleteError(`${NOT_INSTALLED} Nothing was changed.`);
       throw error;

@@ -54,6 +54,15 @@ function clone(remotes: Record<string, string>, script: FakeCall[], options: Fak
 }
 
 describe('github step: creating the repo', () => {
+  it('a --name with the shape of a key is used, and masked in everything shown', async () => {
+    const name = 'ghp_SENTINEL0123456789abcdef0123456789';
+    const t = clone({}, [ME, absent(`me/${name}`), { ...create('public'), args: ['repo', 'create', name, '--public', '--source', '.', '--remote', 'origin'], stderr: `name ${name} is taken`, code: 1 }, absent(`me/${name}`)], { interactive: false, created: false });
+    const error = (await githubStep.run(t.ctx, { name, visibility: 'public', yes: true }).catch((e: unknown) => e)) as Error;
+    expect(t.gh.calls.some((call) => call.args[1] === 'create' && call.args[2] === name)).toBe(true);
+    expect(`${error.message}\n${t.output()}`).toContain('***');
+    expect(`${error.message}\n${t.output()}`).not.toMatch(/SENTINEL|exposed/);
+  });
+
   it('github step offers a repo when origin is someone else’s', async () => {
     const t = clone({ origin: THEIRS }, [ME, view('someone/site'), absent('me/site'), create(), made(), made()], { answers: ['', 'private', true] });
     await githubStep.run(t.ctx, {});
@@ -99,7 +108,6 @@ describe('github step: creating the repo', () => {
   it.each([
     [{ name: 'ghp_SENTINEL/value' }, /--name is a repo name/],
     [{ name: 'ghp_SENTINEL.git' }, /--name ends in \.git/],
-    [{ name: 'ghp_SENTINEL0123456789abcd' }, /--name looks like a token or key/],
     [{ visibility: 'ghp_SENTINEL' }, /--visibility is private or public/],
   ])('the invalid value in %j is not repeated', async (flags, message) => {
     const t = clone({ origin: THEIRS }, [], { interactive: false });

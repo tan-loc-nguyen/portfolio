@@ -36,7 +36,7 @@ const beforeDeploy = (repo: string) => [
   ...byYourself([...COMMIT, PUSH]),
 ].join('\n');
 const modelWarning = (repo: string) =>
-  `${MODEL} here differs from GitHub's main, so Deploy would ship main's chat provider and model, not this clone's: after the secrets step, commit it and \`${PUSH}\`. ${originCheck(repo)}`;
+  `${MODEL} here differs from GitHub's main, so Deploy would ship main's chat provider and model, not this clone's. ${originCheck(repo)} Then, after the secrets step, commit it and \`${PUSH}\``;
 
 // what shapes the live chat and its evals: content, the chat core, content:build, the function, the database and the deploy itself
 const SHIPPED = [

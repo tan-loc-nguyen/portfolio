@@ -160,6 +160,11 @@ describe.skipIf(process.platform === 'win32')('setup.sh', () => {
 // a piped stdin is refused before any answer is read, so the answer check needs a real terminal; the helper needs Python 3.9+
 const python = process.platform === 'win32' ? '' : (spawnSync('python3', ['-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else "")'], { encoding: 'utf8' }).stdout ?? '').trim();
 
+// locally the terminal tests skip without it; in CI a skip would hide that they never ran
+it.runIf(process.platform !== 'win32' && !!process.env['CI'])('in CI, python3 3.9 or newer is there, so the terminal tests run', () => {
+  expect(python).not.toBe('');
+});
+
 describe.skipIf(python === '')('setup.sh at a terminal (needs python3 3.9 or newer)', () => {
   const HELPER = join(import.meta.dirname, 'on-a-terminal.py');
   const typing = (keys: string, args: string[] = []) => withFakes(without('node'), [python, '-I', HELPER, keys, '/bin/sh', SETUP_SH, ...args]);

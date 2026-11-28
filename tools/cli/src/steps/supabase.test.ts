@@ -120,22 +120,32 @@ describe('supabase step: picking', () => {
     expect(readState(ctx.root).supabase).toBeUndefined();
   });
 
-  // a token is made of the characters a name may have, so the rule for names lets it through
-  it.each(['sbp_SENTINEL0123456789abcdef', 'sk-ant-SENTINEL0123456789', 'ghp_SENTINEL0123456789abcd'])('a --name that looks like a token (%s) is refused before any call, and not repeated', async (name) => {
+  // a key is made of the characters a name may have: it is taken as the name it was given as, and never shown
+  it.each(['sbp_SENTINEL0123456789abcdef0123456789abcdef', 'sk-ant-SENTINEL0123456789abcdef0123456789', 'ghp_SENTINEL0123456789abcdef0123456789'])('a --name with the shape of a key (%s) is used, and masked in everything shown', async (name) => {
     const fake = account({ projects: [row('abc', 'mine')] });
     const { ctx, output } = on(fake, { interactive: false });
-    const error = (await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true }).catch((e: unknown) => e)) as Error;
-    expect(error).toBeInstanceOf(UsageError);
-    expect(error.message).toMatch(/--name looks like a token or key.*treat it as exposed/);
-    expect(`${error.message}\n${output()}\n${JSON.stringify(readState(ctx.root))}`).not.toContain('SENTINEL');
-    expect(fake.created()).toBe(0);
+    await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true });
+    expect(fake.created()).toBe(1);
+    expect(readState(ctx.root).supabase?.name).toBe(name);
+    expect(output()).not.toContain('SENTINEL');
+    expect(output()).toContain('***');
   });
 
-  it('a short name that only starts like a token is a name', async () => {
+  it('a failure with such a name masks it in the error too, and says nothing of an exposed key', async () => {
+    const name = 'sbp_SENTINEL0123456789abcdef0123456789abcdef';
+    const fake = account({ projects: [row('abc', name)] });
+    const { ctx, output } = on(fake, { interactive: false });
+    const error = (await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true }).catch((e: unknown) => e)) as Error;
+    expect(error.message).toMatch(/A project called \*\*\* already exists/);
+    expect(`${error.message}\n${output()}`).not.toMatch(/SENTINEL|exposed/);
+  });
+
+  it.each(['sk-portfolio-website', 'SBP_0123456789abcdef0123456789abcdef0123', 'sk-site'])('%s is a name like any other, and is shown', async (name) => {
     const fake = account({ projects: [row('abc', 'mine')] });
-    const { ctx } = on(fake, { interactive: false });
-    await supabaseStep.run(ctx, { create: true, name: 'sk-site', org: 'org1', region: 'eu-west-1', yes: true });
-    expect(readState(ctx.root).supabase?.name).toBe('sk-site');
+    const { ctx, output } = on(fake, { interactive: false });
+    await supabaseStep.run(ctx, { create: true, name, org: 'org1', region: 'eu-west-1', yes: true });
+    expect(readState(ctx.root).supabase?.name).toBe(name);
+    expect(output()).toContain(name);
   });
 
   // any of these may be a secret pasted after the wrong flag

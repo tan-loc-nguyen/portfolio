@@ -159,7 +159,9 @@ describe('what main deploys, compared with this clone', () => {
     const lines = found.stop?.split('\n') ?? [];
     expect(lines).toContain(originCheck(REPO));
     expect(lines.indexOf(originCheck(REPO))).toBeLessThan(lines.indexOf('  git push origin HEAD:main'));
-    expect(found.warnings.find((warning) => warning.includes('git push'))).toContain(originCheck(REPO));
+    const warning = found.warnings.find((line) => line.includes('git push')) ?? '';
+    expect(warning).toContain(originCheck(REPO));
+    expect(warning.indexOf(originCheck(REPO))).toBeLessThan(warning.indexOf('git push origin HEAD:main'));
     // nothing to push, nothing to check
     const behind = await sandbox();
     await behind.pushElsewhere({ [MODEL]: 'chat: openrouter\n' });

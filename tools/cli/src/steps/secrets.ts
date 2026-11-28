@@ -29,10 +29,10 @@ const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The chat key of every provider: after a change of provider, the old one's key is still on the function. */
 const PROVIDER_KEYS = Object.values(PROVIDER_KEY_NAMES).map((names) => names.chat);
-const notReplaced = (providerKey: string) => (name: string) =>
-  replaceable(providerKey).includes(name)
-    ? `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`
-    : `${name} was NOT replaced, and the chat provider has changed since, so this step no longer writes it: the old value is still on the chat function, and GitHub's main may still use it. Revoke that key where it was made and delete ${name} from the function's secrets (Supabase dashboard, Edge Functions, Secrets), then run this step again.`;
+const notReplaced = (name: string) => `${name} was NOT replaced: run again with --replace ${name} (or pick Replace); otherwise the old value is kept.`;
+/** A reminder that stops nothing, in the order that is safe: main may run on the old key until the new model.yaml is deployed. */
+const oldKeyNotice = (name: string) =>
+  `REMINDER: a replacement of ${name} was asked for and never happened, and the chat provider has changed since, so this step no longer writes it: the old value is still on the chat function. First push content/assistant/model.yaml and let the deploy finish, because GitHub's main may still use that key until then. Only then revoke the key where it was made and delete ${name} from the function's secrets (Supabase dashboard, Edge Functions, Secrets). This reminder comes back on every run of this step until it is no longer listed there.`;
 
 /** A record counts only for the repo it was made in: another repo's secrets are other values. */
 const ofRepo = <T extends { repo: string }>(record: T | undefined, repo: string) => (record && sameText(record.repo, repo) ? record : undefined);
@@ -51,8 +51,14 @@ function concerns(name: string, state: State): boolean {
 /** The replacements on record that still matter: of a secret this setup uses, or of the key of a provider the chat has left. */
 const used = (state: State, providerKey: string) => (state.secrets?.replacing ?? []).filter((name) => replaceable(providerKey).includes(name) || PROVIDER_KEYS.includes(name));
 
-/** Replacements asked for here that have not arrived; a name that is neither a secret of this setup nor a provider key is dropped. */
-const unfinished = (state: State, providerKey: string) => used(state, providerKey).filter((name) => concerns(name, state));
+/** Those asked for here, on this repo and project. */
+const recorded = (state: State, providerKey: string) => used(state, providerKey).filter((name) => concerns(name, state));
+
+/** Of those, the ones this step can still make: while one is outstanding the step is not done. */
+const unfinished = (state: State, providerKey: string) => recorded(state, providerKey).filter((name) => replaceable(providerKey).includes(name));
+
+/** The rest: the key of a provider the chat has left, which this step no longer writes. It is only a reminder. */
+const leftBehind = (state: State, providerKey: string) => recorded(state, providerKey).filter((name) => !replaceable(providerKey).includes(name));
 
 /** The record once `pending` is what is outstanding here: one asked for on another repo or project stays as it was. */
 function outstandingAfter(state: State, providerKey: string, pending: ReadonlySet<string>): Pick<Secrets, 'replacing' | 'replacingAt'> {
@@ -178,7 +184,7 @@ function remember(ctx: Context, patch: Records & Pick<Secrets, 'replacing' | 're
 /** Saved as soon as a replacement is asked for: a run that stops anywhere after this must not forget it. It only adds. */
 function noteReplacing(ctx: Context, providerKey: string, names: Iterable<string>): void {
   const state = readState(ctx.root);
-  remember(ctx, outstandingAfter(state, providerKey, new Set([...unfinished(state, providerKey), ...names])));
+  remember(ctx, outstandingAfter(state, providerKey, new Set([...recorded(state, providerKey), ...names])));
 }
 
 /** The names on the GitHub environment, which is made here if missing: so a repo that cannot have one stops before any paste. */
@@ -226,7 +232,7 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   const onGithub = await openEnvironment(ctx, flags, repo, isPrivate);
 
   const atStart = readState(ctx.root);
-  const waiting = unfinished(atStart, providerKey);
+  const waiting = recorded(atStart, providerKey);
   const stillSet = waiting.filter((name) => onGithub.includes(name) || onFunction.includes(name));
   // nothing old can be kept under a name no platform lists: said only of the repo and project it was asked for on
   if (stillSet.length < waiting.length) remember(ctx, outstandingAfter(atStart, providerKey, new Set(stillSet)));
@@ -265,7 +271,9 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
   const replaced: string[] = [];
   const kept: string[] = [];
   const pending = new Set(unfinished(readState(ctx.root), providerKey));
-  const outstanding = () => outstandingAfter(readState(ctx.root), providerKey, pending);
+  // still listed on the function: kept on record, and said at the end
+  const oldKeys = leftBehind(readState(ctx.root), providerKey);
+  const outstanding = () => outstandingAfter(readState(ctx.root), providerKey, new Set([...pending, ...oldKeys]));
   let vouched: Records = {};
   const before = (name: string) => (pending.has(name) ? `An earlier replacement of ${name} did not finish, so the old value may still be there. ` : '');
   /** Notes what happens to a secret that was already set. Only a person's Keep settles an unfinished replacement. */
@@ -363,13 +371,13 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
     () =>
       [
         'The one that failed may or may not have gone through. Run this step again: secrets already set can be kept, so it needs only the missing ones (and the Supabase access token it works with), and it writes what comes from your projects again.',
-        ...[...pending].map(notReplaced(providerKey)),
+        ...[...pending].map(notReplaced),
       ].join('\n'),
   );
 
   remember(ctx, { setFor: { repo, ref, projectId: project.projectId, siteUrl } });
   // kept without a person saying so: the step is not done while a replacement they asked for is outstanding
-  if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced(providerKey)).join('\n')}`);
+  if (pending.size > 0) throw new IncompleteError(`Everything else is written.\n${[...pending].map(notReplaced).join('\n')}`);
   ctx.log('Your production settings are written. Vercel uses its new values from the next deployment.');
   // only now is a changed model.yaml safe to push: the function has its provider's key
   const main = await waitForPush(ctx, () => compareWithMain(ctx.git, repo, { root: ctx.root, github: ctx.github }));
@@ -380,6 +388,8 @@ async function setSecrets(ctx: Context, flags: Flags, known: string[]): Promise<
     printWarnings(ctx, main.warnings);
     if (main.unchecked !== undefined) ctx.log(main.unchecked);
   }
+  // last, after the push it has to wait for
+  for (const name of oldKeys) ctx.log(oldKeyNotice(name));
 }
 
 /** The names a finished run set that a platform no longer lists. */

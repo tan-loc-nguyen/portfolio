@@ -171,7 +171,6 @@ describe('vercel step: picking', () => {
     [{ project: 'vck_SENTINELvalue' }, /no Vercel project/i],
     [{ project: '../SENTINEL' }, /--project is a project name or id/],
     [{ create: true, name: 'SENTINEL value', yes: true }, /--name cannot be used: lowercase/],
-    [{ create: true, name: 'sk-ant-SENTINEL0123456789'.toLowerCase(), yes: true }, /--name looks like a token or key/],
   ])('the invalid value in %j is not repeated', async (flags, message) => {
     const fake = account();
     const { ctx, output } = scripted(fake);
@@ -179,6 +178,16 @@ describe('vercel step: picking', () => {
     expect(error.message).toMatch(message);
     expect(`${error.message}\n${output()}`).not.toContain('SENTINEL');
     expect(fake.changes()).toEqual([]);
+  });
+
+  it('a --name with the shape of a key is used, and masked in everything shown', async () => {
+    const name = 'sk-ant-sentinel0123456789abcdef0123456789';
+    const fake = account();
+    const { ctx, output } = scripted(fake);
+    const error = (await vercelStep.run(ctx, { create: true, name, yes: true }).catch((e: unknown) => e)) as Error | undefined;
+    expect(fake.changes().join('\n')).toContain(name);
+    expect(`${error?.message ?? ''}\n${output()}`).not.toContain('sentinel');
+    expect(`${error?.message ?? ''}\n${output()}`).toContain('***');
   });
 
   it('without a terminal and with nothing saved, names the flags', async () => {

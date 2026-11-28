@@ -102,6 +102,7 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
   return new Promise((resolvePromise, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let release = () => {};
+    let forcing = false;
     const fail = (error: unknown) => {
       clearTimeout(timer);
       release();
@@ -143,7 +144,12 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
         timedOut = true;
         // SIGTERM first, so a CLI can clean up
         kill('SIGTERM');
-        const force = setTimeout(() => kill('SIGKILL'), KILL_GRACE_MS);
+        // the forwarder stays until then: a stop signal in between must still reach what is left of the group
+        forcing = ownGroup;
+        const force = setTimeout(() => {
+          kill('SIGKILL');
+          release();
+        }, KILL_GRACE_MS);
         // a group's leader can exit while the rest ignores SIGTERM, so there this process stays for the forced kill
         if (!ownGroup) {
           force.unref();
@@ -157,7 +163,7 @@ export function runProcess(command: string, args: string[], opts: RunOptions = {
     }
     child.on('close', (code) => {
       clearTimeout(timer);
-      release();
+      if (!forcing) release();
       const text = (chunks: Buffer[]) => redact(Buffer.concat(chunks).toString('utf8'), secrets);
       resolvePromise({ stdout: text(out), stderr: text(err), code: code ?? 1 });
     });
