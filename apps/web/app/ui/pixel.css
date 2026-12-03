@@ -310,6 +310,17 @@
     inset: 0;
   }
 
+  /* center: on the page colour; the header stays put and only the body scrolls */
+  .px-sheet[data-side='center'] {
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .px-sheet[data-side='center'] > [data-slot='sheet-body'] {
+    overflow-y: auto;
+  }
+
   /* center: full screen on small screens, a box with a hard shadow from 1024px */
   @media (min-width: 1024px) {
     .px-sheet[data-side='center'] {

@@ -112,6 +112,70 @@ test.describe('desktop 1280x800', () => {
   });
 });
 
+test.describe('desktop: the pop-up looks like the approved mockup', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const open = async (page: Page) => {
+    await ready(page);
+    await acmeButton(page).click();
+    await expect(details(page)).toBeVisible();
+    await page.waitForTimeout(400);
+  };
+
+  test('dates and location share one line under the role, in the muted colour', async ({ page }) => {
+    await open(page);
+    const meta = details(page).getByText('Jan 2023 – present · Sydney, Australia', { exact: true });
+    await expect(meta).toBeVisible();
+    const [color, muted] = await meta.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--muted)';
+      document.body.append(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(el).color, want];
+    });
+    expect(color).toBe(muted);
+  });
+
+  test('the box has the page colour, and a dashed rule sits between the header and the achievements', async ({ page }) => {
+    await open(page);
+    const [boxBg, pageBg] = await details(page).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.body).backgroundColor]);
+    expect(boxBg).toBe(pageBg);
+    const rule = await details(page).getByRole('list').evaluate((ul) => {
+      const body = ul.closest('[data-slot="sheet-body"]');
+      return body ? getComputedStyle(body).borderTopStyle : 'no body';
+    });
+    expect(rule).toBe('dashed');
+  });
+
+  test('the achievements carry the green prompt mark', async ({ page }) => {
+    await open(page);
+    const [mark, accent] = await details(page).getByRole('listitem').first().evaluate((li) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent)';
+      document.body.append(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(li, '::before').color, want];
+    });
+    expect(mark).toBe(accent);
+  });
+
+  test('the header stays put while the achievements scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 }); // short enough that the list overflows
+    await open(page);
+    const title = details(page).getByRole('heading', { name: 'Acme' });
+    const before = (await title.boundingBox())!;
+    await details(page).getByRole('list').evaluate((ul) => {
+      const body = ul.closest('[data-slot="sheet-body"]') ?? ul.parentElement!;
+      body.scrollTop = body.scrollHeight;
+    });
+    await page.waitForTimeout(100);
+    expect(await title.boundingBox()).toEqual(before);
+    await expect(details(page).getByRole('listitem').last()).toBeInViewport();
+  });
+});
+
 test.describe('phone 390x844 (no hover)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

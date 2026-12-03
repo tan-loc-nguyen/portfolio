@@ -347,7 +347,12 @@
     }
   }
 
-  /* The details pop-up: the site's prompt mark before each achievement */
+  /* The details pop-up: a dashed rule under the header (decoration, like the ground line), then the achievements */
+  .experience-details > [data-slot='sheet-body'] {
+    padding-top: 1rem;
+    border-top: 2px dashed var(--line);
+  }
+
   .experience-achievements {
     margin: 0;
     padding: 0;
@@ -366,6 +371,6 @@
     position: absolute;
     left: 0;
     font-weight: 700;
-    color: var(--fg-strong);
+    color: var(--accent);
   }
 }

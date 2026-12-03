@@ -43,7 +43,9 @@ export function SheetContent({ side = 'right', title, description, closeLabel = 
           </Dialog.Close>
         </header>
         {description && <Dialog.Description className="m-0 px-4 pb-2 text-fg-on-bg2">{description}</Dialog.Description>}
-        <div className={cn('min-h-0 flex-1', bodyClassName ?? 'px-4 pb-4')}>{children}</div>
+        <div data-slot="sheet-body" className={cn('min-h-0 flex-1', bodyClassName ?? 'px-4 pb-4')}>
+          {children}
+        </div>
       </Dialog.Content>
     </Dialog.Portal>
   );

@@ -14,13 +14,13 @@ export default function ExperienceDetails({ job, open, opener, onClose }: { job:
     <Sheet open={open} onOpenChange={(next) => !next && requestClose()}>
       <SheetContent
         side="center"
+        className="experience-details"
         title={job.company}
         closeLabel={UI.experience.closeLabel}
         description={
           <>
             <span className="block font-bold text-fg-strong">{job.role}</span>
-            <span className="block">{formatDateRange(job.start, job.end)}</span>
-            {job.location !== undefined && <span className="block">{job.location}</span>}
+            <span className="block text-muted">{[formatDateRange(job.start, job.end), job.location].filter(Boolean).join(' · ')}</span>
           </>
         }
         // no Radix trigger: the entry's button gets the focus back
