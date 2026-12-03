@@ -377,14 +377,12 @@
 
   @keyframes px-sheet-in-drop {
     from {
-      opacity: 0;
       transform: translateY(-1.5rem);
     }
   }
 
   @keyframes px-sheet-out-drop {
     to {
-      opacity: 0;
       transform: translateY(-1.5rem);
     }
   }

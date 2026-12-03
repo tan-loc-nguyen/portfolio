@@ -175,4 +175,3 @@ If this helps you build your own, a ⭐ is appreciated.
 ## 📄 Licence
 
 - **Code** is released under the [MIT License](LICENSE).
-- **Personal content** is **all rights reserved** and is not covered by the MIT License. This includes my name, photo, writing, corpus content, pixel art, and the curation of the fun-fact list. Please do not republish it.

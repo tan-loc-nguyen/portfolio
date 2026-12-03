@@ -543,6 +543,23 @@ test.describe('Sheet: a true modal dialog', () => {
     });
   }
 
+  test('desktop: the centred box never fades: its text is at full contrast from the first frame', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/__ui/');
+    await page.getByRole('button', { name: 'Primary', exact: true }).click(); // wait for hydration
+    await page.getByRole('button', { name: 'Open centred box' }).click();
+    const box = page.getByRole('dialog', { name: 'Centred box' });
+    await expect(box).toBeVisible();
+    const opacity = await box.evaluate((el) => {
+      for (const a of el.getAnimations()) {
+        a.pause();
+        a.currentTime = 0;
+      }
+      return getComputedStyle(el).opacity;
+    });
+    expect(opacity).toBe('1');
+  });
+
   test('desktop: the side panel hugs the right edge at full height; the full-screen sheet covers the viewport', async ({ page }) => {
     test.skip(!!CLASSIC_SCROLLBARS, CLASSIC_SCROLLBARS);
     await page.setViewportSize({ width: 1280, height: 800 });
