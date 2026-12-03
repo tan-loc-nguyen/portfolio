@@ -136,6 +136,14 @@ export default function UiShowcase() {
               <SheetBody />
             </SheetContent>
           </Sheet>
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button>Open centred box</Button>
+            </SheetTrigger>
+            <SheetContent side="center" title="Centred box" description="A box in the middle from 1024px, full screen below.">
+              <SheetBody />
+            </SheetContent>
+          </Sheet>
         </div>
         <p className="m-0 max-w-[60ch]">
           The rest of this page is filler, so the page scrolls and the sheet has something to lock.

@@ -97,6 +97,7 @@ function factLines(doc: CorpusDoc): string[] {
         end(`The role started in ${fm.start} and ${fm.end === null ? 'is still ongoing (no end date)' : `ended in ${fm.end}`}`),
         ...(fm.location !== undefined ? [sentence('Location of the role', fm.location)] : []),
         sentence('Summary', fm.summary),
+        ...(fm.achievements ?? []).map((item) => sentence(`Achievement at ${fm.company}`, item)),
       ];
     case 'skills':
       return fm.groups.map((g) => end(`Skills in ${g.name}: ${g.items.join(', ')}`));

@@ -299,6 +299,19 @@ describe('buildMessagesRequest: shape', () => {
     expect(r.source.data).toContain('Location of the role: Remote.');
   });
 
+  it('puts each achievement in the citable data as its own sentence, after the summary', () => {
+    const withList = docs.map((d) =>
+      d.slug === 'experience-acme' ? { ...d, frontmatter: { ...d.frontmatter, achievements: ['Cut p95 latency to 140 ms', 'Mentored one engineer.'] } } : d,
+    ) as CorpusDoc[];
+    const acme = documentBlocks(build({ docs: withList })).find((b) => b.title === 'experience-acme') as { source: { data: string } };
+    const facts = acme.source.data.split('\n\n')[0]?.split('\n') ?? [];
+    expect(facts.slice(-2)).toEqual(['Achievement at Acme: Cut p95 latency to 140 ms.', 'Achievement at Acme: Mentored one engineer.']);
+    expect(facts.findIndex((line) => line.startsWith('Summary:'))).toBe(facts.length - 3);
+    const without = docs.map((d) => (d.slug === 'experience-acme' ? { ...d, frontmatter: { ...d.frontmatter, achievements: undefined } } : d)) as CorpusDoc[];
+    const bare = documentBlocks(build({ docs: without })).find((b) => b.title === 'experience-acme') as { source: { data: string } };
+    expect(bare.source.data).not.toContain('Achievement at');
+  });
+
   it('the fact lines are whole sentences (Citations chunks plain text by sentence)', () => {
     const req = build();
     const acme = documentBlocks(req).find((b) => b.title === 'experience-acme') as { source: { data: string } };

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useLocation, useNavigate } from 'react-router';
 import type { ServerNotice } from '@portfolio/shared';
 import { announcementFor, repeatable } from './announce';
 import { findAnchorElement } from './anchor';
@@ -13,11 +12,11 @@ import { modeFor } from './mode';
 import { openStore } from './openStore';
 import { useChat } from './useChat';
 import { useIsDesktop } from './useIsDesktop';
+import { useBackToClose } from '../ui/useBackToClose';
 
 /** The history entry the mobile sheet pushes so the Back gesture closes it: the hash for the visitor, the state marker for us. */
 const HISTORY_HASH = '#chat';
 const HISTORY_MARKER = 'chatOpen';
-const hasMarker = (state: unknown): boolean => typeof state === 'object' && state !== null && (state as Record<string, unknown>)[HISTORY_MARKER] === true;
 
 /** A rejected message the server never processed: its text goes back into the input (the visitor re-submits it). */
 const REFILL: readonly (ServerNotice | null)[] = ['busy', 'rate_limited', 'too_long', 'empty'];
@@ -43,9 +42,6 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   const chat = useChat();
   const { open, pending } = useSyncExternalStore(openStore.subscribe, openStore.getSnapshot, openStore.getServerSnapshot);
   const mode = modeFor(useIsDesktop());
-  const navigate = useNavigate();
-  const { state: locationState } = useLocation();
-  const marked = hasMarker(locationState);
 
   const [draft, setDraft] = useState('');
   const [openQuote, setOpenQuote] = useState<string | null>(null);
@@ -60,8 +56,6 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
     setSwitchedOpen(open);
   }
   if (!open && switchedOpen) setSwitchedOpen(false);
-  const pushed = useRef(false); // the sheet's history entry is on the stack
-  const prevMarked = useRef(marked);
   const pendingAnchor = useRef<string | null>(null);
   const citationClose = useRef(false); // the sheet is closing for a citation jump
 
@@ -96,38 +90,7 @@ export default function ChatRoot({ info, instant }: { info: ChatInfo; instant: b
   }
 
   // ---- mobile: a history entry per open sheet, so the Back gesture closes it ----
-  // If the current entry already carries our marker (Back closed the chat, then Forward came back to it) no second
-  // entry is pushed, but it still counts as ours: Back leaves it and closes the chat.
-  useEffect(() => {
-    if (open && mode === 'sheet' && !pushed.current) {
-      pushed.current = true;
-      if (!marked) void navigate(HISTORY_HASH, { preventScrollReset: true, state: { [HISTORY_MARKER]: true } });
-    }
-  }, [open, mode, navigate, marked]);
-
-  useEffect(() => {
-    // The entry went away (Back, or our own navigate(-1)): the chat closes with it.
-    if (prevMarked.current && !marked && pushed.current) {
-      pushed.current = false;
-      openStore.close();
-    }
-    prevMarked.current = marked;
-  }, [marked]);
-
-  const requestClose = useCallback(() => {
-    if (pushed.current) {
-      void navigate(-1);
-      // safety net: if no popstate arrives, do not leave the sheet stuck open
-      window.setTimeout(() => {
-        if (pushed.current) {
-          pushed.current = false;
-          openStore.close();
-        }
-      }, 500);
-    } else {
-      openStore.close();
-    }
-  }, [navigate]);
+  const requestClose = useBackToClose({ push: open && mode === 'sheet', hash: HISTORY_HASH, marker: HISTORY_MARKER, close: openStore.close });
 
   // ---- desktop: closing returns focus to the opener (the sheet does it in onCloseAutoFocus) ----
   const wasOpen = useRef(open);

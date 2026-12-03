@@ -24,6 +24,7 @@ const ORDER = [
   'What kind of work does Alex do best?',
   'Where is Alex less experienced?',
   'Start the slime game (keyboard required)',
+  'Acme: see details',
   /^Live project/,
   /^Source code/,
   /Say hi\?$/,
@@ -100,7 +101,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible();
       await page.locator('#contact').getByRole('link', { name: 'Email' }).focus();
       const back: string[] = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         await page.keyboard.press('Shift+Tab');
         back.push((await stopInfo(page)).name);
       }
@@ -108,7 +109,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(back[2]).toMatch(/Say hi\?$/);
       expect(back[3]).toMatch(/^Source code/);
       expect(back[4]).toMatch(/^Live project/);
-      expect(back[5]).toBe('Start the slime game (keyboard required)');
+      expect(back[5]).toBe('Acme: see details');
+      expect(back[6]).toBe('Start the slime game (keyboard required)');
     });
 
     test('Enter on the slime button starts the game (it is a real button); Esc gives the focus back', async ({ page }) => {

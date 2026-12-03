@@ -165,6 +165,15 @@ describe('validateCorpus', () => {
     }
   });
 
+  it('accepts an experience with or without achievements, and rejects an empty list or a blank one', () => {
+    expect(validateCorpus(mutate(alexDocs(), 'experience-acme', { achievements: ['Cut search latency by half.'] }))).toEqual({ ok: true });
+    for (const achievements of [[], ['  '], ['Shipped search.', '']]) {
+      expect(errorsOf(mutate(alexDocs(), 'experience-acme', { achievements }))).toEqual([
+        expect.objectContaining({ slug: 'experience-acme', message: expect.stringContaining('achievements') }),
+      ]);
+    }
+  });
+
   it('rejects malformed months', () => {
     const errors = errorsOf(mutate(alexDocs(), 'experience-acme', { start: '2023-13' }));
     expect(errors[0]?.message).toContain('YYYY-MM');

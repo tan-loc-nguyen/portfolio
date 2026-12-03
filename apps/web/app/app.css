@@ -281,4 +281,91 @@
   #ask + .ground-top > .ground-line {
     display: none;
   }
+  /* Experience entry with details: an empty button covers the whole article and reaches below it to take in the cue;
+     the hover tile is the article's ::before, behind the text. Hovering moves nothing. */
+  .experience-entry {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .experience-entry::before,
+  .experience-open {
+    position: absolute;
+    inset: -0.75rem -0.75rem -2.75rem;
+  }
+
+  .experience-entry::before {
+    content: '';
+    z-index: -1;
+  }
+
+  .experience-open {
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .experience-entry:has(.experience-open:focus-visible)::before {
+    background: var(--bg2);
+    box-shadow:
+      inset 0 0 0 var(--px) var(--fg-strong),
+      calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--fg-strong);
+  }
+
+  .experience-cue {
+    margin: 0.5rem 0 0;
+    font-weight: 700;
+    color: var(--fg-strong);
+  }
+
+  /* With a mouse the cue appears only on hover or focus, out of the flow so nothing moves */
+  @media (hover: hover) {
+    .experience-entry:has(.experience-open:hover)::before {
+      background: var(--bg2);
+      box-shadow:
+        inset 0 0 0 var(--px) var(--fg-strong),
+        calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--fg-strong);
+    }
+
+    .experience-cue {
+      position: absolute;
+      top: calc(100% + 0.5rem);
+      margin: 0;
+      visibility: hidden;
+    }
+
+    .experience-entry:has(.experience-open:is(:hover, :focus-visible)) .experience-cue {
+      visibility: visible;
+    }
+  }
+
+  @media (hover: hover) and (min-width: 768px) {
+    .experience-cue {
+      left: 13rem;
+    }
+  }
+
+  /* The details pop-up: the site's prompt mark before each achievement */
+  .experience-achievements {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .experience-achievements > li {
+    position: relative;
+    margin: 0 0 0.75rem;
+    padding-left: 1.25rem;
+    max-width: 70ch;
+  }
+
+  .experience-achievements > li::before {
+    content: '›';
+    position: absolute;
+    left: 0;
+    font-weight: 700;
+    color: var(--fg-strong);
+  }
 }

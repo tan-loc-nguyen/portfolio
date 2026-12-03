@@ -12,6 +12,10 @@ describe('ui copy (generated from content/assistant/ui-copy.yaml)', () => {
     expect(footerLine('Alex Example', 2026)).toBe('© 2026 Alex Example. All rights reserved.');
   });
 
+  it('the experience details strings', () => {
+    expect(UI.experience).toEqual({ seeDetails: 'see details', closeLabel: 'Close details' });
+  });
+
   it('the ask section strings', () => {
     expect(askCopy('Alex')).toEqual({
       headingChat: "Ask about Alex's work",

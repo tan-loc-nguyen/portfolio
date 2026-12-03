@@ -108,7 +108,7 @@ test.describe('prerendered output', () => {
 const SHOWCASE = fileURLToPath(new URL('../build-showcase/client/', import.meta.url));
 
 test.describe('the UI showcase route', () => {
-  test('the production build has no /__ui page and no showcase code; the dialog library is only in the lazy chat chunk', () => {
+  test('the production build has no /__ui page and no showcase code; the dialog library is in one lazy chunk, shared by the chat and the details pop-up', () => {
     expect(existsSync(join(CLIENT, '__ui'))).toBe(false);
     expect(existsSync(join(CLIENT, '__ui.html'))).toBe(false);
     const everything = walk(CLIENT)
@@ -116,25 +116,35 @@ test.describe('the UI showcase route', () => {
       .map((p) => ({ p, text: readFileSync(p, 'utf8') }));
     const offenders = everything.filter(({ text }) => /__ui\b|showcase-marker/.test(text)).map(({ p }) => p.slice(CLIENT.length));
     expect(offenders).toEqual([]);
-    // The Sheet (Radix Dialog) is now part of the chat. It must be in exactly the lazy ChatRoot chunk, never in
-    // a chunk index.html loads up front (the budget test in `pnpm size` checks the bytes, this checks the placement).
+    // The Sheet (Radix Dialog) is in exactly one chunk, which the lazy chat and details chunks import and index.html
+    // never loads up front (the budget test in `pnpm size` checks the bytes, this checks the placement).
     const withDialog = everything.filter(({ text }) => text.includes('data-scroll-locked')).map(({ p }) => p.slice(CLIENT.length));
     expect(withDialog).toHaveLength(1);
-    expect(withDialog[0]).toMatch(/assets\/ChatRoot-[\w-]+\.js$/);
+    const dialogFile = withDialog[0]!.split('/').pop()!;
+    expect(html()).not.toContain(dialogFile);
+    for (const lazy of [/ChatRoot-[\w-]+\.js$/, /ExperienceDetails-[\w-]+\.js$/]) {
+      const chunk = everything.find(({ p }) => lazy.test(p));
+      expect(chunk, `${lazy} exists`).toBeTruthy();
+      expect(chunk!.text, `${lazy} imports the dialog chunk`).toContain(dialogFile);
+    }
   });
 
-  test('the initial chunks of / contain neither the dialog library, the chat client nor zod (control: the chat chunk has all three)', () => {
+  test('the initial chunks of / contain neither the dialog library, the chat client nor zod (control: the chat chunk and the dialog chunk it imports have them)', () => {
     const MARKERS = ['data-scroll-locked', 'portfolio.chat.session', '$ZodError'];
-    const chat = walk(join(CLIENT, 'assets')).find((p) => /ChatRoot-[\w-]+\.js$/.test(p));
+    const assets = walk(join(CLIENT, 'assets'));
+    const chat = assets.find((p) => /ChatRoot-[\w-]+\.js$/.test(p));
     expect(chat, 'the lazy chat chunk exists').toBeTruthy();
     const chatText = readFileSync(chat!, 'utf8');
-    for (const m of MARKERS) expect(chatText, `control: ${m} is in the chat chunk`).toContain(m);
+    for (const m of MARKERS.slice(1)) expect(chatText, `control: ${m} is in the chat chunk`).toContain(m);
+    const dialog = assets.find((p) => p.endsWith('.js') && readFileSync(p, 'utf8').includes(MARKERS[0]!));
+    expect(dialog, 'control: a chunk has the dialog library').toBeTruthy();
+    expect(chatText, 'control: the chat chunk imports it').toContain(dialog!.split('/').pop()!);
     const initial = [...html().matchAll(/(?:href|src)="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]!);
     expect(initial.length).toBeGreaterThan(2);
     for (const path of initial) {
       const text = readFileSync(join(CLIENT, path), 'utf8');
       for (const m of MARKERS) expect(text, `${path} must not contain ${m}`).not.toContain(m);
-      expect(path).not.toMatch(/ChatRoot/);
+      expect(path).not.toMatch(/ChatRoot|ExperienceDetails/);
     }
   });
 

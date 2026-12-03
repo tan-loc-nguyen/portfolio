@@ -9,8 +9,8 @@ export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
 
 type SheetContentProps = Omit<ComponentProps<typeof Dialog.Content>, 'title'> & {
-  /** right = desktop side panel; fullscreen = mobile. */
-  side?: 'right' | 'fullscreen';
+  /** right = desktop side panel; fullscreen = mobile; center = a box from 1024px, full screen below. */
+  side?: 'right' | 'fullscreen' | 'center';
   /** Accessible name, shown as the header. */
   title: ReactNode;
   /** Optional aria-describedby text under the header. */

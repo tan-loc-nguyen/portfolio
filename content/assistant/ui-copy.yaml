@@ -43,6 +43,10 @@ chat:
   sourceLabel: "Source {{n}}: {{slug}}"
   sourceQuote: "Source {{n}}, {{slug}}: "
 
+experience:
+  seeDetails: see details
+  closeLabel: Close details
+
 handoff:
   lead: Reach {{name}} directly
   email: Email

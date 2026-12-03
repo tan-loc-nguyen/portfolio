@@ -51,6 +51,17 @@ describe('ui-copy.yaml', () => {
     expect(problems(bad).join('\n')).not.toContain('game.goalKnow');
   });
 
+  it('the experience details: both lines are required and take no placeholder', () => {
+    for (const k of ['seeDetails', 'closeLabel']) {
+      const missing = committed();
+      delete missing['experience']![k];
+      expect(problems(missing).join(), k).toContain(`experience.${k}`);
+    }
+    const bad = committed();
+    bad['experience']!['seeDetails'] = 'see {{name}}';
+    expect(problems(bad).join('\n')).toContain('experience.seeDetails: unknown placeholder {{name}}');
+  });
+
   it('a half-written placeholder is an error', () => {
     const bad = committed();
     bad['header']!['askLabel'] = 'Ask {{ name }} now';

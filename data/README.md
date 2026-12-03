@@ -22,7 +22,7 @@ Edit `data/personal`, never `data/example`. The `data` step copies the example o
 | `personal/checks/*.yaml` | warning while writing, required to run every eval | a release with `--evals all` runs `content:check --release`, then the evals with `content/assistant/checks/` + these. `--evals pick` needs a case for each picked category (a generic one counts); `--evals none` needs none |
 | `example/` | yes (committed) | the tests (`content:check --example`), CI, e2e, the layout fixtures of the game |
 
-Document format and rules: the frontmatter of each `type` is validated by `packages/shared/src/corpus/schema.ts`; look at `data/example/corpus/` for a working set. An `experience` document may carry an optional `location` (for example `Sydney, Australia`): the page shows it under the dates and the assistant reads it too. Eval case format: `tools/content/src/cases.ts` (strict: a misspelt key is an error).
+Document format and rules: the frontmatter of each `type` is validated by `packages/shared/src/corpus/schema.ts`; look at `data/example/corpus/` for a working set. An `experience` document may carry an optional `location` (for example `Sydney, Australia`): the page shows it under the dates and the assistant reads it too. It may also carry `achievements`, a list of resume-style results ("Cut … by …"): the job then opens a pop-up with them on the page, and the assistant can cite each one. Eval case format: `tools/content/src/cases.ts` (strict: a misspelt key is an error).
 
 How the data is used:
 

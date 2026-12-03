@@ -50,6 +50,7 @@ export const UiCopySchema = z.strictObject({
     sourceLabel: copy('n', 'slug'),
     sourceQuote: copy('n', 'slug'),
   }),
+  experience: z.strictObject({ seeDetails: copy(), closeLabel: copy() }),
   handoff: z.strictObject({
     lead: copy(...NAME),
     email: copy(),

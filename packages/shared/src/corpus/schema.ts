@@ -44,6 +44,7 @@ const experienceSchema = z
     location: text.optional(),
     anchor,
     summary: text,
+    achievements: textList.min(1, 'must list at least one achievement (or leave the key out)').optional(),
   })
   .superRefine((value, ctx) => {
     if (value.end !== null && MONTH.test(value.start) && MONTH.test(value.end) && value.end < value.start) {

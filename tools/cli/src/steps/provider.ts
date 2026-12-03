@@ -268,7 +268,7 @@ async function newPrices(session: Session, role: Role, { provider, model }: Pick
   }
   ctx.log(why);
   if (fallback) {
-    ctx.log(`Each default below is the highest ${provider} price on the list, so the spend cap can stop early, never late. It may be far above the real price, and then the daily cap stops the chat after few messages: enter your provider's real prices (the highest tier) if you know them.`);
+    ctx.log(`Each default below is the highest ${provider} price on the list, so the spend cap can stop early, never late. It may be far above the real price, and then the monthly cap stops the chat after few messages: enter your provider's real prices (the highest tier) if you know them.`);
   }
   const asked: Partial<Prices> = { ...given };
   for (const key of ASK_ORDER) {

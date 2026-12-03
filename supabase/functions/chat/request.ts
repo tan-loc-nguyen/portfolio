@@ -1,7 +1,7 @@
 // Request helpers: client IP and hash, origin check, body parsing. Runtime-neutral: web APIs only.
 import { LIMITS } from '@portfolio/shared/chat';
 
-/** The ONE client-IP header; NEEDS DEPLOYED VERIFICATION with forged headers, missing = 400 (fail closed). */
+/** The ONE client-IP header; Cloudflare refuses a client-sent one (403), missing = 400 (fail closed). */
 export const CLIENT_IP_HEADER = 'cf-connecting-ip';
 
 /** Body is `{ sessionId, message }`: worst case 6 bytes per code point (a JSON `\uXXXX` escape) of the longest message, plus the JSON envelope. */

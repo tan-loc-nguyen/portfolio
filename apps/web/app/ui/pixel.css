@@ -305,8 +305,21 @@
     border-left: 3px solid var(--fg-strong);
   }
 
-  .px-sheet[data-side='fullscreen'] {
+  .px-sheet[data-side='fullscreen'],
+  .px-sheet[data-side='center'] {
     inset: 0;
+  }
+
+  /* center: full screen on small screens, a box with a hard shadow from 1024px */
+  @media (min-width: 1024px) {
+    .px-sheet[data-side='center'] {
+      width: min(44rem, calc(100vw - 4rem));
+      height: fit-content;
+      max-height: calc(100dvh - 4rem);
+      margin: auto;
+      border: 3px solid var(--fg-strong);
+      box-shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--fg-strong);
+    }
   }
 
   /* The move is one stepped slide (--move = 240ms steps(6)); the same token closes it. */
@@ -318,12 +331,24 @@
     animation: px-sheet-out-right var(--move) both;
   }
 
-  .px-sheet[data-side='fullscreen'][data-state='open'] {
+  .px-sheet[data-side='fullscreen'][data-state='open'],
+  .px-sheet[data-side='center'][data-state='open'] {
     animation: px-sheet-in-up var(--move) both;
   }
 
-  .px-sheet[data-side='fullscreen'][data-state='closed'] {
+  .px-sheet[data-side='fullscreen'][data-state='closed'],
+  .px-sheet[data-side='center'][data-state='closed'] {
     animation: px-sheet-out-up var(--move) both;
+  }
+
+  @media (min-width: 1024px) {
+    .px-sheet[data-side='center'][data-state='open'] {
+      animation-name: px-sheet-in-drop;
+    }
+
+    .px-sheet[data-side='center'][data-state='closed'] {
+      animation-name: px-sheet-out-drop;
+    }
   }
 
   @keyframes px-sheet-in-right {
@@ -347,6 +372,20 @@
   @keyframes px-sheet-out-up {
     to {
       transform: translateY(100%);
+    }
+  }
+
+  @keyframes px-sheet-in-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-1.5rem);
+    }
+  }
+
+  @keyframes px-sheet-out-drop {
+    to {
+      opacity: 0;
+      transform: translateY(-1.5rem);
     }
   }
 
@@ -432,7 +471,8 @@
       border-left: 3px solid CanvasText;
     }
 
-    .px-sheet[data-side='fullscreen'] {
+    .px-sheet[data-side='fullscreen'],
+    .px-sheet[data-side='center'] {
       border: 3px solid CanvasText;
     }
   }

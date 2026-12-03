@@ -135,8 +135,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     });
 
-    test('axe: no violations with the side panel open and with the full-screen sheet open', async ({ page }) => {
-      for (const name of ['Open side panel', 'Open full screen']) {
+    test('axe: no violations with each sheet open', async ({ page }) => {
+      for (const name of ['Open side panel', 'Open full screen', 'Open centred box']) {
         await page.getByRole('button', { name }).click();
         await expect(page.getByRole('dialog')).toBeVisible();
         const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -427,6 +427,7 @@ test.describe('Sheet: a true modal dialog', () => {
   const MODES = [
     { trigger: 'Open side panel', title: 'Side panel' },
     { trigger: 'Open full screen', title: 'Full screen' },
+    { trigger: 'Open centred box', title: 'Centred box' },
   ];
 
   for (const { trigger, title } of MODES) {
@@ -562,6 +563,16 @@ test.describe('Sheet: a true modal dialog', () => {
     await expect(full).toBeVisible();
     await page.waitForTimeout(400);
     expect(await full.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Open centred box' }).click();
+    const box = page.getByRole('dialog', { name: 'Centred box' });
+    await expect(box).toBeVisible();
+    await page.waitForTimeout(400);
+    const c = (await box.boundingBox())!;
+    expect(Math.abs(c.x + c.width / 2 - 640)).toBeLessThanOrEqual(1);
+    expect(Math.abs(c.y + c.height / 2 - 400)).toBeLessThanOrEqual(1);
+    expect(c.width).toBeLessThanOrEqual(44 * 16);
+    expect(c.y).toBeGreaterThanOrEqual(32);
   });
 
   test.describe('mobile 390x844', () => {
