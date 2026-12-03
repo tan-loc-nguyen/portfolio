@@ -16,11 +16,11 @@ export function formatDateRange(start: string, end: string | null): string {
   return `${formatMonth(start)} – ${formatMonth(end)}`;
 }
 
-/** Newest start first; on equal starts the current role first; otherwise the input order (Array.sort is stable). */
+/** Current roles first, then newest start first; otherwise the input order (Array.sort is stable). */
 export function sortExperience(items: readonly ExperienceFm[]): ExperienceFm[] {
   return [...items].sort((a, b) => {
-    if (a.start !== b.start) return a.start < b.start ? 1 : -1;
     if ((a.end === null) !== (b.end === null)) return a.end === null ? -1 : 1;
+    if (a.start !== b.start) return a.start < b.start ? 1 : -1;
     return 0;
   });
 }

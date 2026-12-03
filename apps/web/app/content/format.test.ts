@@ -49,6 +49,14 @@ describe('sortExperience', () => {
     expect(sorted.map((e) => e.anchor)).toEqual(['b', 'c', 'a']);
     expect(input.map((e) => e.anchor)).toEqual(['a', 'b', 'c']);
   });
+  it('puts current roles first, even when they started earlier, then the rest newest first', () => {
+    const sorted = sortExperience([exp('2025-05', '2026-09', 'ended-later'), exp('2024-07', null, 'current'), exp('2024-02', '2024-08', 'older')]);
+    expect(sorted.map((e) => e.anchor)).toEqual(['current', 'ended-later', 'older']);
+  });
+  it('orders several current roles by start, newest first', () => {
+    const sorted = sortExperience([exp('2021-01', null, 'old-current'), exp('2023-01', null, 'new-current'), exp('2024-01', '2024-06', 'ended')]);
+    expect(sorted.map((e) => e.anchor)).toEqual(['new-current', 'old-current', 'ended']);
+  });
   it('puts the current role first on equal starts, then keeps the input order (stable)', () => {
     const sorted = sortExperience([exp('2020-01', '2021-01', 'x'), exp('2020-01', null, 'y'), exp('2020-01', '2021-01', 'z')]);
     expect(sorted.map((e) => e.anchor)).toEqual(['y', 'x', 'z']);
